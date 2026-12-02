@@ -4,8 +4,9 @@ import { InputState } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import {
   props, run, shared, setShared, exec, hc, checking,
-  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings,
+  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify,
 } from "herdr";
+import { archiveList, archivedIds, withArchived, without, sweep } from "./archive.js";
 import { officeStatus } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat } from "./seats.js";
@@ -28,6 +29,7 @@ const CAST_STORE = "office.cast.v1";
 const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
+const ARCHIVE_STORE = "office.archive.v1";
 
 // The installed-agent list is slow to build (knownAgents() probes every program),
 // so it is looked up once by the floor in the background, kept in shared state
@@ -136,6 +138,10 @@ export default class Office extends View {
       return;
     }
     if (this.role !== "floor") return;
+
+    const savedArchive = readJson(ARCHIVE_STORE);
+    if (!Array.isArray(shared("office.archive")) && Array.isArray(savedArchive)) setShared("office.archive", archiveList(savedArchive));
+    this.savedArchive = JSON.stringify(archiveList(savedArchive));
 
     const lounge = readJson(LOUNGE_STORE);
     if (lounge && Number.isFinite(lounge.w)) this.loungeW = lounge.w;
@@ -252,7 +258,8 @@ export default class Office extends View {
   }
 
   floorModel() {
-    const all = this.peopleNow();
+    const hidden = archivedIds(shared("office.archive"));
+    const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
     const status = typeof shared("office.status") === "string" ? shared("office.status") : "";
     const visible = all.filter((person) => matches(person, query, status));
@@ -288,6 +295,7 @@ export default class Office extends View {
       })));
     }
     this.ticks += 1;
+    this.sweepArchive();
     this.nameHires();
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
@@ -464,6 +472,30 @@ export default class Office extends View {
     writeJson(SEAT_STORE, this.seats || {});
     writeJson(SINCE_STORE, { day: dayKey(), entries: this.since || {} });
     if (this.clocks) writeJson(PUNCH_STORE, { day: dayKey(), snapshot: this.clocks.snapshot() });
+  }
+
+  // Floor copy, every tick: close spaces archived past the limit, bring one
+  // back when an agent in it needs you, and keep the list in storage.
+  sweepArchive() {
+    if (checking() || demoOn()) return;
+    const list = archiveList(shared("office.archive"));
+    if (list.length) {
+      const { expire, wake, keep } = sweep(list, spaces(), agents(), Date.now());
+      for (const entry of expire) {
+        run("space.close", { id: entry.id, confirmed: true });
+        notify({ title: "Archived space deleted", body: `${entry.name || "A space"} was archived 30 days ago.` });
+      }
+      for (const entry of wake) {
+        this.unsettleSpace(entry.id);
+        notify({ title: "Back from the archive", body: `Someone in ${entry.name || "an archived space"} needs you.` });
+      }
+      if (keep.length !== list.length) setShared("office.archive", keep);
+    }
+    const now = JSON.stringify(archiveList(shared("office.archive")));
+    if (now !== this.savedArchive) {
+      writeJson(ARCHIVE_STORE, JSON.parse(now));
+      this.savedArchive = now;
+    }
   }
 
   // Dragging a desk to another seat in its space. Office-only order: the
@@ -739,8 +771,73 @@ export default class Office extends View {
     });
   }
 
+  // The header's space picker. The header block's `spaceFolder` prop, when
+  // set, is where + New space starts (else Herdr's default: the focused
+  // terminal's folder, else home).
   openSpaces() {
-    openOverlay({ mod: "office", props: { role: "spaces" }, kind: "popup", width: 240, frame: "none" });
+    const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
+    openOverlay({ mod: "office", props: { role: "spaces", folder }, kind: "popup", width: 260, frame: "none" });
+  }
+
+  closePicker() {
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
+  // Both open Herdr's prompt, which runs the command with the typed name.
+  renameSpace(id) {
+    const space = spaces().find((s) => s.id === id);
+    this.closePicker();
+    if (!space || demoOn()) return;
+    this.askName("Rename space", space.named ? space.name : "", { name: "space.rename", args: { id } }, "Empty: named after its folder again.");
+  }
+
+  // Archive: put its tabs away and stop drawing it. Its terminals keep
+  // running. Showing it would undo the settle, so another space is shown
+  // first; the last space is never archived.
+  archiveSpace(id) {
+    const all = spaces();
+    const space = all.find((s) => s.id === id);
+    const hidden = archivedIds(shared("office.archive"));
+    const others = all.filter((s) => s.id !== id && !hidden.has(s.id));
+    if (!space || demoOn()) return this.closePicker();
+    if (!others.length) {
+      notify({ title: "Can't archive the last space", body: "Make another space first." });
+      return this.closePicker();
+    }
+    if (space.active) run("space.select", { id: others[0].id });
+    for (const tab of space.tabs || []) run("tab.settle", { id: tab.id });
+    setShared("office.archive", withArchived(shared("office.archive"), space, Date.now()));
+    this.closePicker();
+  }
+
+  unsettleSpace(id) {
+    const space = spaces().find((s) => s.id === id);
+    for (const tab of space?.tabs || []) run("tab.unsettle", { id: tab.id });
+    setShared("office.archive", without(shared("office.archive"), id));
+  }
+
+  restoreSpace(id) {
+    this.closePicker();
+    if (demoOn()) return;
+    this.unsettleSpace(id);
+    run("space.select", { id });
+  }
+
+  // Delete now ends every terminal in it, so this never passes `confirmed`:
+  // Herdr's own dialog asks first. The archive entry drops out on the floor's
+  // next tick once the space is gone.
+  deleteSpace(id) {
+    this.closePicker();
+    if (!id || demoOn()) return;
+    run("space.close", { id });
+  }
+
+  newSpace() {
+    const folder = props()?.folder;
+    this.closePicker();
+    if (demoOn()) return;
+    this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
   }
 
   pickSpace(id) {

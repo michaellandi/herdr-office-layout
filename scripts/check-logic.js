@@ -271,3 +271,27 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/chevron-up.svg" });
   assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/chevron-down.svg" });
 }
+
+// Archived spaces: days left, expiry after 30 days, waking when an agent
+// needs you, and gone spaces dropping out.
+{
+  const { withArchived, without, daysLeft, sweep, archivedIds, ARCHIVE_DAYS } = await import("../mods/office/archive.js");
+  const DAY = 86400000;
+  const t0 = 1_000_000_000_000;
+  let list = withArchived([], { id: "s1", name: "old" }, t0);
+  list = withArchived(list, { id: "s2", name: "busy" }, t0);
+  list = withArchived(list, { id: "gone", name: "x" }, t0);
+  assert.equal(list.length, 3);
+  assert.ok(archivedIds(list).has("s1"));
+  assert.equal(daysLeft(list[0], t0), ARCHIVE_DAYS);
+  assert.equal(daysLeft(list[0], t0 + 29.5 * DAY), 1);
+  const spacesNow = [{ id: "s1" }, { id: "s2" }];
+  const early = sweep(list, spacesNow, [{ space: "s2", status: "blocked" }], t0 + DAY);
+  assert.deepEqual(early.expire.map((e) => e.id), []);
+  assert.deepEqual(early.wake.map((e) => e.id), ["s2"]);
+  assert.deepEqual(early.keep.map((e) => e.id), ["s1"]);
+  const late = sweep(list, spacesNow, [], t0 + ARCHIVE_DAYS * DAY);
+  assert.deepEqual(late.expire.map((e) => e.id), ["s1", "s2"]);
+  assert.equal(without(list, "s1").length, 2);
+  assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
+}

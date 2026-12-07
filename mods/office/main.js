@@ -14,7 +14,7 @@ import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane
 import { dirtArgs, countDirt } from "./dirt.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, readPerms, violations, noticeText } from "./permissions.js";
+import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -29,6 +29,7 @@ const CAST_STORE = "office.cast.v1";
 const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
+const GRANT_STORE = "office.grants.v1";
 
 // The installed-agent list is slow to build (knownAgents() probes every program),
 // so it is looked up once by the floor in the background, kept in shared state
@@ -38,6 +39,21 @@ function cachedCatalog() {
   if (Array.isArray(live)) return live;
   const saved = readJson(CATALOG_STORE);
   return Array.isArray(saved) ? saved : null;
+}
+
+// What the person set on each agent's card (see cardRecord in
+// permissions.js): shared between the office's views, kept in local storage.
+// Null until the floor has seeded it once from the labels.
+function cardGrants() {
+  const live = shared("office.grants");
+  if (live && typeof live === "object") return live;
+  const saved = readJson(GRANT_STORE);
+  return saved && typeof saved === "object" ? saved : null;
+}
+
+function saveGrants(grants) {
+  setShared("office.grants", grants);
+  writeJson(GRANT_STORE, grants);
 }
 
 function readJson(key) {
@@ -831,29 +847,64 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  // An agent's permissions: its labels, with a change the person just made
-  // shown at once while hc label is on its way.
+  // An agent's permissions: its labels, never more than the card set, with
+  // a change the person just made shown at once while hc label is on its way.
   permsOf(address) {
-    const t = terminals().find((x) => x.address === address);
-    const pending = this.permPending && this.permPending.get(address);
-    return { ...readPerms(t && t.labels), ...(pending || {}) };
+    return { ...this.settled(address).perms, ...(this.permPending && this.permPending.get(address) || {}) };
   }
 
-  // The card's Hire / Talk switches. Writes the labels, then (with sending
-  // on, and never into an agent that is waiting on the person) tells the
-  // agent in one line what changed.
+  // What the labels give beyond the card (a grant made with hc label, maybe
+  // by the agent itself), in words; empty when they agree.
+  permsOutside(address) {
+    if (this.permPending && this.permPending.has(address)) return [];
+    return this.settled(address).extra;
+  }
+
+  // The labels settled against the card's record. The demo floor, and a
+  // floor that has not seeded its record yet, take the labels at their word.
+  settled(address) {
+    const t = terminals().find((x) => x.address === address);
+    const grants = demoOn() ? null : cardGrants();
+    if (!grants) {
+      const perms = readPerms(t && t.labels);
+      return { perms, said: perms, extra: [] };
+    }
+    return settle(t && t.labels, cardRecord(grants, t));
+  }
+
+  // Note the person's choice on the card: an agent's permissions, or (with
+  // perms null) that a helper is kept.
+  recordGrant(address, perms, extra) {
+    if (demoOn() || checking()) return;
+    const t = terminals().find((x) => x.address === address);
+    // Before the floor's first seed, start from the labels as they are, so
+    // the other agents keep what they had.
+    const grants = { ...(cardGrants() || seedGrants(terminals())) };
+    const old = cardRecord(grants, t) || {};
+    grants[address] = perms
+      ? recordFor(t, perms, old.allowed ? { allowed: true, ...(extra || {}) } : extra)
+      : { ...old, created: t && t.created_ms != null ? t.created_ms : null, ...(extra || {}) };
+    saveGrants(grants);
+  }
+
+  // The card's Hire / Talk switches. Records the choice, writes the labels
+  // where they differ from it, then (with sending on, and never into an
+  // agent that is waiting on the person) tells the agent in one line what
+  // changed from what its labels said.
   setPerm(address, change, cx) {
-    const before = this.permsOf(address);
+    const { perms, said } = this.settled(address);
+    const before = { ...perms, ...(this.permPending && this.permPending.get(address) || {}) };
     const after = { ...before, ...change };
     if (!this.permPending) this.permPending = new Map();
     this.permPending.set(address, after);
+    this.recordGrant(address, after);
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
     cx.spawn(async (cx2) => {
       const args = [];
-      if (after.hire !== before.hire) args.push(`${LABEL.hire}=${after.hire}`);
-      if (after.max !== before.max) args.push(`${LABEL.max}=${after.max}`);
-      if (after.talk !== before.talk) args.push(`${LABEL.talk}=${after.talk}`);
+      if (after.hire !== said.hire) args.push(`${LABEL.hire}=${after.hire}`);
+      if (after.max !== said.max) args.push(`${LABEL.max}=${after.max}`);
+      if (after.talk !== said.talk) args.push(`${LABEL.talk}=${after.talk}`);
       let ok = true;
       if (args.length) {
         try {
@@ -869,7 +920,7 @@ export default class Office extends View {
         cx2.notify();
         return;
       }
-      const text = noticeText(before, after);
+      const text = noticeText(said, after);
       const who = this.personOf(address);
       if (text && shared("office.allowSend") === true && who && who.status !== "blocked") {
         await deliver((a) => hc(a), address, text, true);
@@ -883,10 +934,21 @@ export default class Office extends View {
     });
   }
 
+  // A grant made outside the card: keep it (the card takes the labels'
+  // values), or undo it (the labels go back to what the card set).
+  keepOutside(address, cx) {
+    this.setPerm(address, this.settled(address).said, cx);
+  }
+
+  undoOutside(address, cx) {
+    this.setPerm(address, {}, cx);
+  }
+
   // Keep a helper that was started against the rules.
   allowHelper(address, cx) {
     if (!this.violations) this.violations = new Map();
     this.violations.delete(address);
+    this.recordGrant(address, null, { allowed: true });
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
     cx.spawn(async (cx2) => {
@@ -896,14 +958,33 @@ export default class Office extends View {
   }
 
   // Every tick: which helpers were started against their parent's
-  // permissions. With enforce "end", those are stopped and removed once.
+  // permissions, as the card set them (a label an agent wrote itself does
+  // not count). With enforce "end", those are stopped and removed once, but
+  // only when the labels agree: a helper flagged only because of a grant
+  // made outside the card is shown, never ended, since that grant may be the
+  // person's own from another Herdr client.
   watchHelpers(cx) {
     if (checking() || demoOn()) return;
-    this.violations = violations(terminals());
+    const list = terminals();
+    let grants = cardGrants();
+    if (!grants && list.length) {
+      grants = seedGrants(list);
+      saveGrants(grants);
+    }
+    const pruned = pruneGrants(grants, list);
+    if (pruned !== grants) {
+      grants = pruned;
+      saveGrants(grants);
+    } else if (grants && !shared("office.grants")) {
+      // Loaded from local storage: share it so the views stop re-reading it.
+      setShared("office.grants", grants);
+    }
+    this.violations = violations(list, grants || undefined);
     if (shared("office.enforce") !== "end" || !this.violations.size) return;
+    const byLabels = violations(list);
     if (!this.ended) this.ended = new Set();
     for (const [address, reason] of this.violations) {
-      if (this.ended.has(address)) continue;
+      if (this.ended.has(address) || !byLabels.has(address)) continue;
       this.ended.add(address);
       cx.spawn(async (cx2) => {
         try { await hc(["kill", String(address)]); } catch { /* already gone */ }

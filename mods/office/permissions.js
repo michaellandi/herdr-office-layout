@@ -6,6 +6,8 @@
 // `hc run` or `hc send`, so these labels do not block anything by themselves:
 // the office tells the agent (instructions, a notice on change) and watches
 // what it does (helpers started against the rules are flagged, or ended).
+// Since anything can write those labels, the office also keeps its own
+// record of what the person set on the card, and never counts more than that.
 // See docs/plans/agent-hire-and-talk.md.
 
 export const LABEL = {
@@ -38,11 +40,57 @@ export function readPerms(labels) {
   return { hire, talk, max };
 }
 
+// What the person set on the card, per terminal. The office keeps its own
+// record (local storage, keyed by address and the terminal's created_ms),
+// because any program can write the labels with hc label, including an
+// agent granting itself more. A record is { created, hire, max, talk } for
+// an agent, and { created, allowed: true } for a helper the person kept.
+// Returns the record for terminal `t`, or null when the card never set one
+// (or the address now belongs to a newer terminal).
+export function cardRecord(grants, t) {
+  const g = grants && t && grants[t.address];
+  if (!g || typeof g !== "object") return null;
+  if (g.created != null && t.created_ms != null && g.created !== t.created_ms) return null;
+  return g;
+}
+
+// A record for the card's choice `perms` on terminal `t`.
+export function recordFor(t, perms, extra) {
+  return { created: t && t.created_ms != null ? t.created_ms : null, hire: perms.hire, max: perms.max, talk: perms.talk, ...(extra || {}) };
+}
+
+const lower = (list, a, b) => (list.indexOf(a) <= list.indexOf(b) ? a : b);
+
+// The permissions in force for a terminal: its labels, but never more than
+// the card set (no record means everything off). A label that asks for less
+// than the card is honoured. `extra` lists, in words, what the labels give
+// beyond the card: a grant made outside the card, which the office does not
+// count until the person keeps it.
+export function settle(labels, record) {
+  const said = readPerms(labels);
+  const set = record ? readPerms({ [LABEL.hire]: record.hire, [LABEL.max]: String(record.max), [LABEL.talk]: record.talk }) : readPerms({});
+  const perms = {
+    hire: lower(HIRE, said.hire, set.hire),
+    talk: lower(TALK, said.talk, set.talk),
+    max: Math.min(said.max, set.max),
+  };
+  const extra = [];
+  if (HIRE.indexOf(said.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${said.max}`);
+  else if (said.hire !== "off" && said.max > set.max) extra.push(`up to ${said.max} helpers`);
+  if (TALK.indexOf(said.talk) > TALK.indexOf(set.talk)) extra.push(`talk to ${TALK_WORDS[said.talk].toLowerCase()}`);
+  return { perms, said, extra };
+}
+
 // Helpers started against their parent's permissions, from a terminals()
 // snapshot. Returns Map helperAddress -> reason. A parent with hire off may
 // have none; one with hire on may have up to max live helpers, oldest first.
-// A helper the person kept (office.allowed=1) is never flagged.
-export function violations(terminals) {
+// A helper the person kept is never flagged.
+//
+// Without `grants` the labels are taken at their word (office.allowed=1 on a
+// helper means kept). With the card's records, a parent's permissions are
+// the settled ones, and a helper counts as kept only if the card kept it, so
+// an agent cannot hire by labelling itself or its helpers.
+export function violations(terminals, grants) {
   const list = (terminals || []).filter((t) => t && t.address);
   const byAddress = new Map(list.map((t) => [t.address, t]));
   const kids = new Map();
@@ -51,18 +99,57 @@ export function violations(terminals) {
     if (!kids.has(t.parent)) kids.set(t.parent, []);
     kids.get(t.parent).push(t);
   }
+  const kept = (c) => (grants
+    ? !!(cardRecord(grants, c) || {}).allowed
+    : (c.labels || {})[LABEL.allowed] === "1");
   const out = new Map();
   for (const [parent, children] of kids) {
-    const perms = readPerms(byAddress.get(parent)?.labels);
+    const p = byAddress.get(parent);
+    const said = readPerms(p?.labels);
+    const perms = grants ? settle(p?.labels, cardRecord(grants, p)).perms : said;
     const counted = children
-      .filter((c) => (c.labels || {})[LABEL.allowed] !== "1")
+      .filter((c) => !kept(c))
       .sort((a, b) => (a.created_ms || 0) - (b.created_ms || 0) || String(a.address).localeCompare(String(b.address)));
     counted.forEach((c, i) => {
-      if (perms.hire === "off") out.set(c.address, "its parent may not hire");
-      else if (i >= perms.max) out.set(c.address, `over its parent's limit of ${perms.max}`);
+      if (perms.hire === "off") {
+        out.set(c.address, said.hire === "off" ? "its parent may not hire" : "its parent's hire switch was set outside the card");
+      } else if (i >= perms.max) {
+        out.set(c.address, i < said.max ? `over its parent's limit of ${perms.max} (a higher limit was set outside the card)` : `over its parent's limit of ${perms.max}`);
+      }
     });
   }
   return out;
+}
+
+// First run with this record: what the card would have set, read from the
+// labels as they are now, so agents set up before the record existed keep
+// their permissions. Only terminals with office.* labels get a record.
+export function seedGrants(terminals) {
+  const out = {};
+  for (const t of terminals || []) {
+    if (!t || !t.address) continue;
+    const l = t.labels || {};
+    if (l[LABEL.allowed] === "1") out[t.address] = { created: t.created_ms != null ? t.created_ms : null, allowed: true };
+    if (l[LABEL.hire] != null || l[LABEL.talk] != null || l[LABEL.max] != null) {
+      out[t.address] = recordFor(t, readPerms(l), out[t.address] ? { allowed: true } : null);
+    }
+  }
+  return out;
+}
+
+// Records for terminals that are gone (or whose address was reused) are
+// dropped. Returns the same object when nothing changed.
+export function pruneGrants(grants, terminals) {
+  const list = (terminals || []).filter((t) => t && t.address);
+  if (!grants || !list.length) return grants;
+  const byAddress = new Map(list.map((t) => [t.address, t]));
+  let changed = false;
+  const out = {};
+  for (const [address, g] of Object.entries(grants)) {
+    if (cardRecord(grants, byAddress.get(address))) out[address] = g;
+    else changed = true;
+  }
+  return changed ? out : grants;
 }
 
 // The one-off notice an agent gets when a switch changes, or null when

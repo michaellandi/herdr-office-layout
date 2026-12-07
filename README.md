@@ -124,12 +124,13 @@ Nothing needs configuring for helpers: the office reads Herdr's own `terminals()
 
 ## Permissions: hiring and talking
 
-An agent's card has a **permissions** section. **Hire** (off, or helpers up to a number) says whether it may start helper agents; **Talk** (off, family, space, anyone) says whom it may message with `hc send`. Both are off by default. They are saved as labels on the agent's terminal (`office.hire`, `office.hire_max`, `office.talk`), which the agent can read with `hc get $HC_TERMINAL_ID`. Agents allowed to hire show `+` after their name; allowed to talk, `⇄`.
+An agent's card has a **permissions** section. **Hire** (off, or helpers up to a number) says whether it may start helper agents; **Talk** (off, family, space, anyone) says whom it may message with `hc send`. Both are off by default. They are saved as labels on the agent's terminal (`office.hire`, `office.hire_max`, `office.talk`), which the agent can read with `hc get $HC_TERMINAL_ID`. Agents allowed to hire show `+` after their name; allowed to talk, `⇄`; and `?` when their labels give them more than the card set (below).
 
 Herdr has no permission system for `hc run` or `hc send`, so these switches cannot block anything by themselves, and the card says so. What the office does:
 
 - **Tells the agent.** With `send` on, changing a switch types a one-line `<hc from="office">` notice into that agent saying what it may now do. For a standing rule, add to your agent instructions: "Before starting a helper with `hc run` or messaging another agent with `hc send`, read your `office.*` labels with `hc get $HC_TERMINAL_ID` and stay within them."
 - **Watches hiring.** A helper started by an agent that may not hire, or over its limit, gets a red ring and a "not allowed" tag; its card offers **Allow this one** or **End it**. With the floor prop `"enforce": "end"`, such helpers are stopped and removed at once instead.
+- **Watches the labels.** Any program can write labels with `hc label`, including an agent giving itself permission. So the office keeps its own record of what you set on each card (in its local storage), and a label that gives more than that is not counted: the switches show what you set, the card names the extra grant ("Its labels also say: hire up to 3") with **Keep it** or **Undo it**, and helpers started under it are flagged. The same goes for a helper labelling itself kept (`office.allowed`). Undo writes the labels back and, with `send` on, tells the agent. A label asking for *less* than the card is honoured. `enforce: "end"` never ends a helper only because of such a grant, since it may be yours from another Herdr client; it is flagged instead. The first time this version runs, the record starts from the labels as they are.
 - **Cannot watch talking.** hc does not publish messages, so the office shows who may talk, not who did.
 
 The plan behind this, including blocking through each agent CLI's own tool permissions and a possible Herdr-side gate, is in [docs/plans/agent-hire-and-talk.md](docs/plans/agent-hire-and-talk.md).
@@ -142,7 +143,7 @@ The plan behind this, including blocking through each agent CLI's own tool permi
 | `demo` | floor block | `false` | `true` draws a made-up floor (see below) |
 | `enforce` | floor block | `"show"` | `"end"` stops and removes helpers started against their parent's permissions, instead of flagging them |
 
-Identity, home desks, lounge seats and width, the punch clock and "how long in this status" are kept in the mod's local storage.
+Identity, home desks, lounge seats and width, the punch clock, "how long in this status" and the permissions you set on each card are kept in the mod's local storage.
 
 ## Demo floor
 

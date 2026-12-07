@@ -234,4 +234,50 @@ console.log("helpers ok");
   assert.equal(swallowsClick({ moved: true, at: t }, t + 5), true, "a real reorder is not a click");
   assert.equal(swallowsClick({ moved: true, at: t }, t + DRAG_CLICK_MS + 1), false, "and only for a moment");
   console.log("click after drag ok");
+  // Grants made outside the card: the office keeps its own record of what
+  // the person set, and a label that gives more than that is not counted.
+  const { settle, cardRecord, recordFor, seedGrants, pruneGrants, violations, LABEL } = await import("../mods/office/permissions.js");
+  const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
+  const helpers = { [LABEL.hire]: "helpers", [LABEL.max]: "3" };
+  // No record: everything off, and the label's grant is named.
+  let s2 = settle({ ...helpers, [LABEL.talk]: "all" }, null);
+  assert.deepEqual(s2.perms, { hire: "off", talk: "off", max: 2 }, "a self-grant is not counted");
+  assert.deepEqual(s2.extra, ["hire up to 3", "talk to any agent"]);
+  // The card set helpers up to 2 and family: the labels' 3 and "all" are extra.
+  const card = recordFor(T("p", null, {}, 5), { hire: "helpers", max: 2, talk: "family" });
+  s2 = settle({ ...helpers, [LABEL.talk]: "all" }, card);
+  assert.deepEqual(s2.perms, { hire: "helpers", talk: "family", max: 2 });
+  assert.deepEqual(s2.extra, ["up to 3 helpers", "talk to any agent"]);
+  // A label asking for less than the card is honoured, and is not "extra".
+  s2 = settle({ [LABEL.hire]: "off" }, card);
+  assert.equal(s2.perms.hire, "off");
+  assert.deepEqual(s2.extra, []);
+  // Records follow the terminal, not just its address.
+  assert.ok(cardRecord({ p: card }, T("p", null, {}, 5)));
+  assert.equal(cardRecord({ p: card }, T("p", null, {}, 9)), null, "a reused address gets no record");
+  assert.equal(cardRecord({ p: card }, undefined), null);
+  // An agent that labels itself to hire: its helper is still flagged.
+  let v = violations([T("p", null, helpers), T("h", "p", {}, 1)], {});
+  assert.equal(v.get("h"), "its parent's hire switch was set outside the card");
+  assert.equal(violations([T("p", null, helpers), T("h", "p", {}, 1)]).size, 0, "labels alone allow it");
+  // Over a limit the card set lower than the label.
+  v = violations([T("p", null, helpers, 5), T("a", "p", {}, 1), T("b", "p", {}, 2), T("c", "p", {}, 3)], { p: card });
+  assert.deepEqual([...v.keys()], ["c"]);
+  assert.ok(/set outside the card/.test(v.get("c")));
+  // A helper that labels itself kept is not kept; one the card kept is.
+  const kept = { [LABEL.allowed]: "1" };
+  v = violations([T("p", null), T("h1", "p", kept, 1), T("h2", "p", {}, 2)], { h2: { created: 2, allowed: true } });
+  assert.deepEqual([...v.keys()], ["h1"], "only the card keeps a helper");
+  // First run: the record starts from the labels as they are.
+  const seeded = seedGrants([T("p", null, { ...helpers, [LABEL.talk]: "space" }, 5), T("q", null, {}, 6), T("h", "p", kept, 7)]);
+  assert.deepEqual(seeded, { p: { created: 5, hire: "helpers", max: 3, talk: "space" }, h: { created: 7, allowed: true } });
+  assert.equal(violations([T("p", null, helpers, 5), T("h", "p", kept, 7)], seeded).size, 0, "nothing flagged right after seeding");
+  // Gone or reused terminals lose their record; nothing changes on an empty read.
+  const g = { p: card, gone: { created: 1, allowed: true } };
+  assert.deepEqual(Object.keys(pruneGrants(g, [T("p", null, {}, 5)])), ["p"]);
+  assert.deepEqual(pruneGrants(g, [T("p", null, {}, 9)]), {});
+  assert.equal(pruneGrants(g, []), g);
+  const same = { p: card };
+  assert.equal(pruneGrants(same, [T("p", null, {}, 5)]), same, "unchanged records keep their identity");
+  console.log("grants outside the card ok");
 }

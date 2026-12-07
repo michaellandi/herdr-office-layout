@@ -92,7 +92,7 @@ For a blocked agent it adds what they are stuck on, the tool call it is about (f
 | Shift-A | A always | "yes, and don't ask again", only when the menu offers it; press twice to confirm |
 | Esc | × | close the card |
 
-Clicking someone who needs you keeps the keyboard on the card, so a bare Y or N answers them. The line under the buttons says exactly which keys each one sends.
+Clicking someone who needs you switches the pane below to their terminal, like any other agent, and keeps the keyboard on the card, so a bare Y or N answers them. The line under the buttons says exactly which keys each one sends.
 
 A card lists its agent's helpers (name, command, status, how long). Click one to drill into its own card (← goes back), with **Peek at terminal**, **Promote to desk** (gives it its own tab, and so its own desk) and **End** (stops and removes it, after a confirm).
 

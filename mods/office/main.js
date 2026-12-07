@@ -8,7 +8,7 @@ import {
 } from "herdr";
 import { officeStatus } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
-import { assignSeats, moveSeat } from "./seats.js";
+import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -73,7 +73,7 @@ export default class Office extends View {
     // Desk drag: a press on a desk, then a drag once it has moved 6px.
     this.deskPress = null;
     this.deskDrag = null;
-    this.dragClick = false;
+    this.dragClick = null;
     this.scene = null;
     // The card's own keyboard target: Y / N / S / A answer, Esc closes.
     this.cardFocus = this.role === "floor" && cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
@@ -477,7 +477,7 @@ export default class Office extends View {
   // positions come from the floor's world element, in drawn pixels, and the
   // layout is in unscaled units, hence / K.
   pressDesk(address, space, e) {
-    this.dragClick = false;
+    this.dragClick = null;
     this.deskPress = { address, space, x: e?.position?.x ?? 0, y: e?.position?.y ?? 0 };
   }
 
@@ -511,7 +511,8 @@ export default class Office extends View {
     this.deskPress = null;
     if (!drag) return;
     this.deskDrag = null;
-    this.dragClick = true;
+    // Only a drag that really moved a desk swallows the click that follows.
+    this.dragClick = { moved: this.seats !== drag.before, at: Date.now() };
     writeJson(SEAT_STORE, this.seats);
     if (cx) cx.notify();
   }
@@ -528,9 +529,9 @@ export default class Office extends View {
   consumeDragClick() {
     // A click means the button came back up: no press is pending any more.
     this.deskPress = null;
-    if (!this.dragClick) return false;
-    this.dragClick = false;
-    return true;
+    const swallow = swallowsClick(this.dragClick);
+    this.dragClick = null;
+    return swallow;
   }
 
   // Dragging the lounge edge. Positions are window coordinates; only the
@@ -717,13 +718,17 @@ export default class Office extends View {
   focusAgent(address, cx) {
     this.selected = address;
     this.drill = null;
-    // Someone with a hand up: keep the keyboard on the card for Y / N rather
-    // than handing it to their terminal.
-    if (this.takeKeys(address)) {
-      if (cx) cx.notify();
-      return;
-    }
+    // Always show their terminal, like any other agent: the pane below
+    // switches to them and the focus frame moves. Someone with a hand up then
+    // gets the keyboard back on the card, so a bare Y or N answers them
+    // (agent.focus is fire and forget, so give it a moment first).
     if (!demoOn()) run("agent.focus", { terminal: address });
+    const who = this.personOf(address);
+    if (this.cardFocus && who && who.status === "blocked") {
+      setTimeout(() => {
+        if (this.selected === address && !this.drill) this.takeKeys(address);
+      }, 250);
+    }
     if (cx) cx.notify();
   }
 

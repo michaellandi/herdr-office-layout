@@ -731,8 +731,14 @@ export default class Office extends View {
     if (key === "shift-a" || key === "A") { cx.stop_propagation(); if (this.trust) this.confirmTrust(cx); else this.armTrust(address, cx); }
   }
 
-  focusAgent(address, cx) {
-    this.selected = address;
+  // A click focuses the agent and shows no card, which was getting in the
+  // way. The card opens for a double-click (`card`), for someone who needs
+  // you (it is where Y / N live), and when one is already open it follows
+  // the click to the new agent.
+  focusAgent(address, cx, card = false) {
+    const who0 = this.personOf(address);
+    const open = card || !!this.selected || (who0 && who0.status === "blocked");
+    this.selected = open ? address : null;
     this.drill = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then

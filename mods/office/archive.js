@@ -31,20 +31,40 @@ export function daysLeft(entry, now) {
   return Math.max(0, Math.ceil((entry.at + ARCHIVE_DAYS * DAY_MS - now) / DAY_MS));
 }
 
-// What the floor should do this tick: entries past the limit to close, entries
-// to bring back because an agent there needs you, and the list that remains
-// (spaces that no longer exist drop out).
+// How long to wait before trying an expired close again.
+export const RETRY_MS = 60000;
+
+// What the floor should do this tick:
+// - wake: an agent there needs you, so it comes back. This wins over expiry.
+// - expire: past the limit, all its tabs still put away: close it now. The
+//   entry stays (marked `closing`) until the space is really gone, so a close
+//   that fails is tried again after RETRY_MS.
+// - deleted: a space we were closing is gone, so it is safe to say so.
+// - keep: the list that remains. Spaces gone for other reasons drop out, and
+//   so does an expired entry whose space has a tab showing again: that is not
+//   the space that was archived any more, so it is never closed.
 export function sweep(list, spaces, agents, now) {
   const live = new Map((spaces || []).map((s) => [s.id, s]));
   const asking = new Set((agents || []).filter((a) => a.status === "blocked").map((a) => a.space));
   const expire = [];
   const wake = [];
+  const deleted = [];
   const keep = [];
   for (const entry of archiveList(list)) {
-    if (!live.has(entry.id)) continue;
-    if (now >= entry.at + ARCHIVE_DAYS * DAY_MS) expire.push(entry);
-    else if (asking.has(entry.id)) wake.push(entry);
-    else keep.push(entry);
+    const space = live.get(entry.id);
+    if (!space) {
+      if (entry.closing) deleted.push(entry);
+      continue;
+    }
+    if (asking.has(entry.id)) wake.push(entry);
+    else if (now < entry.at + ARCHIVE_DAYS * DAY_MS) keep.push(entry);
+    else if (!(space.tabs || []).every((t) => t.settled)) continue;
+    else if (entry.closing && now - entry.closing < RETRY_MS) keep.push(entry);
+    else {
+      const closing = { ...entry, closing: now };
+      expire.push(closing);
+      keep.push(closing);
+    }
   }
-  return { expire, wake, keep };
+  return { expire, wake, deleted, keep };
 }

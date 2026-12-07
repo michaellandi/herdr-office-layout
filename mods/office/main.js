@@ -6,7 +6,7 @@ import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand,
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify,
 } from "herdr";
-import { archiveList, archivedIds, withArchived, without, sweep } from "./archive.js";
+import { ARCHIVE_DAYS, archiveList, archivedIds, withArchived, without, sweep } from "./archive.js";
 import { officeStatus } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
@@ -525,16 +525,16 @@ export default class Office extends View {
     if (checking() || demoOn()) return;
     const list = archiveList(shared("office.archive"));
     if (list.length) {
-      const { expire, wake, keep } = sweep(list, spaces(), agents(), Date.now());
-      for (const entry of expire) {
-        run("space.close", { id: entry.id, confirmed: true });
-        notify({ title: "Archived space deleted", body: `${entry.name || "A space"} was archived 30 days ago.` });
+      const { expire, wake, deleted, keep } = sweep(list, spaces(), agents(), Date.now());
+      for (const entry of expire) run("space.close", { id: entry.id, confirmed: true });
+      for (const entry of deleted) {
+        notify({ title: "Archived space deleted", body: `${entry.name || "A space"} was archived ${ARCHIVE_DAYS} days ago.` });
       }
       for (const entry of wake) {
         this.unsettleSpace(entry.id);
         notify({ title: "Back from the archive", body: `Someone in ${entry.name || "an archived space"} needs you.` });
       }
-      if (keep.length !== list.length) setShared("office.archive", keep);
+      if (JSON.stringify(keep) !== JSON.stringify(list)) setShared("office.archive", keep);
     }
     const now = JSON.stringify(archiveList(shared("office.archive")));
     if (now !== this.savedArchive) {

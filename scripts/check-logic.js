@@ -275,7 +275,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Archived spaces: days left, expiry after 30 days, waking when an agent
 // needs you, and gone spaces dropping out.
 {
-  const { withArchived, without, daysLeft, sweep, archivedIds, ARCHIVE_DAYS } = await import("../mods/office/archive.js");
+  const { withArchived, without, daysLeft, sweep, archivedIds, ARCHIVE_DAYS, RETRY_MS } = await import("../mods/office/archive.js");
   const DAY = 86400000;
   const t0 = 1_000_000_000_000;
   let list = withArchived([], { id: "s1", name: "old" }, t0);
@@ -292,6 +292,30 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(early.keep.map((e) => e.id), ["s1"]);
   const late = sweep(list, spacesNow, [], t0 + ARCHIVE_DAYS * DAY);
   assert.deepEqual(late.expire.map((e) => e.id), ["s1", "s2"]);
+  // Expired entries stay (marked closing) until the space is really gone.
+  assert.deepEqual(late.keep.map((e) => e.id), ["s1", "s2"]);
+  assert.ok(late.keep.every((e) => e.closing === t0 + ARCHIVE_DAYS * DAY));
+  assert.deepEqual(late.deleted, []);
+  // A close that failed: no retry before RETRY_MS, then tried again.
+  const soon = sweep(late.keep, spacesNow, [], t0 + ARCHIVE_DAYS * DAY + RETRY_MS - 1);
+  assert.deepEqual(soon.expire, []);
+  assert.equal(soon.keep.length, 2);
+  const retry = sweep(late.keep, spacesNow, [], t0 + ARCHIVE_DAYS * DAY + RETRY_MS);
+  assert.deepEqual(retry.expire.map((e) => e.id), ["s1", "s2"]);
+  // The close worked for s1: it is reported deleted only now.
+  const gone = sweep(late.keep, [{ id: "s2" }], [], t0 + ARCHIVE_DAYS * DAY + 1);
+  assert.deepEqual(gone.deleted.map((e) => e.id), ["s1"]);
+  assert.deepEqual(gone.keep.map((e) => e.id), ["s2"]);
+  // A space closed by hand (never closing) drops out quietly.
+  assert.deepEqual(sweep(list, [{ id: "s2" }], [], t0 + DAY).deleted, []);
+  // An agent waiting on you wins over expiry.
+  const asked = sweep(list, spacesNow, [{ space: "s1", status: "blocked" }], t0 + ARCHIVE_DAYS * DAY);
+  assert.deepEqual(asked.wake.map((e) => e.id), ["s1"]);
+  assert.deepEqual(asked.expire.map((e) => e.id), ["s2"]);
+  // A tab showing again: not archived any more, never closed.
+  const shown = sweep(list, [{ id: "s1", tabs: [{ id: "t1", settled: 1 }, { id: "t2", settled: null }] }, { id: "s2", tabs: [{ id: "t3", settled: 1 }] }], [], t0 + ARCHIVE_DAYS * DAY);
+  assert.deepEqual(shown.expire.map((e) => e.id), ["s2"]);
+  assert.deepEqual(shown.keep.map((e) => e.id), ["s2"]);
   assert.equal(without(list, "s1").length, 2);
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
 }

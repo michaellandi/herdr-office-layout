@@ -98,7 +98,8 @@ function spaceButton(view) {
 export function drawSpaces(view) {
   const archive = archiveList(shared("office.archive"));
   const hidden = archivedIds(archive);
-  const rows = spaces().filter((space) => !hidden.has(space.id)).map((space, i) => {
+  // Numbered from every space: Herdr's ⌃1-⌃9 count archived ones too.
+  const rows = spaces().map((space, i) => [space, i]).filter(([space]) => !hidden.has(space.id)).map(([space, i]) => {
     const st = space.status ? statusOf(space.status) : null;
     return stop(h_flex().id(`pick-space-${safeId(space.id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(space.active ? "#2a3344" : "#00000000")

@@ -200,3 +200,72 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(newHirePane(after, [{ pane: "m", tab: "x2", terminal: null }], pending), null);
   assert.equal(newHirePane(after, panes, { ...pending, space: "nope" }), null);
 }
+
+// Floor collapse: the top band pinned to the rail is collapsed; the open
+// split is remembered and restored, and a collapsed height is never saved
+// as the height to restore. Weights (a manual drag) are not "collapsed":
+// only a short fixed px is, which is what the button writes.
+{
+  const {
+    findNode, spanOf, floorCollapsed, rememberSplit, collapseArgs, expandPlan, RAIL_PX, TOP_ID, WORK_ID,
+  } = await import("../mods/office/collapse.js");
+  const root = {
+    id: "office-body",
+    children: [
+      {
+        id: "office-top",
+        size: { weight: 0.9 },
+        children: [
+          { id: "office-floor", size: { weight: 1 } },
+          { id: "office-rail", size: { px: RAIL_PX } },
+        ],
+      },
+      { id: "office-work-frame", size: { weight: 1 } },
+    ],
+  };
+  assert.equal(floorCollapsed(root), false);
+  assert.equal(floorCollapsed(null), false);
+  assert.equal(floorCollapsed({ id: "office-top", size: { weight: 0.05 } }), false);
+  assert.equal(floorCollapsed({ id: "office-top", size: { px: 24 } }), true);
+  assert.equal(floorCollapsed({ id: "office-top", size: { px: RAIL_PX } }), true);
+  assert.equal(spanOf({ size: { px: 0 } }), null);
+  assert.equal(spanOf({ size: { weight: Number.NaN } }), null);
+  const saved = rememberSplit(root);
+  assert.deepEqual(saved, { top: { weight: 0.9 }, work: { weight: 1 } });
+  const collapse = collapseArgs();
+  assert.deepEqual(collapse, { id: TOP_ID, px: RAIL_PX });
+  findNode(root, collapse.id).size = { px: collapse.px };
+  assert.equal(floorCollapsed(root), true);
+  assert.equal(rememberSplit(root), null);
+  const plan = expandPlan(saved);
+  assert.deepEqual(plan, [
+    { id: TOP_ID, weight: 0.9 },
+    { id: WORK_ID, weight: 1 },
+  ]);
+  for (const step of plan) {
+    findNode(root, step.id).size = step.px != null ? { px: step.px } : { weight: step.weight };
+  }
+  assert.equal(floorCollapsed(root), false);
+  assert.deepEqual(expandPlan(null), [
+    { id: TOP_ID, weight: 0.9 },
+    { id: WORK_ID, weight: 1 },
+  ]);
+  assert.deepEqual(expandPlan({ top: { px: RAIL_PX }, work: { px: 10 } }), [
+    { id: TOP_ID, weight: 0.9 },
+    { id: WORK_ID, px: 10 },
+  ]);
+  assert.deepEqual(expandPlan({ top: { px: 520 }, work: { weight: 1.4 } }), [
+    { id: TOP_ID, px: 520 },
+    { id: WORK_ID, weight: 1.4 },
+  ]);
+  assert.deepEqual(expandPlan({ top: { weight: 0.4 } }), [{ id: TOP_ID, weight: 0.4 }]);
+  const dragged = {
+    id: "office-body",
+    children: [
+      { id: "office-top", size: { weight: 0.35 } },
+      { id: "office-work-frame", size: { weight: 1.55 } },
+    ],
+  };
+  assert.deepEqual(rememberSplit(dragged), { top: { weight: 0.35 }, work: { weight: 1.55 } });
+  assert.equal(rememberSplit({ id: "other" }), null);
+}

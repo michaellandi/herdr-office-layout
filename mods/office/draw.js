@@ -146,7 +146,20 @@ export function drawRail(view) {
       .on_click(() => view.openStandup())
       .child("Standup")))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(C.dim).child(`${withShells(agents(), panes(), spaces()).length} desks`));
+    .child(div().text_size(11).text_color(C.dim).child(`${withShells(agents(), panes(), spaces()).length} desks`))
+    .child(floorToggle(view));
+}
+
+// Far right of the Hire / Standup bar. Collapsed, the rail is the strip that
+// brings the floor back, so the label names the office.
+function floorToggle(view) {
+  const collapsed = typeof view.floorIsCollapsed === "function" && view.floorIsCollapsed();
+  return stop(div().id("floor-toggle").px(10).h(24).flex().items_center().rounded(6).cursor_pointer()
+    .bg(collapsed ? "#3a2c18" : C.chip)
+    .text_size(12).font_weight(700).text_color(collapsed ? "#e0a15a" : C.ink)
+    .hover((s) => s.bg(collapsed ? "#4a3820" : "#3a465c"))
+    .on_click(() => view.toggleFloor())
+    .child(collapsed ? "Show office" : "Collapse"));
 }
 
 export function drawPane(view) {

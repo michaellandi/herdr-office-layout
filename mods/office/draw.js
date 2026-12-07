@@ -273,7 +273,7 @@ function personToken(person, spot, model, view) {
     .when(seated, (el) => el
       .on_mouse_down("left", (e, _cx) => view.pressDesk(person.address, person.space, e))
       .on_mouse_up("left", (_e, cx) => view.dropDesk(cx)))
-    .on_click((_e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx); })
+    .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     .when(blocked, (el) => el.child(bubble(person)))
     .child(body)
     // Just the name off the desk: the tab name is already under their desk
@@ -442,7 +442,7 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     .on_mouse_up("left", (_e, cx) => view.dropDesk(cx))
     .on_hover((on, cx) => view.overDesk(person.address, space, on, cx))
     .when(!!view.deskDrag && view.deskDrag.space !== space, (el) => el.cursor_not_allowed())
-    .on_click((_e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx); })
+    .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
     .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(148).rounded(12)

@@ -80,7 +80,7 @@ Moves use GPUI `.transition`; bobbing, typing, steam and screens use `.loop` and
 
 ## Cards
 
-Click a person or a desk to open their card; click empty floor (or anywhere outside the card) to close it. The card shows the person's name (with **Rename**: Herdr's own prompt, filled in with the current name, stored as the pane's name, so the floor, the card, the pane header and every other client and layout use it; an empty name gives the cast name back, and the cast name still matches in the filter), status and for how long, time on shift, tab (with **Rename**), branch, uncommitted counts, context percent and model when the status line has one.
+Click a person or a desk to focus their terminal; double-click to open their card (it opens by itself for someone who needs you, and follows your clicks while it is open). Click empty floor, or anywhere outside the card, to close it. The card shows the person's name (with **Rename**: Herdr's own prompt, filled in with the current name, stored as the pane's name, so the floor, the card, the pane header and every other client and layout use it; an empty name gives the cast name back, and the cast name still matches in the filter), status and for how long, time on shift, tab (with **Rename**), branch, uncommitted counts, context percent and model when the status line has one.
 
 For a blocked agent it adds what they are stuck on, the tool call it is about (for example `Shell npm test -- --run login.spec.ts`), and buttons:
 
@@ -92,7 +92,7 @@ For a blocked agent it adds what they are stuck on, the tool call it is about (f
 | Shift-A | A always | "yes, and don't ask again", only when the menu offers it; press twice to confirm |
 | Esc | × | close the card |
 
-Clicking someone who needs you keeps the keyboard on the card, so a bare Y or N answers them. The line under the buttons says exactly which keys each one sends.
+Clicking someone who needs you switches the pane below to their terminal, like any other agent, and keeps the keyboard on the card, so a bare Y or N answers them. The line under the buttons says exactly which keys each one sends.
 
 A card lists its agent's helpers (name, command, status, how long). Click one to drill into its own card (← goes back), with **Peek at terminal**, **Promote to desk** (gives it its own tab, and so its own desk) and **End** (stops and removes it, after a confirm).
 

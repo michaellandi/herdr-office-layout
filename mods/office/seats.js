@@ -41,3 +41,12 @@ export function moveSeat(saved, space, address, toAddress) {
   inSpace.forEach((a, n) => { next[a] = { space, n }; });
   return next;
 }
+
+// Whether the click that follows the end of a desk drag should be ignored.
+// Only a drag that actually moved a desk is not a click, and only for a
+// moment: a sloppy click that wandered past the drag threshold, or a drop
+// that never produced a click, must not eat a real click later.
+export const DRAG_CLICK_MS = 400;
+export function swallowsClick(drag, now = Date.now()) {
+  return !!drag && drag.moved === true && now - drag.at <= DRAG_CLICK_MS;
+}

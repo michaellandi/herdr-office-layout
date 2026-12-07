@@ -227,6 +227,13 @@ console.log("helpers ok");
   console.log("permissions ok");
 }
 {
+  const { swallowsClick, DRAG_CLICK_MS } = await import("../mods/office/seats.js");
+  const t = 1000;
+  assert.equal(swallowsClick(null, t), false, "no drag, no swallow");
+  assert.equal(swallowsClick({ moved: false, at: t }, t + 5), false, "a wobble that moved nothing is a click");
+  assert.equal(swallowsClick({ moved: true, at: t }, t + 5), true, "a real reorder is not a click");
+  assert.equal(swallowsClick({ moved: true, at: t }, t + DRAG_CLICK_MS + 1), false, "and only for a moment");
+  console.log("click after drag ok");
   // Grants made outside the card: the office keeps its own record of what
   // the person set, and a label that gives more than that is not counted.
   const { settle, cardRecord, recordFor, seedGrants, pruneGrants, violations, LABEL } = await import("../mods/office/permissions.js");

@@ -3,7 +3,7 @@ import { K, setScale } from "./scale.js";
 import { InputState } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import {
-  props, run, shared, setShared, exec, hc, checking,
+  props, run, shared, setShared, exec, hc, checking, layout, nextCommand,
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings,
 } from "herdr";
 import { officeStatus } from "./theme.js";
@@ -22,6 +22,7 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces } from "./draw.js";
+import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
 const SINCE_STORE = "office.since.v1";
@@ -30,6 +31,10 @@ const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
 const GRANT_STORE = "office.grants.v1";
+// The open split, so Collapse can put it back. The collapsed height itself
+// is a layout click (Herdr keeps those), not this file. The rail copy writes
+// it: local storage is per mod props, and the button lives on the rail.
+const FLOOR_STORE = "office.floor.v1";
 
 // The installed-agent list is slow to build (knownAgents() probes every program),
 // so it is looked up once by the floor in the background, kept in shared state
@@ -136,6 +141,24 @@ export default class Office extends View {
       });
     }
     if (checking()) return;
+
+    // One listener. office.floor is delivered to every shown copy that asks,
+    // so only the rail (the strip that stays when the floor is collapsed) asks.
+    if (this.role === "rail") {
+      cx.spawn(async (cx2) => {
+        for (;;) {
+          let command = "";
+          try {
+            command = await nextCommand();
+          } catch {
+            return;
+          }
+          if (command === "floor") this.toggleFloor();
+          cx2.notify();
+        }
+      });
+      return;
+    }
 
     if (this.role === "hire") {
       this.catalog = cachedCatalog();
@@ -1202,6 +1225,36 @@ export default class Office extends View {
       this.note = `Sent to ${sent}.`;
       cx2.notify();
     });
+  }
+
+  // True when the floor band is pinned to the rail. Read during render so the
+  // button follows layout() (including a collapse Herdr restored at start).
+  floorIsCollapsed() {
+    try {
+      return floorCollapsed(layout());
+    } catch {
+      return false;
+    }
+  }
+
+  // Collapse pins office-top to the rail. Expand puts back the split that was
+  // saved first, or the layout file's weights when nothing was saved.
+  toggleFloor() {
+    if (checking()) return;
+    let root = null;
+    try {
+      root = layout();
+    } catch {
+      return;
+    }
+    if (!findNode(root, TOP_ID)) return;
+    if (floorCollapsed(root)) {
+      for (const args of expandPlan(readJson(FLOOR_STORE))) run("layout.resize", args);
+      return;
+    }
+    const saved = rememberSplit(root);
+    if (saved) writeJson(FLOOR_STORE, saved);
+    run("layout.resize", collapseArgs());
   }
 
   render() {

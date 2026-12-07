@@ -1,1 +1,10 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    {
+      "title": "Collapse or expand the office floor",
+      "command": "office.floor",
+      "words": "terminal hide show office"
+    }
+  ]
+}

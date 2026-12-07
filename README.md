@@ -99,9 +99,19 @@ A card lists its agent's helpers (name, command, status, how long). Click one to
 ## Header and rail
 
 - The header counts desks, need you, working, done, idle and unsure; click a count to filter the floor. The space button opens a list of spaces with their shortcuts. The punch-clock chip is how today has been spent (work, waiting, idle, done) since the layout was shown.
-- The rail has the filter (name, program, tab, space, status, branch or directory name), **+ Hire**, **Standup**, the current notice, and the desk count.
+- The rail has the filter (name, program, tab, space, status, branch or directory name), **+ Hire**, **Standup**, the current notice, the desk count, and **Collapse** at the far right.
 - **+ Hire** starts a new tab: a plain **Terminal** (so you pick the directory), or any installed agent. Optional fields name the tab and the agent (the agent name is set on its pane once the tab appears, as the card's Rename would). The agent list is cached, so the dialog opens at once.
-- The boundary between the floor and the panes below can be dragged.
+- The boundary between the floor and the panes below can be dragged. **Collapse** does that in one step: it pins the floor band to the rail (34px, the rail's own height; a drag stops at 24px, so this is as far up as the split can go while the bar stays). The terminal fills the rest of the body. The header stays, because it sits above that split. The rail stays too, and the same button reads **Show office**, which puts the floor back at the height it had. Herdr stores the collapsed height with the layout's other divider positions, so a restart comes back collapsed. The height to restore is kept in the rail's local storage (`office.floor.v1`). Dragging the divider still works. That drag stores weights on both sides, so the button reads **Show office** after **Collapse** (and after a restart of that collapse), not just because the divider was dragged up.
+
+### Collapse shortcut
+
+The button is also the command `office.floor` (command palette: **Collapse or expand the office floor**). To put it on a key, add a `layout:office` binding in `~/.config/herdr-app/keys.json`. A layout section wins over `global` only while that layout is showing, so this does not take the sidebar shortcut away from Herdr's other layouts (the office has no sidebar, and that shortcut does nothing here):
+
+```json
+"layout:office": { "ctrl-shift-b": "office.floor" }
+```
+
+On macOS use `"cmd-b"` instead of `"ctrl-shift-b"` (those are the sidebar keys: Ctrl+Shift+B on Linux and Windows, Cmd+B on macOS). Add the same entry under `"layout:office-demo"` if you want it on the demo floor. As with the folder keys above, editing `keys.json` makes the file yours.
 
 ## Answering for you
 
@@ -173,7 +183,7 @@ Same rules as herdr-office:
 
 ## Check without the app
 
-The `scripts/` checks exercise the ported logic without importing `herdr`: counters, gauge, notices, punch clock, seating, the send gate, the approval reader (the herdr-office tests), the process allowlist, lounge seats, helpers and looks.
+The `scripts/` checks exercise the ported logic without importing `herdr`: counters, gauge, notices, punch clock, seating, the send gate, the approval reader (the herdr-office tests), the process allowlist, lounge seats, helpers, looks, and the floor collapse (what counts as collapsed, and the size put back).
 
 ```sh
 node --experimental-default-type=module scripts/check-logic.js

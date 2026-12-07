@@ -194,11 +194,13 @@ function bubble(person) {
 // the status is still there at a glance without a separate label.
 const FOCUS = "#e0a15a";
 
-// A small mark after the name for what the agent may do: + hire, ⇄ talk.
+// A small mark after the name for what the agent may do: + hire, ⇄ talk,
+// and ? when its labels give it more than the card set.
 function permMarks(view, address) {
   if (!view || typeof view.permsOf !== "function") return "";
   const p = view.permsOf(address);
-  return `${p.hire !== "off" ? " +" : ""}${p.talk !== "off" ? " ⇄" : ""}`;
+  const outside = typeof view.permsOutside === "function" && view.permsOutside(address).length > 0;
+  return `${p.hire !== "off" ? " +" : ""}${p.talk !== "off" ? " ⇄" : ""}${outside ? " ?" : ""}`;
 }
 
 function nameTag(person, selected, view) {
@@ -622,8 +624,11 @@ function choices(id, options, current, label, pick) {
 // What this agent may do: hire helpers (and how many), talk to whom. Saved
 // as labels on its terminal; the last line says what is actually in force,
 // which is "asked" and "watched", never "blocked" (Herdr has no gate).
+// The switches show what the card set; a grant made outside it (hc label,
+// maybe by the agent itself) is shown under them, to keep or undo.
 function permsBlock(person, model, view, id) {
   const p = view.permsOf(person.address);
+  const outside = typeof view.permsOutside === "function" ? view.permsOutside(person.address) : [];
   const hireWord = { off: "Off", helpers: "Helpers" };
   const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
   return v_flex().gap(5).mt(4).pt(6).border_t(1).border_color(C.line)
@@ -640,6 +645,12 @@ function permsBlock(person, model, view, id) {
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("talk"))
       .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))
+    .when(outside.length > 0, (el) => el.child(v_flex().gap(4).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
+      .child(div().text_size(10).font_weight(700).text_color("#ffb4b4")
+        .child(`Its labels also say: ${outside.join(", ")}. Not set on this card, so not counted.`))
+      .child(h_flex().gap(6)
+        .child(wideKey(`perm-keep-${id}`, "Keep it", "#8ee0a8", (cx) => view.keepOutside(person.address, cx)))
+        .child(wideKey(`perm-undo-${id}`, "Undo it", "#f0a0a0", (cx) => view.undoOutside(person.address, cx))))))
     .child(div().text_size(9).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
 }
 

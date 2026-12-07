@@ -60,6 +60,17 @@ export function collapseArgs() {
   return { id: TOP_ID, px: RAIL_PX };
 }
 
+// The rail button is an icon. Up collapses the floor; down brings it back.
+// The same words are the hover tooltip and the screen-reader label.
+export const COLLAPSE_LABEL = "Collapse office";
+export const SHOW_LABEL = "Show office";
+
+export function floorToggleSpec(collapsed) {
+  return collapsed
+    ? { label: SHOW_LABEL, icon: "mods/office/chevron-down.svg" }
+    : { label: COLLAPSE_LABEL, icon: "mods/office/chevron-up.svg" };
+}
+
 // A saved top size worth restoring. A collapsed px is not an open floor.
 function openTop(span) {
   const clean = spanOf({ size: span });

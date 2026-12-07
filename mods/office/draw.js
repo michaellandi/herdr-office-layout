@@ -15,6 +15,7 @@ import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
+import { floorToggleSpec } from "./collapse.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -150,16 +151,21 @@ export function drawRail(view) {
     .child(floorToggle(view));
 }
 
-// Far right of the Hire / Standup bar. Collapsed, the rail is the strip that
-// brings the floor back, so the label names the office.
+// Far right of the Hire / Standup bar. A chevron, not a word: up collapses
+// the floor, down brings it back. The hover tooltip and the screen-reader
+// label say which.
 function floorToggle(view) {
   const collapsed = typeof view.floorIsCollapsed === "function" && view.floorIsCollapsed();
-  return stop(div().id("floor-toggle").px(10).h(24).flex().items_center().rounded(6).cursor_pointer()
+  const spec = floorToggleSpec(collapsed);
+  const color = collapsed ? "#e0a15a" : C.ink;
+  return stop(div().id("floor-toggle").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
+    .role("button")
+    .accessibility_label(spec.label)
+    .tooltip(spec.label)
     .bg(collapsed ? "#3a2c18" : C.chip)
-    .text_size(12).font_weight(700).text_color(collapsed ? "#e0a15a" : C.ink)
     .hover((s) => s.bg(collapsed ? "#4a3820" : "#3a465c"))
     .on_click(() => view.toggleFloor())
-    .child(collapsed ? "Show office" : "Collapse"));
+    .child(svg(spec.icon).size(14).text_color(color)));
 }
 
 export function drawPane(view) {

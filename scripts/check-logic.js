@@ -207,7 +207,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // only a short fixed px is, which is what the button writes.
 {
   const {
-    findNode, spanOf, floorCollapsed, rememberSplit, collapseArgs, expandPlan, RAIL_PX, TOP_ID, WORK_ID,
+    findNode, spanOf, floorCollapsed, rememberSplit, collapseArgs, expandPlan, floorToggleSpec, RAIL_PX, TOP_ID, WORK_ID,
   } = await import("../mods/office/collapse.js");
   const root = {
     id: "office-body",
@@ -268,4 +268,6 @@ import("../mods/office/people.js").then(({ withShells }) => {
   };
   assert.deepEqual(rememberSplit(dragged), { top: { weight: 0.35 }, work: { weight: 1.55 } });
   assert.equal(rememberSplit({ id: "other" }), null);
+  assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/chevron-up.svg" });
+  assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/chevron-down.svg" });
 }

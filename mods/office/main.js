@@ -21,7 +21,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -800,6 +800,16 @@ export default class Office extends View {
     openOverlay({ mod: "office", props: { role: "spaces" }, kind: "popup", width: 240, frame: "none" });
   }
 
+  openDesks() {
+    openOverlay({ mod: "office", props: { role: "desks" }, kind: "popup", width: 280, frame: "none" });
+  }
+
+  pickDesk(address) {
+    run("agent.focus", { terminal: address });
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
   pickSpace(id) {
     run("space.select", { id });
     const overlay = props()?.overlay;
@@ -1268,6 +1278,7 @@ export default class Office extends View {
     if (this.role === "hire") return drawHire(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "spaces") return drawSpaces(this);
+    if (this.role === "desks") return drawDesks(this);
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

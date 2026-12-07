@@ -108,6 +108,29 @@ export function drawSpaces(view) {
   return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
 }
 
+export function drawDesks(view) {
+  const all = withShells(agents(), panes(), spaces());
+  const rows = [];
+  for (const space of spaces()) {
+    const mine = all.filter((a) => a.space === space.id);
+    if (!mine.length) continue;
+    rows.push(div().id(`desks-head-${safeId(space.id)}`).px(10).pt(6).h(22).text_size(10).font_weight(700).text_color(C.dim).child(truncate(space.name || "space", 26)));
+    for (const a of mine) {
+      const st = statusOf(a.status);
+      const label = a.pane_name || a.tab_name || a.program?.name || "terminal";
+      rows.push(stop(h_flex().id(`pick-desk-${safeId(a.address)}`).h(28).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+        .bg(a.focused ? "#2a3344" : "#00000000")
+        .hover((s) => s.bg("#33405a"))
+        .on_click(() => view.pickDesk(a.address))
+        .child(div().size(7).rounded(4).bg(st.fg))
+        .child(div().flex_1().text_size(12).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(label, 26)))
+        .child(div().text_size(10).text_color(C.dim).child(a.status === "shell" ? "shell" : truncate(a.tab_name || "", 10)))));
+    }
+  }
+  if (!rows.length) rows.push(div().p(10).text_size(12).text_color(C.dim).child("No desks"));
+  return v_flex().id("office-desks").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
+}
+
 function spaceChips() {
   const list = spaces();
   const shown = list.slice(0, 4);
@@ -147,7 +170,10 @@ export function drawRail(view) {
       .on_click(() => view.openStandup())
       .child("Standup")))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(C.dim).child(`${withShells(agents(), panes(), spaces()).length} desks`))
+    .child(stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg("#3a465c"))
+      .on_click(() => view.openDesks())
+      .child(div().text_size(11).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`))))
     .child(floorToggle(view));
 }
 

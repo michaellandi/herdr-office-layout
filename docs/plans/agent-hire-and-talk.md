@@ -88,7 +88,7 @@ Ending a helper the person wanted is the second. `enforce=end` can kill useful w
 
 Notices type into a real agent's input. They are only sent with `send` on, only on a change the person just made, and never into a blocked agent, which hc already refuses unless forced.
 
-Labels can drift, because a person or an agent can change them directly with `hc label`, including an agent granting itself permission. The office reads labels fresh each tick, so the card always shows the real value and layer 2 makes a self-grant visible, but only layer 3 prevents it.
+Labels can drift, because a person or an agent can change them directly with `hc label`, including an agent granting itself permission. The office keeps its own record of what the person set on each card (local storage, keyed by terminal address and creation time) and settles the labels against it: a label that grants more than the card is not counted, is named on the card with Keep / Undo, and helpers started under it are flagged (never auto-ended, since the grant may be the person's own from another client). That makes a self-grant visible and stops it from excusing helpers, but only layer 3 prevents the agent acting on it.
 
 Hiring can run away, since a helper allowed to hire can start more helpers. `hire_max` caps each agent, and helpers start with no permissions, so every level of a chain needs the person's say-so.
 

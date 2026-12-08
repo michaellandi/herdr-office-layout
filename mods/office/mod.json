@@ -5,6 +5,11 @@
       "title": "Collapse or expand the office floor",
       "command": "office.floor",
       "words": "terminal hide show office"
+    },
+    {
+      "title": "Next office look",
+      "command": "office.theme-next",
+      "words": "theme look color style dark light"
     }
   ]
 }

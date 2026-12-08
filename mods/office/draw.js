@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import { run, shared, setShared, props, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
-import { C, statusOf, officeStatus } from "./theme.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, labelFor } from "./theme.js";
 import { truncate, formatDuration, formatChip, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
@@ -31,7 +31,7 @@ function iconOf(program, size) {
 
 function countChip(id, n, label, color, active, status) {
   return stop(div().id(id).px(8).h(22).flex().items_center().gap(6).rounded(11)
-    .bg(active ? "#3a465c" : C.chip)
+    .bg(active ? C.hover : C.chip)
     .cursor_pointer()
     .on_click(() => setShared("office.status", active ? "" : status))
     .child(div().size(7).rounded(4).bg(color))
@@ -89,7 +89,7 @@ export function drawHeader(view) {
 function spaceButton(view) {
   const active = spaces().find((s) => s.active);
   return stop(h_flex().id("space-switch").px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip)
-    .cursor_pointer().hover((s) => s.bg("#3a465c"))
+    .cursor_pointer().hover((s) => s.bg(C.hover))
     .on_click(() => view.openSpaces())
     .child(div().text_size(11).font_weight(600).text_color(C.ink).child(truncate(active?.name || "space", 20)))
     .child(div().text_size(10).text_color(C.dim).child(((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length))));
@@ -102,20 +102,20 @@ export function drawSpaces(view) {
   const rows = spaces().map((space, i) => [space, i]).filter(([space]) => !hidden.has(space.id)).map(([space, i]) => {
     const st = space.status ? statusOf(space.status) : null;
     return stop(h_flex().id(`pick-space-${safeId(space.id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(space.active ? "#2a3344" : "#00000000")
-      .hover((s) => s.bg("#33405a"))
+      .bg(space.active ? C.chip : "#00000000")
+      .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
       .child(div().flex_1().text_size(12).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
-        .text_size(11).text_color(C.dim).cursor_pointer().hover((s) => s.bg("#3a465c").text_color(C.ink))
+        .text_size(11).text_color(C.dim).cursor_pointer().hover((s) => s.bg(C.hover).text_color(C.ink))
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
         .child("✎")))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
       .child(div().w(18).text_size(10).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
   const add = stop(h_flex().id("new-space").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg("#33405a"))
+    .hover((s) => s.bg(C.pick))
     .on_click(() => view.newSpace())
     .child(div().w(7).text_size(12).text_color(C.good).child("+"))
     .child(div().flex_1().text_size(12).font_weight(600).text_color(C.good).child("New space"))
@@ -127,7 +127,7 @@ export function drawSpaces(view) {
     .child(div().flex_1().text_size(12).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
     .child(div().text_size(10).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
-    .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", "#f0a0a0", () => view.deleteSpace(entry.id))));
+    .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
   return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .children(rows)
     .child(div().h(1).mx(4).my(2).bg(C.line))
@@ -141,9 +141,34 @@ export function drawSpaces(view) {
 // A small text button inside a picker row; the row's own click is stopped.
 function smallKey(id, label, color, action) {
   return stop(div().id(id).px(5).h(18).flex().items_center().rounded(4).text_size(10).text_color(color).cursor_pointer()
-    .hover((s) => s.bg("#3a465c"))
+    .hover((s) => s.bg(C.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); action(); })
     .child(label));
+}
+
+export function drawThemes(view) {
+  const current = view.themeId();
+  const base = themeSpec("dark");
+  const rows = themeIds().map((id) => {
+    const spec = themeSpec(id);
+    const c = { ...(base?.c || {}), ...(spec?.c || {}) };
+    const s = { ...(spec?.s || {}) };
+    const chip = (color) => div().w(10).h(14).rounded(2).bg(color).border(1).border_color("#00000033");
+    const swatch = id === "auto"
+      ? div().w(46).h(14).text_size(11).text_color(C.soft).child("◐")
+      : h_flex().gap(2).flex_none().w(46)
+        .child(chip(c.floor || C.floor)).child(chip(c.desk || C.desk)).child(chip(c.ink || C.ink)).child(chip(s.blocked || "#ffc14d"));
+    return stop(h_flex().id(`pick-theme-${safeId(id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+      .bg(id === current ? C.chip : "#00000000")
+      .hover((s2) => s2.bg(C.pick))
+      .on_click(() => view.pickTheme(id))
+      .child(swatch)
+      .child(div().flex_1().text_size(12).font_weight(id === current ? 700 : 500).text_color(C.ink).child(themeLabel(id)))
+      .child(div().text_size(11).text_color(C.good).child(id === current ? "✓" : "")));
+  });
+  return v_flex().id("office-themes").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows)
+    .child(div().h(1).mx(4).my(2).bg(C.line))
+    .child(div().px(10).py(4).text_size(10).text_color(C.dim).child("Add your own in office-themes/"));
 }
 
 export function drawDesks(view) {
@@ -157,8 +182,8 @@ export function drawDesks(view) {
       const st = statusOf(a.status);
       const label = a.pane_name || a.tab_name || a.program?.name || "terminal";
       rows.push(stop(h_flex().id(`pick-desk-${safeId(a.address)}`).h(28).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-        .bg(a.focused ? "#2a3344" : "#00000000")
-        .hover((s) => s.bg("#33405a"))
+        .bg(a.focused ? C.chip : "#00000000")
+        .hover((s) => s.bg(C.pick))
         .on_click(() => view.pickDesk(a.address))
         .child(div().size(7).rounded(4).bg(st.fg))
         .child(div().flex_1().text_size(12).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(label, 26)))
@@ -174,7 +199,7 @@ function spaceChips() {
   const list = spaces().filter((s) => !hidden.has(s.id));
   const shown = list.slice(0, 4);
   const chips = shown.map((space) => stop(div().id(`space-${safeId(space.id)}`).px(8).h(22).flex().items_center().rounded(11)
-    .bg(space.active ? "#3a465c" : C.chip)
+    .bg(space.active ? C.hover : C.chip)
     .text_size(11).font_weight(600).text_color(space.active ? C.ink : C.soft)
     .cursor_pointer()
     .on_click(() => run("space.select", { id: space.id }))
@@ -186,7 +211,7 @@ function spaceChips() {
 function windowButtons(os) {
   const btn = (id, label, command) => stop(div().id(id).w(22).h(22).flex().items_center().justify_center()
     .rounded(4).text_size(12).text_color(C.soft).cursor_pointer()
-    .hover((s) => s.bg("#3a465c"))
+    .hover((s) => s.bg(C.hover))
     .on_click(() => run(command))
     .child(label));
   return h_flex().gap(2).children([
@@ -201,7 +226,7 @@ export function drawRail(view) {
   const tab = active?.tabs?.find((t) => t.active);
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
     .child(div().text_size(12).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
-    .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg("#10151c").text_size(12).text_color(C.ink))
+    .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))
     .child(stop(div().id("hire-btn").px(10).h(24).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
       .on_click(() => view.openHire(active?.id || null))
       .child("+ Hire")))
@@ -209,8 +234,13 @@ export function drawRail(view) {
       .on_click(() => view.openStandup())
       .child("Standup")))
     .child(div().flex_1())
+    .child(stop(h_flex().id("theme-switch").px(8).h(24).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(C.hover))
+      .tooltip("Change the look")
+      .on_click((_e, cx) => view.openThemes(cx))
+      .child(div().text_size(11).text_color(C.soft).child(`◐ ${themeLabel(view.themeId())} ▾`))))
     .child(stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg("#3a465c"))
+      .hover((s) => s.bg(C.hover))
       .on_click(() => view.openDesks())
       .child(div().text_size(11).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`))))
     .child(floorToggle(view));
@@ -228,7 +258,7 @@ function floorToggle(view) {
     .accessibility_label(spec.label)
     .tooltip(spec.label)
     .bg(collapsed ? "#3a2c18" : C.chip)
-    .hover((s) => s.bg(collapsed ? "#4a3820" : "#3a465c"))
+    .hover((s) => s.bg(collapsed ? "#4a3820" : C.hover))
     .on_click(() => view.toggleFloor())
     .child(svg(spec.icon).size(14).text_color(color)));
 }
@@ -258,7 +288,7 @@ export function drawPane(view) {
 
 function paneButton(id, label, action) {
   return stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(10).text_color(C.soft).cursor_pointer()
-    .hover((s) => s.bg("#3a465c"))
+    .hover((s) => s.bg(C.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); action(); })
     .child(label));
 }
@@ -289,7 +319,7 @@ function permMarks(view, address) {
 
 function nameTag(person, selected, view) {
   const st = statusOf(person.status);
-  return div().px(8).h(18).flex().items_center().rounded(9).bg(person.focused ? "#3a2c18" : selected ? "#2a3344" : "#141a24")
+  return div().px(8).h(18).flex().items_center().rounded(9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
     .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : st.fg)
     .text_size(11).font_weight(700).text_color(selected ? C.ink : C.soft)
     .child(truncate(person.name, 16) + permMarks(view, person.address));
@@ -332,7 +362,7 @@ function personToken(person, spot, model, view) {
         ? { from: 0, to: 2, period: 520 }
         : { from: 0, to: 3, period: 2800 })
     .when(blocked, (el) => el.child(wavingArm(person, id)))
-    .child(image(`mods/office/${person.cast}-${pose}.svg`).absolute().left(Math.round(2 * scale)).top(0).w(Math.round(68 * scale)).h(Math.round(80 * scale)))
+    .child(image(art(`${person.cast}-${pose}`)).absolute().left(Math.round(2 * scale)).top(0).w(Math.round(68 * scale)).h(Math.round(80 * scale)))
     // Held in front of the body, so drawn after it.
     .when(!!activity && activity !== "nap", (el) => el.child(activityProp(activity, id)));
   // A walk: as long as the distance needs at a stroll, after a small delay
@@ -478,7 +508,7 @@ function helperBlob(helper, i, view, more = 0) {
     // Busy and idle are placed the same way (a loop) so they line up exactly;
     // idle just breathes slowly instead of bobbing.
     .loop("top", busy ? { from: top, to: top - 3, period: 480 + i * 70 } : { from: top - 1, to: top - 2, period: 3200 })
-    .child(image(`mods/office/${cast}-${pose}.svg`).w(30).h(34).opacity(busy || st === "blocked" ? 1 : 0.7))
+    .child(image(art(`${cast}-${pose}`)).w(30).h(34).opacity(busy || st === "blocked" ? 1 : 0.7))
     // A one-liner under each: what it runs, else its name.
     // Both labels stay inside the card's frame (desk-local -14..178).
     .when(!!label, (el) => el.child(div().absolute().top(33).left(-15).w(60).flex().justify_center()
@@ -502,11 +532,23 @@ function deskArt(desk, person, view, helpers = [], space = null) {
   const color = castBody(person.cast);
   const [propA, propB] = deskProps(person.address);
   const dragging = view.deskDrag && view.deskDrag.address === person.address;
+  const deskPic = roleArt("desk", desk.role);
+  const monitorPic = roleArt("monitor", desk.role);
+  const themedDesk = !!deskPic;
+  const flat = themedDesk && isFlat(desk.role);
+  // Where a flat console's status line goes: in the desk's recess, or for the
+  // tactical station in the slot of its long rail.
+  const readout = desk.role === "tactical" ? { left: 28, top: 23, w: 108 } : { left: 32, top: 55, w: 100 };
+  const themedMonitor = !!monitorPic && !flat;
   return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(128).cursor_pointer()
     // Desks slide to their new seat after a drop.
     .transition("left", { duration: 260, easing: "ease-in-out" })
     .transition("top", { duration: 260, easing: "ease-in-out" })
     .when(dragging, (el) => el.opacity(0.7))
+    // The aft tactical bank: a long console wrapped around its officer, this
+    // desk set into the middle of it. Drawn first, so everything else stands in it.
+    .when(desk.role === "tactical" && hasArt("tactical-bank"), (el) => el
+      .child(image(art("tactical-bank")).absolute().left(-52).top(6).w(268).h(96)))
     .on_mouse_down("left", (e, _cx) => view.pressDesk(person.address, space, e))
     // Every release ends the press, wherever it lands; a move with no
     // button down must never start a drag.
@@ -517,12 +559,15 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
     .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(148).rounded(12)
-      .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : "#4a5566")
+      .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : C.faint)
       .bg(person.focused ? "#e0a15a12" : "#00000000")))
-    .child(div().absolute().left(68).top(0).w(66).h(36).rounded(3).bg(C.screen).border(2).border_color(here ? st.fg : C.faint)
+    // A theme's own monitor (a CRT, a slim console display) is drawn around
+    // the screen, which stays where it was, so the text and status ring fit.
+    .when(themedMonitor, (el) => el.child(image(monitorPic).absolute().left(58).top(-8).w(86).h(56)))
+    .when(!flat, (el) => el.child(div().absolute().left(68).top(0).w(66).h(36).rounded(themedMonitor ? 6 : 3).bg(C.screen).border(2).border_color(here ? st.fg : C.faint)
       .px(3).py(3).overflow_hidden()
-      .child(monitorText(person, id)))
-    .child(div().absolute().left(98).top(36).w(6).h(4).bg(C.faint))
+      .child(monitorText(person, id))))
+    .when(!themedMonitor && !flat, (el) => el.child(div().absolute().left(98).top(36).w(6).h(4).bg(C.faint)))
     // Asleep: the Zzz floats over their empty desk, not over them in the lounge.
     .when(person.status === "idle" || person.status === "unsure", (el) => el.child(
       div().id(`zzz-${id}`).absolute().left(14).top(4).text_size(12).font_weight(700).text_color(C.dim)
@@ -530,18 +575,25 @@ function deskArt(desk, person, view, helpers = [], space = null) {
         .loop("top", { from: 18, to: 6, period: 1600 })
         .frames(["z", "z Z", "z Z z", "z Z z"], 600),
     ))
-    .child(div().absolute().left(0).top(40).w(164).h(10).rounded(2).bg(C.desk))
-    .child(deskProp(propA, 42, 41, `${id}-a`, typing))
-    .child(deskProp(propB, 142, 41, `${id}-b`, typing))
+    .when(!themedDesk, (el) => el.child(div().absolute().left(0).top(40).w(164).h(10).rounded(2).bg(C.desk)))
+    .when(themedDesk, (el) => el.child(image(deskPic).absolute().left(0).top(40).w(164).h(34)))
+    // A flat console has no monitor: its status line is set into the desk, in the
+    // recess the picture leaves for it (x 30 to 134, y 54 to 71 of the card).
+    .when(flat, (el) => el.child(div().absolute().left(readout.left).top(readout.top).w(readout.w).h(15).rounded(3).bg(C.screen).border(2).border_color(here ? st.fg : C.faint)
+      .px(4).overflow_hidden().child(monitorText(person, id))))
+    .when(propsOn(), (el) => el
+      .child(deskProp(propA, 42, 41, `${id}-a`, typing))
+      .child(deskProp(propB, 142, 41, `${id}-b`, typing)))
     .child(div().absolute().left(12).top(42).w(28).h(5).rounded(1).bg("#2a3140"))
     // Only once they have had time to walk over: the desk is drawn at once
     // but the person takes 900ms to get there.
     .when(typing && person.statusMs >= 1000 && !walkingNow(view, person.address), (el) => el
       .child(div().id(`tapl-${id}`).absolute().left(12).w(9).h(5).rounded(3).bg(color).loop("top", { from: 40, to: 37, period: 260 }))
       .child(div().id(`tapr-${id}`).absolute().left(31).w(9).h(5).rounded(3).bg(color).loop("top", { from: 37, to: 40, period: 310 })))
-    .child(div().absolute().left(6).top(50).w(152).h(22).rounded(2).bg(C.deskFront))
-    .child(div().absolute().left(64).top(55).w(28).h(2).rounded(1).bg("#5a4630"))
-    .child(div().absolute().left(64).top(63).w(28).h(2).rounded(1).bg("#5a4630"))
+    .when(!themedDesk, (el) => el
+      .child(div().absolute().left(6).top(50).w(152).h(22).rounded(2).bg(C.deskFront))
+      .child(div().absolute().left(64).top(55).w(28).h(2).rounded(1).bg("#5a4630"))
+      .child(div().absolute().left(64).top(63).w(28).h(2).rounded(1).bg("#5a4630")))
     .children(helpers.slice(0, HELPERS_SHOWN).map((helper, i) => helperBlob(helper, i, view,
       i === HELPERS_SHOWN - 1 ? Math.max(0, helpers.length - HELPERS_SHOWN) : 0)))
     // Name and tab at the bottom of the (taller) desk card.
@@ -569,9 +621,9 @@ function helperRows(helpers, view) {
   return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
     .child(div().text_size(10).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
     .children(helpers.map((h) => stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg("#2a3344"))
+      .hover((s) => s.bg(C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(h.parent, h.address, cx); })
-      .child(image(`mods/office/${h.cast}-${helperPose(h)}.svg`).w(18).h(22))
+      .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
         .child(div().text_size(11).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
         .child(div().font_family("Geist Mono").text_size(9).text_color(C.soft).child(h.command ? truncate(h.command, 22) : "—")))
@@ -587,7 +639,7 @@ function helperCard(parent, h, model, view) {
   return cardShell(view)
     .child(h_flex().items_center().gap(8)
       .child(stop(div().id("detail-back").px(4).cursor_pointer().text_color(C.soft).on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }).child("←")))
-      .child(image(`mods/office/${h.cast}-${helperPose(h)}.svg`).w(30).h(36))
+      .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
       .child(v_flex().flex_1().gap(1)
         .child(div().text_size(14).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
         .child(div().text_size(11).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
@@ -599,17 +651,17 @@ function helperCard(parent, h, model, view) {
     .when(!!h.notAllowed, (el) => el.child(v_flex().gap(4).mt(2).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
       .child(div().text_size(11).font_weight(700).text_color("#ffb4b4").child(`Started against the rules: ${h.notAllowed}.`))
       .child(h_flex().gap(6)
-        .child(wideKey(`allow-${id}`, "Allow this one", "#8ee0a8", (cx) => view.allowHelper(h.address, cx)))
-        .child(wideKey(`deny-${id}`, "End it", "#f0a0a0", (cx) => view.endHelper(h.address, cx))))))
+        .child(wideKey(`allow-${id}`, "Allow this one", C.good, (cx) => view.allowHelper(h.address, cx)))
+        .child(wideKey(`deny-${id}`, "End it", C.bad, (cx) => view.endHelper(h.address, cx))))))
     .when(h.status === "blocked", (el) => el.child(askBlock(h, model, view, id)))
     .child(h_flex().mt(4).gap(6)
       .child(wideKey(`peek-${id}`, "Peek at terminal", C.soft, () => view.peekHelper(h.address)))
-      .child(wideKey(`promote-${id}`, "Promote to desk", "#8ee0a8", (cx) => view.promoteHelper(h.address, cx))))
+      .child(wideKey(`promote-${id}`, "Promote to desk", C.good, (cx) => view.promoteHelper(h.address, cx))))
     .child(view.ending === h.address
       ? h_flex().gap(6).items_center()
-        .child(wideKey(`end-ok-${id}`, "End it (stops and removes)", "#f0a0a0", (cx) => view.endHelper(h.address, cx)))
+        .child(wideKey(`end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(h.address, cx)))
         .child(wideKey(`end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)))
-      : h_flex().child(wideKey(`end-${id}`, "End", "#f0a0a0", (cx) => view.endHelper(h.address, cx))))
+      : h_flex().child(wideKey(`end-${id}`, "End", C.bad, (cx) => view.endHelper(h.address, cx))))
     .when(!!view.note, (el) => el.child(div().text_size(11).text_color(C.bubbleInk).child(view.note)));
 }
 
@@ -626,7 +678,7 @@ function detailCard(model, view) {
   // (cardShell). Pressing a person reopens it on release, so that still works.
   return cardShell(view)
     .child(h_flex().items_center().gap(8)
-      .child(image(`mods/office/${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}.svg`).w(36).h(42))
+      .child(image(art(`${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}`)).w(36).h(42))
       .child(v_flex().flex_1().gap(1)
         .child(div().text_size(14).font_weight(800).text_color(C.ink).child(`${truncate(person.name, 20)}  ${person.programName}`))
         .child(div().text_size(11).font_weight(700).text_color(st.fg).child(st.label)))
@@ -645,7 +697,7 @@ function detailCard(model, view) {
     .when(person.status === "blocked", (el) => el.child(askBlock(person, model, view, id)))
     .when(view.replyFor === person.address && !!view.replyInput, (el) => el.child(
       v_flex().gap(6).mt(4)
-        .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg("#10151c").text_size(12).text_color(C.ink))
+        .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
     .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view)))
@@ -675,8 +727,8 @@ function askBlock(person, model, view, id) {
   }
   if (!choice) return block.child(div().text_size(10).text_color(C.dim).child("reading their screen…"));
   block.child(h_flex().gap(6).mt(4).flex_wrap().children([
-    wideKey(`card-y-${id}`, "Y", "#8ee0a8", (cx) => view.answer(person.address, "approve", cx)),
-    wideKey(`card-n-${id}`, "N", "#f0a0a0", (cx) => view.answer(person.address, "deny", cx)),
+    wideKey(`card-y-${id}`, "Y", C.good, (cx) => view.answer(person.address, "approve", cx)),
+    wideKey(`card-n-${id}`, "N", C.bad, (cx) => view.answer(person.address, "deny", cx)),
     wideKey(`card-s-${id}`, "S words", C.bubbleInk, (cx) => view.answer(person.address, "s", cx)),
   ]));
   if (choice.always) {
@@ -697,9 +749,9 @@ function choices(id, options, current, label, pick) {
   return h_flex().gap(3).flex_wrap().children(options.map((opt) => {
     const on = opt === current;
     return stop(div().id(`${id}-${opt}`).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
-      .bg(on ? "#2f6d4f" : "#1c2433").border(1).border_color(on ? "#8ee0a8" : C.line)
+      .bg(on ? "#2f6d4f" : C.card).border(1).border_color(on ? C.good : C.line)
       .text_size(10).font_weight(on ? 700 : 500).text_color(on ? "#e9fff3" : C.soft)
-      .hover((s2) => s2.bg(on ? "#2f6d4f" : "#2a3344"))
+      .hover((s2) => s2.bg(on ? "#2f6d4f" : C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); pick(opt, cx); })
       .child(label(opt)));
   }));
@@ -721,10 +773,10 @@ function permsBlock(person, model, view, id) {
       .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("hire"))
       .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx)))
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
-        .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg("#1c2433").text_size(11).text_color(C.soft).cursor_pointer()
+        .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(11).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
         .child(div().text_size(11).font_weight(700).text_color(C.ink).child(`${p.max}`))
-        .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg("#1c2433").text_size(11).text_color(C.soft).cursor_pointer()
+        .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(11).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(MAX_LIMIT, p.max + 1) }, cx); }).child("+"))))))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("talk"))
@@ -733,8 +785,8 @@ function permsBlock(person, model, view, id) {
       .child(div().text_size(10).font_weight(700).text_color("#ffb4b4")
         .child(`Its labels also say: ${outside.join(", ")}. Not set on this card, so not counted.`))
       .child(h_flex().gap(6)
-        .child(wideKey(`perm-keep-${id}`, "Keep it", "#8ee0a8", (cx) => view.keepOutside(person.address, cx)))
-        .child(wideKey(`perm-undo-${id}`, "Undo it", "#f0a0a0", (cx) => view.undoOutside(person.address, cx))))))
+        .child(wideKey(`perm-keep-${id}`, "Keep it", C.good, (cx) => view.keepOutside(person.address, cx)))
+        .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))))
     .child(div().text_size(9).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
 }
 
@@ -747,9 +799,9 @@ function lookRow(person, view) {
       const on = cast.id === person.cast;
       return stop(div().id(`look-${safeId(person.address)}-${cast.id}`).w(24).h(26).rounded(6).cursor_pointer()
         .border(on ? 2 : 1).border_color(on ? C.ink : "#00000000")
-        .hover((s2) => s2.bg("#2a3344"))
+        .hover((s2) => s2.bg(C.chip))
         .on_click((_e, cx) => { cx.stop_propagation(); view.pickLook(person.address, i, cx); })
-        .child(image(`mods/office/${cast.id}-sit.svg`).w(20).h(23).ml(1)));
+        .child(image(art(`${cast.id}-sit`)).w(20).h(23).ml(1)));
     })));
 }
 
@@ -759,7 +811,7 @@ function renameRow(k, v, id, action) {
     .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child(k))
     .child(div().flex_1().text_size(11).text_color(C.ink).child(truncate(String(v ?? "—"), 22)))
     .child(stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(10).text_color(C.soft).cursor_pointer()
-      .hover((s) => s.bg("#3a465c"))
+      .hover((s) => s.bg(C.hover))
       .on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); })
       .child("Rename")));
 }
@@ -778,12 +830,19 @@ function wideKey(id, label, color, action) {
     .child(label));
 }
 
+// The backdrop pictures are drawn on this canvas (see make-starship-art.mjs).
+const BACKDROP_W = 1600;
+const BACKDROP_H = 900;
+// Room kept above the rooms for a theme's viewscreen.
+const VIEWSCREEN_PAD = 150;
+const VIEWSCREEN_RATIO = 5.5;
+
 export function drawFloor(model, view) {
   // Layout works in unscaled units; the builders scale everything. At the
   // normal size K, unless the pane is too short for the office: then the
   // floor shrinks (down to MIN_K) until it fits, and grows back when there
   // is room. Twice, because a smaller scale fits more desks per row.
-  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
+  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
@@ -819,12 +878,12 @@ export function drawFloor(model, view) {
     .on_hover((on, cx) => { if (!on) view.cancelDeskDrag(cx); })
     .when(!!drag, (el) => el.cursor_grabbing())
     .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge))
-    .child(div().absolute().left(scene.lounge.x + 12).top(scene.lounge.y + 8).text_size(10).font_weight(700).text_color(C.dim).child("LOUNGE"))
+    .child(div().absolute().left(scene.lounge.x + 12).top(scene.lounge.y + 8).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
     // The coffee machine stands on a small table.
     .child(div().absolute().left(scene.coffee.x - 6).top(scene.coffee.y + scene.coffee.h - 6).w(scene.coffee.w + 12).h(7).rounded(2).bg(C.desk))
     .child(div().absolute().left(scene.coffee.x - 2).top(scene.coffee.y + scene.coffee.h + 1).w(5).h(26).bg(C.deskFront))
     .child(div().absolute().left(scene.coffee.x + scene.coffee.w - 3).top(scene.coffee.y + scene.coffee.h + 1).w(5).h(26).bg(C.deskFront))
-    .child(image("mods/office/coffee.svg").absolute().left(scene.coffee.x).top(scene.coffee.y).w(scene.coffee.w).h(scene.coffee.h))
+    .child(image(art("coffee")).absolute().left(scene.coffee.x).top(scene.coffee.y).w(scene.coffee.w).h(scene.coffee.h))
     // Steam off the mug: two soft wisps that rise and fade, out of step.
     .child(div().id("steam-a").absolute().left(scene.coffee.x + 12).w(3).h(7).rounded(2).bg("#9bb7c9")
       .loop("top", { from: scene.coffee.y + 54, to: scene.coffee.y + 42, period: 2200 })
@@ -832,22 +891,71 @@ export function drawFloor(model, view) {
     .child(div().id("steam-b").absolute().left(scene.coffee.x + 17).w(3).h(6).rounded(2).bg("#9bb7c9")
       .loop("top", { from: scene.coffee.y + 52, to: scene.coffee.y + 38, period: 2900 })
       .loop("opacity", { from: 0.5, to: 0, period: 2900 }))
-    .child(image("mods/office/shelf.svg").absolute().left(scene.shelf.x).top(scene.shelf.y).w(scene.shelf.w).h(scene.shelf.h))
+    .child(image(art("shelf")).absolute().left(scene.shelf.x).top(scene.shelf.y).w(scene.shelf.w).h(scene.shelf.h))
+    // A theme's viewscreen: the big screen at the front of the bridge.
+    .when(!!scene.bridge && hasArt("viewscreen"), (el) => {
+      const b = scene.bridge;
+      const vh = b.h;
+      const vw = Math.min(b.w * 0.8, vh * VIEWSCREEN_RATIO);
+      return el.child(image(art("viewscreen")).absolute().left(b.x + (b.w - vw) / 2).top(b.y).w(vw).h(vh));
+    })
     // The couch is drawn from shapes (same colors as couch.svg) so it can be
     // as wide as the lounge with one cushion under each seat: the svg keeps
     // its shape and its two cushions, so wider seats missed them.
-    .child(div().absolute().left(scene.couch.x + 8).bottom(scene.couch.bottom + 22).w(scene.couch.w - 16).h(36).rounded(12).bg("#4a4358"))
-    .child(div().absolute().left(scene.couch.x + 4).bottom(scene.couch.bottom + 10).w(scene.couch.w - 8).h(28).rounded(10).bg("#5c546c"))
-    .children((scene.couchSeats || []).map((c) => div().absolute().left(c - 28).bottom(scene.couch.bottom + 16).w(56).h(18).rounded(6).bg("#6a6280")))
-    .child(div().absolute().left(scene.couch.x + 2).bottom(scene.couch.bottom + 10).w(18).h(30).rounded(8).bg("#3e384c"))
-    .child(div().absolute().left(scene.couch.x + scene.couch.w - 20).bottom(scene.couch.bottom + 10).w(18).h(30).rounded(8).bg("#3e384c"));
+    .child(div().absolute().left(scene.couch.x + 8).bottom(scene.couch.bottom + 22).w(scene.couch.w - 16).h(36).rounded(12).bg(C.couchBack))
+    .child(div().absolute().left(scene.couch.x + 4).bottom(scene.couch.bottom + 10).w(scene.couch.w - 8).h(28).rounded(10).bg(C.couch))
+    .children((scene.couchSeats || []).map((c) => div().absolute().left(c - 28).bottom(scene.couch.bottom + 16).w(56).h(18).rounded(6).bg(C.couchSeat)))
+    .child(div().absolute().left(scene.couch.x + 2).bottom(scene.couch.bottom + 10).w(18).h(30).rounded(8).bg(C.couchArm))
+    .child(div().absolute().left(scene.couch.x + scene.couch.w - 20).bottom(scene.couch.bottom + 10).w(18).h(30).rounded(8).bg(C.couchArm));
 
   for (const rug of scene.rugs) {
     const tint = rug.tint || { fill: "#222a38", edge: "#3c4a60" };
+    // A theme's backdrop is centered in each room, cropped to it, behind the room's
+    // tinted panel. Images are fitted inside their box, so it is sized to cover
+    // the room (a room's size is what the panel below is given).
+    if (hasArt("backdrop")) {
+      const worldW = view.width / k;
+      const worldH = Math.max(view.height / k, scene.contentH);
+      const rw = rug.last ? worldW - rug.x - 12 : rug.w;
+      const rh = rug.bottomRow && scene.fits ? worldH - rug.y - 12 : rug.h;
+      const fit = Math.max(rw / BACKDROP_W, rh / BACKDROP_H);
+      const iw = BACKDROP_W * fit;
+      const ih = BACKDROP_H * fit;
+      world.child(div().absolute().left(rug.x + 1).top(rug.y + 1).w(rw - 2).h(rh - 2).rounded(15).overflow_hidden()
+        .child(image(art("backdrop")).absolute().left((rw - 2 - iw) / 2).top((rh - 2 - ih) / 2).w(iw).h(ih)));
+    }
     world.child(div().absolute().left(rug.x).top(rug.y)
       .when(rug.last, (el) => el.right(12)).when(!rug.last, (el) => el.w(rug.w))
-      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(tint.fill).border(1).border_color(tint.edge));
+      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge)));
+    // The back wall, joined: one long curved panel running behind every station on
+    // it (and over the tactical station), built from thin slices along the curve.
+    if (rug.aft && aftOn()) {
+      const { aft } = rug;
+      const slice = 3;
+      const at = (x) => aft.top + 18 + aft.depth * ((x - aft.cx) / aft.reach) ** 2;
+      for (let x = aft.x0, n = 0; x < aft.x1; x += slice, n += 1) {
+        // Each slice spans both ends of its stretch of curve (the higher end is its
+        // top, and it is as tall as the drop), so the trim reads as one unbroken
+        // curve instead of stairs.
+        const here = Math.round(at(x));
+        const next = Math.round(at(x + slice));
+        const top = Math.min(here, next);
+        const step = Math.abs(next - here);
+        const seam = n % 30 === 0;
+        world.child(div().absolute().left(x).top(top).w(slice + 1).h(36 + step).bg(seam ? C.line : C.aft));
+        world.child(div().absolute().left(x).top(top).w(slice + 1).h(2.4 + step).bg(C.aftTrim));
+        world.child(div().absolute().left(x).top(top + 14).w(slice + 1).h(1.6 + step).bg(C.aftGlow).opacity(0.55));
+      }
+    }
     world.child(div().absolute().left(rug.x + 12).top(rug.y + 6).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    // A bridge room has its own viewscreen at the front of the room.
+    if (rug.screen && hasArt("viewscreen")) {
+      world.child(image(art("viewscreen")).absolute().left(rug.screen.x).top(rug.screen.y).w(rug.screen.w).h(rug.screen.h));
+    }
+    // The command chair, when the theme has one.
+    if (rug.chair && hasArt("chair")) {
+      world.child(image(art("chair")).absolute().left(rug.chair.x).top(rug.chair.y).w(rug.chair.w).h(rug.chair.h));
+    }
   }
   // Seated people go down before the desks so the desk is drawn in front of them.
   const seated = (person) => scene.spots[person.address]?.where === "desk";
@@ -925,9 +1033,9 @@ export function drawFloor(model, view) {
   world.child((div().id("lounge-grip").absolute().left(scene.lounge.x + scene.lounge.w + 1).top(scene.lounge.y + 16).w(10)
     .when(scene.fits, (el) => el.bottom(16)).when(!scene.fits, (el) => el.h(Math.max(40, scene.lounge.h - 32)))
     .flex().justify_center().cursor_col_resize()
-    .hover((s2) => s2.bg("#2c3548"))
+    .hover((s2) => s2.bg(C.line))
     .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.startLoungeDrag(e, scene.lounge.w, cx); })
-    .child(div().w(2).h_full().rounded(1).bg(view.drag ? "#e0a15a" : "#2c3548"))));
+    .child(div().w(2).h_full().rounded(1).bg(view.drag ? "#e0a15a" : C.line))));
   if (!model.all.length) {
     world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. + Hire below starts one."));
   }
@@ -952,33 +1060,33 @@ export function drawHire(view) {
       .child(div().text_size(16).font_weight(800).child("Hire"))
       .child(stop(div().id("hire-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
     .child(div().text_size(12).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
-    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg("#10151c").text_size(12).text_color(C.ink)))
-    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg("#10151c").text_size(12).text_color(C.ink)))
+    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
+    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
 function catalogBody(catalog, view) {
-  if (view.catalogError) return div().text_size(12).text_color("#f0a0a0").child(view.catalogError);
+  if (view.catalogError) return div().text_size(12).text_color(C.bad).child(view.catalogError);
   if (!catalog) return div().text_size(12).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
   const missing = catalog.filter((a) => a && !a.installed);
   // A plain shell first: cd wherever you want, then start the agent yourself.
   // Once it runs, Herdr detects it and it takes a desk like any other hire.
   const terminal = stop(h_flex().id("hire-terminal").h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg("#2a3344"))
+    .hover((s) => s.bg(C.chip))
     .on_click(() => view.pickTerminal())
     .child(div().size(16).text_size(13).font_weight(700).text_color(C.soft).child(">_"))
     .child(div().text_size(13).font_weight(600).child("Terminal"))
     .child(div().text_size(11).text_color(C.dim).child("pick your own directory"))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color("#8ee0a8").child("open")));
+    .child(div().text_size(11).text_color(C.good).child("open")));
   const rows = [terminal, ...installed.map((agent, i) => stop(h_flex().id(`hire-${i}`).h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg("#2a3344"))
+    .hover((s) => s.bg(C.chip))
     .on_click(() => view.pickAgent(agent))
     .child(iconOf(agent, 16) || div().size(16))
     .child(div().text_size(13).font_weight(600).child(agent.name || agent.key || "agent"))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color("#8ee0a8").child("start"))))];
+    .child(div().text_size(11).text_color(C.good).child("start"))))];
   for (const agent of missing.slice(0, 6)) {
     rows.push(h_flex().h(32).px(8).items_center().gap(8)
       .child(div().text_size(12).text_color(C.dim).child(agent.name || agent.key || "agent"))
@@ -1001,7 +1109,7 @@ export function drawStandup(view) {
     .child(div().text_size(12).text_color(send ? C.bubbleInk : C.dim).child(send
       ? "This types the same line into each idle terminal."
       : "Sending is off. Set the floor prop send to true after you have checked it. Nothing is typed."))
-    .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg("#10151c").text_size(12).text_color(C.ink)))
+    .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
     .child(stop(div().id("standup-send").px(12).h(32).flex().items_center().rounded(8).bg(send ? "#2f6d4f" : C.chip).text_color(send ? "#e9fff3" : C.dim).font_weight(700).cursor_pointer()
       .on_click((_e, cx) => view.sendStandup(cx))
       .child(send ? `Send to ${idle.length}` : "Sending is off")))

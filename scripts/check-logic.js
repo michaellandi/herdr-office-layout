@@ -319,3 +319,326 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(without(list, "s1").length, 2);
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
 }
+
+// Archive, restore and expiry, including the floor's storage. The clock is a
+// number the plans take, so nothing here waits. The sequence matches the
+// floor: the picker updates the shared list, the floor tick writes storage,
+// and a restart reads that string back with no shared state.
+{
+  const {
+    ARCHIVE_DAYS, DAY_MS, RETRY_MS, archiveList, archivedIds, daysLeft,
+    loadArchive, persistArchive, planArchive, planRestore, planSweep, withArchived,
+  } = await import("../mods/office/archive.js");
+  const deadlineOf = (at) => at + ARCHIVE_DAYS * DAY_MS;
+
+  // Picker writes shared state. The floor tick persists it. A restart is a
+  // fresh load of that text with no shared list.
+  function boot(text, shared) {
+    const restored = loadArchive(text, shared);
+    return {
+      text,
+      snapshot: restored.snapshot,
+      shared: restored.replace ? restored.list : (Array.isArray(shared) ? shared : undefined),
+    };
+  }
+  function tick(state, spaces, agents, now) {
+    const plan = planSweep(state.shared, spaces, agents, now);
+    if (plan.changed) state.shared = plan.list;
+    const stored = persistArchive(state.shared, state.snapshot);
+    if (stored) {
+      state.text = JSON.stringify(stored.value);
+      state.snapshot = stored.snapshot;
+    }
+    return plan;
+  }
+  const ids = (list) => archiveList(list).map((e) => e.id);
+  const names = (commands) => commands.map((c) => c.name);
+
+  const at = Date.parse("2026-03-08T06:30:00.000Z");
+  const deadline = deadlineOf(at);
+  // 30 calendar days later in New York is an hour earlier: DST starts on
+  // this date. Expiry is 30 * 24h, so that earlier instant is still kept.
+  const nyWall = (ms) => {
+    const parts = {};
+    for (const part of new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    }).formatToParts(new Date(ms))) parts[part.type] = part.value;
+    return parts;
+  };
+  const utcFromNy = (year, month, day, hour, minute, second) => {
+    const guess = Date.UTC(year, month - 1, day, hour, minute, second);
+    const wall = nyWall(guess);
+    const asUtc = Date.UTC(+wall.year, +wall.month - 1, +wall.day, +wall.hour, +wall.minute, +wall.second);
+    return guess - (asUtc - guess);
+  };
+  const startWall = nyWall(at);
+  const calendarDeadline = utcFromNy(+startWall.year, +startWall.month, +startWall.day + 30, +startWall.hour, +startWall.minute, +startWall.second);
+  assert.equal(calendarDeadline, deadline - 3600000, "a New York calendar month of 30 days is an hour earlier here");
+
+  const labA = {
+    id: "spA", name: "lab", active: true,
+    tabs: [{ id: "tab-a1", title: "api" }, { id: "tab-a2", title: "web" }],
+  };
+  const labB = {
+    id: "spB", name: "lab", active: false,
+    tabs: [{ id: "tab-b1", title: "other" }],
+  };
+  const home = {
+    id: "spC", name: "home", active: false,
+    tabs: [{ id: "tab-c1", title: "stay" }],
+  };
+  let spacesNow = [labA, labB, home];
+  const before = JSON.parse(JSON.stringify(spacesNow));
+
+  // Missing storage stays missing until something is archived.
+  let state = boot(null, undefined);
+  assert.equal(state.text, null);
+  assert.equal(state.shared, undefined);
+  assert.equal(tick(state, spacesNow, [], at).commands.length, 0);
+  assert.equal(state.text, null, "an empty office does not write an archive file");
+
+  // Archive the active space. Same name as another space: select that one by
+  // id, settle only this space's tabs, and do not edit the space object.
+  const archived = planArchive(state.shared, spacesNow, labA.id, at);
+  assert.equal(archived.ok, true);
+  assert.deepEqual(archived.commands, [
+    { name: "space.select", args: { id: labB.id } },
+    { name: "tab.settle", args: { id: "tab-a1" } },
+    { name: "tab.settle", args: { id: "tab-a2" } },
+  ]);
+  assert.deepEqual(spacesNow, before, "archiving does not rewrite the space");
+  assert.equal(archived.list.filter((e) => e.id === labA.id).length, 1);
+  assert.equal(archived.list[0].name, "lab");
+  assert.equal(archived.list[0].at, at);
+  state.shared = archived.list;
+
+  // Archiving the same id again replaces the entry; the clock moves forward.
+  const again = planArchive(state.shared, spacesNow, labA.id, at + 50);
+  assert.equal(again.list.filter((e) => e.id === labA.id).length, 1);
+  assert.equal(again.list.find((e) => e.id === labA.id).at, at + 50);
+  state.shared = planArchive(state.shared, spacesNow, labA.id, at).list;
+
+  // The other "lab" is a different id. Archive it too, without selecting.
+  const other = planArchive(state.shared, spacesNow, labB.id, at);
+  assert.equal(other.ok, true);
+  assert.deepEqual(names(other.commands), ["tab.settle"]);
+  assert.equal(other.commands[0].args.id, "tab-b1");
+  assert.deepEqual(ids(other.list), [labA.id, labB.id]);
+  assert.deepEqual(other.list.map((e) => e.name), ["lab", "lab"]);
+  state.shared = other.list;
+
+  // The last space still on the floor cannot be archived, and nothing is settled.
+  const last = planArchive(state.shared, spacesNow, home.id, at);
+  assert.equal(last.ok, false);
+  assert.equal(last.notice.title, "Can't archive the last space");
+  assert.deepEqual(last.commands, []);
+  assert.deepEqual(ids(last.list), [labA.id, labB.id]);
+  assert.equal(planArchive(state.shared, spacesNow, "missing", at).ok, false);
+
+  // Just under 30 days: both archived spaces stay, the open one is not closed.
+  const early = tick(state, spacesNow, [], deadline - 1);
+  assert.deepEqual(early.commands, []);
+  assert.deepEqual(ids(state.shared), [labA.id, labB.id]);
+  assert.equal(daysLeft(state.shared[0], deadline - 1), 1);
+  assert.equal(archivedIds(state.shared).has(home.id), false);
+  assert.ok(state.text, "the floor tick writes the list");
+
+  // Restart reloads both entries intact, including the shared name.
+  let restarted = boot(state.text, undefined);
+  assert.equal(restarted.shared.length, 2);
+  assert.equal(restarted.shared[0].id, labA.id);
+  assert.equal(restarted.shared[0].at, at);
+  assert.equal(restarted.shared[1].id, labB.id);
+  assert.deepEqual(restarted.shared.map((e) => e.name), ["lab", "lab"]);
+  state = restarted;
+
+  // A New York calendar +30 days is still inside the 30 * 24h limit.
+  assert.deepEqual(tick(state, spacesNow, [], calendarDeadline).commands, []);
+  assert.equal(daysLeft(state.shared[0], calendarDeadline), 1);
+
+  // Herdr has settled the archived tabs. The instant 30 days have elapsed is
+  // purged. One millisecond before was kept.
+  for (const space of [labA, labB]) for (const tab of space.tabs) tab.settled = 1;
+  const due = tick(state, spacesNow, [], deadline);
+  assert.deepEqual(due.commands, [
+    { name: "space.close", args: { id: labA.id, confirmed: true } },
+    { name: "space.close", args: { id: labB.id, confirmed: true } },
+  ]);
+  assert.deepEqual(due.notices, [], "no notice until the space is really gone");
+  assert.equal(daysLeft(state.shared[0], deadline), 0);
+  assert.equal(state.shared[0].closing, deadline);
+  assert.ok(!("closing" in other.list[0]), "sweep does not mark the previous list in place");
+  // A tick a moment later does not close them again.
+  assert.deepEqual(tick(state, spacesNow, [], deadline + 1).commands, []);
+  assert.deepEqual(tick(state, spacesNow, [], deadline + RETRY_MS - 1).commands, []);
+
+  // The closing mark survives a restart, so the retry wait does too.
+  state = boot(state.text, undefined);
+  assert.equal(state.shared[0].closing, deadline);
+  assert.deepEqual(tick(state, spacesNow, [], deadline + RETRY_MS - 1).commands, []);
+  const retry = tick(state, spacesNow, [], deadline + RETRY_MS);
+  assert.deepEqual(retry.commands, [
+    { name: "space.close", args: { id: labA.id, confirmed: true } },
+    { name: "space.close", args: { id: labB.id, confirmed: true } },
+  ]);
+
+  // Once the space is gone, one notice and no second close. The space that
+  // was never archived is not in the command list.
+  spacesNow = [labB, home];
+  const gone = tick(state, spacesNow, [], deadline + RETRY_MS);
+  assert.deepEqual(gone.commands, []);
+  assert.deepEqual(gone.notices, [{ title: "Archived space deleted", body: "lab was archived 30 days ago." }]);
+  assert.deepEqual(ids(state.shared), [labB.id]);
+  const removed = tick(state, [home], [], deadline + RETRY_MS + DAY_MS);
+  assert.deepEqual(removed.commands, []);
+  assert.deepEqual(removed.notices, [{ title: "Archived space deleted", body: "lab was archived 30 days ago." }]);
+  assert.deepEqual(ids(state.shared), []);
+  assert.equal(tick(state, [home], [], deadline + 10 * DAY_MS).commands.length, 0);
+
+  // Restore. A tab that appeared while it was archived is unsettled too,
+  // because restore reads the live space. The other "lab" is untouched.
+  state = boot(null, undefined);
+  labA.tabs = [{ id: "tab-a1", title: "api" }, { id: "tab-a2", title: "web" }];
+  labB.tabs = [{ id: "tab-b1", title: "other" }];
+  spacesNow = [labA, labB, home];
+  state.shared = planArchive(undefined, spacesNow, labA.id, at).list;
+  state.shared = planArchive(state.shared, spacesNow, labB.id, at + 5).list;
+  labA.tabs = [...labA.tabs, { id: "tab-a3", title: "added while archived" }];
+  const copy = JSON.parse(JSON.stringify(labA));
+  const restored = planRestore(state.shared, spacesNow, labA.id);
+  assert.deepEqual(labA, copy, "restore does not rewrite the space");
+  assert.deepEqual(restored.commands, [
+    { name: "tab.unsettle", args: { id: "tab-a1" } },
+    { name: "tab.unsettle", args: { id: "tab-a2" } },
+    { name: "tab.unsettle", args: { id: "tab-a3" } },
+    { name: "space.select", args: { id: labA.id } },
+  ]);
+  assert.equal(restored.commands.some((c) => c.args.id === labB.id || c.args.id === "tab-b1"), false);
+  assert.deepEqual(ids(restored.list), [labB.id]);
+  assert.equal(restored.list[0].at, at + 5, "the other space keeps its archive time");
+  const twice = planRestore(restored.list, spacesNow, labA.id);
+  assert.deepEqual(ids(twice.list), [labB.id], "restoring again does not duplicate or drop the other");
+  state.shared = restored.list;
+  tick(state, spacesNow, [], at + 5);
+  state = boot(state.text, undefined);
+  assert.deepEqual(ids(state.shared), [labB.id]);
+  assert.equal(archivedIds(state.shared).has(labA.id), false);
+
+  // A blocked agent in the other space named "lab" does not wake this one.
+  // With every tab still settled, this archived id is closed instead.
+  const wakeAt = deadlineOf(at + 5);
+  const settled = spacesNow.map((s) => ({ ...s, tabs: (s.tabs || []).map((t) => ({ ...t, settled: 1 })) }));
+  const asked = planSweep(state.shared, settled, [{ space: labA.id, status: "blocked" }, { space: labB.id, status: "working" }], wakeAt);
+  assert.deepEqual(asked.commands, [{ name: "space.close", args: { id: labB.id, confirmed: true } }]);
+  assert.equal(asked.commands.some((c) => c.args.id === labA.id || c.args.id === home.id), false);
+  const askedB = planSweep(
+    state.shared,
+    spacesNow.map((s) => ({ ...s, tabs: (s.tabs || []).map((t) => ({ ...t, settled: 1 })) })),
+    [{ space: labB.id, status: "blocked", name: "Ada" }],
+    wakeAt,
+  );
+  assert.deepEqual(names(askedB.commands), ["tab.unsettle"]);
+  assert.equal(askedB.commands[0].args.id, "tab-b1");
+  assert.equal(askedB.notices[0].title, "Back from the archive");
+  assert.deepEqual(ids(askedB.list), []);
+
+  // An archived space just over its own limit is closed, and stays in the
+  // list until it is really gone. A later archive of the other id, and every
+  // space that was never archived, are left alone.
+  const older = withArchived([], { id: home.id, name: "home" }, at);
+  const newer = withArchived(older, { id: labA.id, name: "lab" }, at + 10 * DAY_MS);
+  const mixed = planSweep(
+    newer,
+    [
+      { ...home, tabs: [{ id: "tab-c1", settled: 1 }] },
+      { ...labA, tabs: [{ id: "tab-a1", settled: 1 }] },
+      { ...labB, active: true, tabs: [{ id: "tab-b1", settled: 1 }] },
+    ],
+    [],
+    deadline + 1,
+  );
+  assert.deepEqual(mixed.commands, [{ name: "space.close", args: { id: home.id, confirmed: true } }]);
+  assert.deepEqual(ids(mixed.list), [home.id, labA.id]);
+  assert.equal(mixed.list[0].closing, deadline + 1);
+  assert.equal(mixed.list[1].closing, undefined);
+  assert.equal(mixed.list[1].at, at + 10 * DAY_MS);
+  assert.equal(mixed.commands.some((c) => c.args.id === labB.id), false);
+
+  // One millisecond past the limit is purged; the entry just inside it is not.
+  const over = planSweep(
+    [{ id: "old", name: "old", at }],
+    [{ id: "old", tabs: [{ id: "t", settled: 1 }] }, { id: "open", active: true, tabs: [{ id: "u", settled: 1 }] }],
+    [],
+    deadline + 1,
+  );
+  assert.deepEqual(over.commands.map((c) => c.args.id), ["old"]);
+  assert.equal(daysLeft({ at }, deadline + 1), 0);
+
+  // Malformed or missing stored data.
+  assert.deepEqual(loadArchive(null, undefined).list, []);
+  assert.deepEqual(loadArchive("", undefined).list, []);
+  assert.deepEqual(loadArchive("   ", undefined).list, []);
+  assert.equal(loadArchive("{", undefined).replace, false);
+  assert.deepEqual(loadArchive("{", undefined).list, []);
+  assert.deepEqual(loadArchive("null", undefined).list, []);
+  assert.deepEqual(loadArchive(JSON.stringify({ id: "s", at }), undefined).list, []);
+  assert.equal(loadArchive(JSON.stringify({ id: "s", at }), undefined).replace, false);
+  const partial = loadArchive(JSON.stringify([
+    null, 1, { id: "bad", at: "20" }, { id: 4, at: 20 }, { at: 20, name: "x" },
+    { id: "ok", name: "Yes", at: 20, closing: 21 },
+  ]), undefined);
+  assert.equal(partial.replace, true);
+  assert.deepEqual(partial.list, [{ id: "ok", name: "Yes", at: 20, closing: 21 }]);
+  assert.deepEqual(ids(archiveList([
+    { id: "inf", at: Infinity }, { id: "nan", at: NaN }, { id: "ok", at: 20 },
+  ])), ["ok"]);
+
+  // Two stored entries for one id collapse to the newest archive. A tie keeps
+  // the copy that still remembers a close in progress.
+  const collapsed = loadArchive(JSON.stringify([
+    { id: "s1", name: "old", at: 10 },
+    { id: "s2", name: "other", at: 15 },
+    { id: "s1", name: "stale", at: 5, closing: 99 },
+    { id: "s1", name: "new", at: 20 },
+  ]), undefined);
+  assert.deepEqual(ids(collapsed.list), ["s1", "s2"]);
+  assert.equal(collapsed.list[0].name, "new");
+  assert.equal(collapsed.list[0].at, 20);
+  assert.equal(collapsed.list[0].closing, undefined);
+  const tied = archiveList([
+    { id: "s", name: "plain", at: 20 },
+    { id: "s", name: "closing", at: 20, closing: 50 },
+  ]);
+  assert.equal(tied.length, 1);
+  assert.equal(tied[0].name, "closing");
+  assert.equal(tied[0].closing, 50);
+  const tiedFirst = archiveList([
+    { id: "s", name: "closing", at: 20, closing: 50 },
+    { id: "s", name: "plain", at: 20 },
+  ]);
+  assert.equal(tiedFirst[0].closing, 50);
+  assert.equal(tiedFirst[0].name, "closing");
+  const duped = [{ id: "s", name: "old", at: 1 }, { id: "s", name: "new", at: 2 }];
+  const live = boot(null, duped);
+  assert.equal(live.shared.length, 2, "shared state already in memory is not replaced on boot");
+  assert.equal(archivedIds(live.shared).size, 1);
+  tick(live, [{ id: "s", tabs: [{ id: "t", settled: 1 }] }], [], 2);
+  assert.equal(JSON.parse(live.text).length, 1);
+  assert.equal(JSON.parse(live.text)[0].name, "new");
+  const fromDisk = boot(live.text, undefined);
+  assert.deepEqual(ids(fromDisk.shared), ["s"]);
+
+  // Shared state wins over a stored list. Garbage on disk does not replace it,
+  // and the next tick writes the live list.
+  const memory = withArchived([], { id: "live", name: "Live" }, at);
+  const kept = boot("{{", memory);
+  assert.equal(kept.shared, memory);
+  tick(kept, [{ id: "live", name: "Live" }], [], at);
+  assert.equal(boot(kept.text, undefined).shared[0].id, "live");
+  const disk = JSON.stringify(withArchived([], { id: "disk", name: "Disk" }, at));
+  assert.equal(loadArchive(disk, memory).replace, false);
+  assert.equal(loadArchive(disk, memory).list[0].id, "live");
+  assert.equal(boot(disk, memory).shared[0].id, "live");
+}

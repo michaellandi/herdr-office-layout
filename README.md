@@ -183,7 +183,7 @@ Same rules as herdr-office:
 
 ## Check without the app
 
-The `scripts/` checks exercise the ported logic without importing `herdr`: counters, gauge, notices, punch clock, seating, the send gate, the approval reader (the herdr-office tests), the process allowlist, lounge seats, helpers, looks, and the floor collapse (what counts as collapsed, and the size put back).
+The `scripts/` checks exercise the ported logic without importing `herdr`: counters, gauge, notices, punch clock, seating, the send gate, the approval reader (the herdr-office tests), the process allowlist, lounge seats, helpers, looks, the floor collapse (what counts as collapsed, and the size put back), and archive / restore (the stored list, a restart, and the 30-day expiry).
 
 ```sh
 node --experimental-default-type=module scripts/check-logic.js

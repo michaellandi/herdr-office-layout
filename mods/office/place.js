@@ -80,7 +80,84 @@ export function scatterSpots(band, top, want = 12) {
   return placed.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
 }
 
-export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeats = null, wander = null }) {
+// A "bridge" arrangement: each row of desks curves like a console arc around
+// the middle (the center ones nearest the viewscreen, the ends swung back),
+// the row is centered in its room, and `topPad` leaves room above the rooms
+// for the viewscreen. Both are the theme's choice.
+export const ARC_DEPTH = 26;
+
+// The "bridge" arrangement, after the Enterprise-D. The people look out at you
+// from the crew's side, so the viewscreen is at the front of the room, along
+// the bottom, and everything faces it. From the front back: the viewscreen, the
+// two front stations (helm and ops) with the command chair between and just
+// behind them, the tactical station (its long aft console wrapped around it)
+// behind the chair, and the other stations behind that, along the back wall.
+// Desk order is the people's order: helm, ops, tactical, then the back wall,
+// left to right. Each desk gets a `role`, which a theme can give its own look.
+// Positions are relative to the room's left edge and the top of its first row;
+// `depth` is how far forward the ends of the back wall swing. Pure.
+export const FRONT_ROLES = ["helm", "ops"];
+export const WALL_ROLES = ["science", "engineering", "comms"];
+const SCREEN_H = 96;
+// A desk card is 164 wide and sits 4 in from its slot's edge; its middle is 86 in.
+const CARD_MID = 86;
+// How far behind the front stations the tactical station sits, and how far
+// behind tactical the back wall sits.
+const TACTICAL_AFT = 118;
+const WALL_AFT = 70;
+
+export function bridgeLayout(count, roomW, depth = 84) {
+  const cx = roomW / 2;
+  const front = Math.min(count, 2);
+  const rest = count - front;
+  const wallN = Math.max(0, rest - 1);
+  const wallY = 0;
+  const tacticalY = wallN > 0 ? wallY + WALL_AFT : 0;
+  const frontY = rest > 0 ? tacticalY + TACTICAL_AFT : 0;
+  const cardAt = (offset) => Math.round(cx + offset - CARD_MID);
+  const desks = [];
+  for (let i = 0; i < front; i += 1) {
+    desks.push({ x: cardAt((i - (front - 1) / 2) * 248), y: frontY, role: FRONT_ROLES[i] });
+  }
+  if (rest > 0) desks.push({ x: cardAt(0), y: tacticalY, role: "tactical" });
+  // The back wall: clear of the tactical console's wings (134 each side of its
+  // middle), left to right, squeezed together only if the room is too narrow.
+  const first = 134 + 86;
+  const step = SLOT_W - 20;
+  const left = Math.ceil(wallN / 2);
+  const right = wallN - left;
+  const offsets = [];
+  for (let k = left - 1; k >= 0; k -= 1) offsets.push(-(first + k * step));
+  for (let k = 0; k < right; k += 1) offsets.push(first + k * step);
+  const farthest = Math.max(1, ...offsets.map((o) => Math.abs(o)));
+  const room = Math.max(1, cx - 18 - CARD_MID);
+  const squeeze = Math.min(1, room / farthest);
+  const reach = Math.max(first * 2 * squeeze, farthest * squeeze);
+  offsets.forEach((o, j) => {
+    const x = o * squeeze;
+    desks.push({ x: cardAt(x), y: wallY + Math.round(depth * (x / reach) ** 2), role: WALL_ROLES[j % WALL_ROLES.length] });
+  });
+  // The back wall's curve, for a theme that joins the wall stations with one long
+  // panel: the parabola the stations sit on (x from the room's left edge), and the
+  // span from the leftmost card's left edge to the rightmost card's right edge.
+  const wall = wallN >= 2
+    ? {
+      cx: Math.round(cx),
+      reach,
+      depth,
+      top: wallY,
+      x0: Math.min(...desks.slice(3).map((d) => d.x)) + 4,
+      x1: Math.max(...desks.slice(3).map((d) => d.x)) + 4 + 164,
+    }
+    : null;
+  const chair = rest > 0 ? { x: Math.round(cx - 34), y: frontY + 14, w: 68, h: 66 } : null;
+  const screenY = frontY + SLOT_H - 14;
+  const screenW = Math.round(Math.min(roomW * 0.7, SCREEN_H * 5.5));
+  const screen = { x: Math.round(cx - screenW / 2), y: screenY, w: screenW, h: SCREEN_H };
+  return { desks, chair, screen, wall, height: screenY + SCREEN_H };
+}
+
+export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
   const w = Math.max(720, Math.round(width || 1200));
   const h = Math.max(320, Math.round(height || 460));
   // The person can drag the lounge wider or narrower (see draw.js); otherwise
@@ -125,7 +202,10 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
   }
 
   const rugs = [];
-  let y = GAP;
+  const bridgeMode = arrange === "bridge";
+  const arc = arrange === "arc";
+  const depth = arc || bridgeMode ? Math.max(0, Math.min(120, Math.round(arcDepth))) : 0;
+  let y = GAP + Math.max(0, topPad);
   let rowH = 0;
   list.forEach((group, index) => {
     const col = index % cols;
@@ -137,16 +217,24 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
     const slotCols = Math.max(1, Math.floor((rugW - 28) / SLOT_W));
     const slots = Math.max(1, group.people.length);
     const rows = Math.max(1, Math.ceil(slots / slotCols));
-    const rugH = RUG_HEAD + rows * SLOT_H + 8;
+    const bridged = bridgeMode ? bridgeLayout(group.people.length, rugW, depth) : null;
+    const rugH = bridged ? RUG_HEAD + bridged.height + 8 : RUG_HEAD + rows * SLOT_H + 8 + depth;
     rowH = Math.max(rowH, rugH);
     const desks = [];
     group.people.forEach((person, i) => {
+      if (bridged) {
+        desks.push({ address: person.address, x: rugX + bridged.desks[i].x, y: y + RUG_HEAD + bridged.desks[i].y, w: SLOT_W, h: SLOT_H, role: bridged.desks[i].role });
+        return;
+      }
       const c = i % slotCols;
       const r = Math.floor(i / slotCols);
+      const inRow = Math.min(slotCols, group.people.length - r * slotCols);
+      const t = inRow > 1 ? (c / (inRow - 1)) * 2 - 1 : 0;
+      const shift = arc ? Math.max(0, Math.floor((rugW - 28 - inRow * SLOT_W) / 2)) : 0;
       desks.push({
         address: person.address,
-        x: rugX + 18 + c * SLOT_W,
-        y: y + RUG_HEAD + r * SLOT_H,
+        x: rugX + 18 + shift + c * SLOT_W,
+        y: y + RUG_HEAD + r * SLOT_H + (arc ? Math.round(depth * t * t) : 0),
         w: SLOT_W,
         h: SLOT_H,
       });
@@ -160,7 +248,25 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
       w: SLOT_W,
       h: SLOT_H,
     };
+    // The command seat: in the pocket of a one-row arc, behind its middle desk.
+    const chair = bridged
+      ? (bridged.chair ? { ...bridged.chair, x: rugX + bridged.chair.x, y: y + RUG_HEAD + bridged.chair.y } : null)
+      : arc && rows === 1 && desks.length >= 3
+      ? {
+        x: Math.round(desks.reduce((sum, d) => sum + d.x, 0) / desks.length + 86 - 34),
+        y: Math.min(...desks.map((d) => d.y)) + 134,
+        w: 68,
+        h: 66,
+      }
+      : null;
+    const screen = bridged ? { ...bridged.screen, x: rugX + bridged.screen.x, y: y + RUG_HEAD + bridged.screen.y } : null;
+    const aft = bridged && bridged.wall
+      ? { ...bridged.wall, cx: rugX + bridged.wall.cx, top: y + RUG_HEAD + bridged.wall.top, x0: rugX + bridged.wall.x0, x1: rugX + bridged.wall.x1 }
+      : null;
     rugs.push({
+      chair,
+      screen,
+      aft,
       // The rightmost rug in its row stretches to the floor's right edge, and
       // the bottom row of rugs stretches down to the floor's bottom edge.
       last: col === cols - 1 || index === list.length - 1,
@@ -420,9 +526,13 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
       : { x: workX + 20, y: frontY, pose: poseFor(person.status), where: "front" };
   }
 
+  // Where the viewscreen goes: centered over the work area, in the pad above the rooms.
+  const bridge = topPad > 0 ? { x: workX, y: GAP, w: workW, h: topPad - 12 } : null;
+
   return {
     w,
     h,
+    bridge,
     contentH,
     lounge,
     coffee,

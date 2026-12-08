@@ -2,12 +2,13 @@ import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
 import { InputState } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
+import { theme as appTheme } from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand,
-  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify,
+  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
-import { officeStatus } from "./theme.js";
+import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
@@ -22,7 +23,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -155,6 +156,8 @@ export default class Office extends View {
             return;
           }
           if (command === "floor") this.toggleFloor();
+          else if (command === "theme-next") this.nextThemeId();
+          else if (command.startsWith("theme-") && hasTheme(command.slice(6))) setShared("office.theme", command.slice(6));
           cx2.notify();
         }
       });
@@ -215,6 +218,9 @@ export default class Office extends View {
       for (const [cwd, counts] of Object.entries(DEMO_READS.dirt)) this.dirt.set(cwdKey(null, cwd), counts);
     }
     cx.timer.every(2000, (cx2) => this.tick(cx2));
+    // Themes: the shipped folders and the person's own, now and every few seconds.
+    this.findThemes(cx);
+    cx.timer.every(5000, (cx2) => this.findThemes(cx2));
     // Warm the Hire list now, and again every ten minutes for new installs.
     const warm = (c) => c.spawn(async () => {
       try {
@@ -889,6 +895,67 @@ export default class Office extends View {
     this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
   }
 
+  themeId() {
+    const id = shared("office.theme");
+    return typeof id === "string" && hasTheme(id) ? id : "dark";
+  }
+
+  // The next look in the menu's order (the command `office.theme-next`).
+  nextThemeId() {
+    const ids = themeIds();
+    setShared("office.theme", ids[(ids.indexOf(this.themeId()) + 1) % ids.length]);
+  }
+
+  openThemes(cx) {
+    this.findThemes(cx);
+    openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, frame: "none" });
+  }
+
+  pickTheme(id) {
+    setShared("office.theme", id);
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
+  // Reads the theme folders: the ones that ship with the mod and the person's
+  // own in <app home>/office-themes. Cheap, so it runs at start, whenever the
+  // picker opens, and every few seconds from the rail so an edited theme.json
+  // shows up on its own.
+  findThemes(cx) {
+    if (this.finding || !cx) return;
+    this.finding = true;
+    cx.spawn(async (cx2) => {
+      let changed = false;
+      try {
+        const home = appHome();
+        const found = [];
+        for (const base of ["mods/office/themes", "office-themes"]) {
+          let names = [];
+          try {
+            const listing = await exec("/bin/ls", ["-1", `${home}/${base}`], { timeout: 3000 });
+            names = listing.code === 0 ? listing.stdout.split("\n").map((n) => n.trim()).filter(Boolean) : [];
+          } catch {
+            names = [];
+          }
+          for (const id of names) {
+            let text = null;
+            try { text = await readTextFile(`${home}/${base}/${id}/theme.json`); } catch { continue; }
+            if (!text) continue;
+            let raw = null;
+            try { raw = JSON.parse(text); } catch { continue; }
+            const spec = cleanTheme(raw, id, `${base}/${id}`);
+            if (spec) found.push(spec);
+          }
+        }
+        // Later folders win, so a person's theme can replace a shipped one.
+        changed = registerThemes(found);
+      } finally {
+        this.finding = false;
+        if (changed) cx2.notify();
+      }
+    });
+  }
+
   openDesks() {
     openOverlay({ mod: "office", props: { role: "desks" }, kind: "popup", width: 280, frame: "none" });
   }
@@ -1357,8 +1424,12 @@ export default class Office extends View {
   }
 
   render() {
+    // The look: whatever theme is saved, applied before anything draws.
+    let app = null;
+    try { app = appTheme(); } catch { /* no app theme to follow */ }
+    applyTheme(this.themeId(), app);
     // Padding under the panes, as wide as the gaps beside them.
-    if (this.role === "foot") return div().size_full().bg("#0e131a");
+    if (this.role === "foot") return div().size_full().bg(C.foot);
     // Only the floor shrinks to fit; every other view is drawn at K.
     if (this.role !== "floor") setScale(K);
     if (this.role === "header") return drawHeader(this);
@@ -1368,6 +1439,7 @@ export default class Office extends View {
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
+    if (this.role === "themes") return drawThemes(this);
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

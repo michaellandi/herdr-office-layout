@@ -642,3 +642,129 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(loadArchive(disk, memory).list[0].id, "live");
   assert.equal(boot(disk, memory).shared[0].id, "live");
 }
+
+// Themes: a theme.json is checked, art falls back to the stock files, and
+// every shipped theme is well-formed with its pictures in place.
+{
+  const fs = await import("node:fs");
+  const T = await import("../mods/office/theme.js");
+  const bad = T.cleanTheme({ name: "  Odd  ", colors: { ink: "#abc", floor: "#112233", nope: "#000000", desk: 7 }, status: { working: "#00ff00", x: "#fff" }, assets: ["couch", "../x", "*-sit"] }, "odd", "office-themes/odd");
+  assert.equal(bad.name, "Odd");
+  assert.deepEqual(bad.c, { floor: "#112233" });
+  assert.deepEqual(bad.s, { working: "#00ff00" });
+  assert.deepEqual(bad.assets, ["couch", "*-sit"]);
+  assert.equal(T.cleanTheme({}, "bad id!", null), null);
+
+  const root = new URL("../mods/office/themes/", import.meta.url);
+  const specs = [];
+  for (const id of fs.readdirSync(root)) {
+    const file = new URL(`${id}/theme.json`, root);
+    if (!fs.existsSync(file)) continue;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+    const spec = T.cleanTheme(raw, id, `mods/office/themes/${id}`);
+    assert.ok(spec, id);
+    // Nothing a theme wrote may have been dropped as invalid.
+    assert.equal(Object.keys(spec.c).length, Object.keys(raw.colors || {}).length, `${id}: a color was dropped`);
+    assert.equal(Object.keys(spec.s).length, Object.keys(raw.status || {}).length, `${id}: a status hue was dropped`);
+    assert.equal(spec.assets.length, (raw.assets || []).length, `${id}: an asset pattern was dropped`);
+    // Every picture a theme claims must exist: a pattern needs at least one file.
+    for (const pattern of spec.assets) {
+      const rule = new RegExp(`^${pattern.replace(/\*/g, "[a-z0-9-]*")}$`, "i");
+      const files = fs.readdirSync(new URL(`${id}/`, root)).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
+      assert.ok(files.some((f) => rule.test(f)), `${id}: nothing matches ${pattern}`);
+    }
+    specs.push(spec);
+  }
+  assert.ok(specs.length >= 4);
+  T.registerThemes(specs);
+  assert.deepEqual(T.themeIds().slice(0, 2), ["auto", "dark"]);
+
+  T.applyTheme("starship", null);
+  assert.equal(T.C.ink, "#ffe0b0");
+  assert.equal(T.STATUS.working.fg, "#7be0c0");
+  assert.equal(T.art("ada-sit"), "mods/office/themes/starship/ada-sit.svg");
+  assert.equal(T.art("chevron-up"), "mods/office/chevron-up.svg");
+  assert.ok(T.hasArt("desk") && T.hasArt("backdrop") && T.hasArt("viewscreen"));
+  assert.equal(T.arrangement(), "bridge");
+  {
+    const people = ["a", "b", "c"].map((address) => ({ address, status: "working", space: "s" }));
+    const groups = [{ id: "s", name: "bridge", tint: null, people }];
+    const grid = layoutFloor({ width: 1400, height: 700, groups });
+    const arc = layoutFloor({ width: 1400, height: 700, groups, arrange: "arc", topPad: 104 });
+    const deep = layoutFloor({ width: 1400, height: 700, groups, arrange: "arc", topPad: 104, arcDepth: 70 });
+    assert.ok(deep.rugs[0].desks[0].y - deep.rugs[0].desks[1].y > arc.rugs[0].desks[0].y - arc.rugs[0].desks[1].y, "arcDepth deepens the bow");
+    assert.ok(deep.rugs[0].chair && deep.rugs[0].chair.y > deep.rugs[0].desks[1].y, "a command chair sits behind the middle desk");
+    assert.equal(grid.rugs[0].chair, null);
+    // The bridge, from the front back: the viewscreen, the front pair with the
+    // chair between them, the tactical station behind, and the rest along the
+    // back wall behind that. Everything faces the viewscreen at the front.
+    const six = ["a", "b", "c", "d", "e", "f"].map((address) => ({ address, status: "working", space: "s" }));
+    const bridge = (people) => layoutFloor({ width: 1400, height: 900, groups: [{ id: "s", name: "bridge", tint: null, people }], arrange: "bridge", arcDepth: 84 }).rugs[0];
+    const rug = bridge(six);
+    const d = rug.desks;
+    const cardMid = (x) => x.x + 86;
+    assert.deepEqual(d.slice(0, 3).map((x) => x.role), ["helm", "ops", "tactical"]);
+    assert.equal(d[0].y, d[1].y, "the front pair is level");
+    assert.ok(d[2].y < d[0].y, "tactical sits behind the front pair");
+    for (const wall of d.slice(3)) assert.ok(wall.y <= d[2].y, "the rest are behind tactical or level with its sides");
+    assert.ok(d.slice(3).some((x) => x.y < d[2].y - 30), "some stations are well behind tactical");
+    assert.equal(cardMid(d[2]), (cardMid(d[0]) + cardMid(d[1])) / 2, "tactical is centered behind the front pair");
+    assert.ok(new Set(d.map((x) => x.role)).size === 6, "the stations are different kinds");
+    assert.ok(rug.chair && Math.abs(rug.chair.x + rug.chair.w / 2 - (cardMid(d[0]) + cardMid(d[1])) / 2) < 1, "the chair is between the front pair");
+    assert.ok(rug.chair.x > cardMid(d[0]) + 82 && rug.chair.x + rug.chair.w < cardMid(d[1]) - 82, "the chair fits in the gap between them");
+    assert.ok(rug.screen && rug.screen.y >= d[0].y + 128, "the viewscreen is at the front, below the front pair");
+    for (const desk of d) assert.ok(desk.x >= rug.x && desk.x + 196 <= rug.x + rug.w, "every desk stays in its room");
+    // Bank clearance: the wall stations never sit on the tactical console's wings.
+    for (const wall of d.slice(3)) assert.ok(Math.abs(cardMid(wall) - cardMid(d[2])) >= 134 + 82 || wall.y + 128 <= d[2].y + 20, "the wall clears the tactical bank");
+    // The back wall is one joined curve whenever it has two or more stations.
+    assert.ok(rug.aft && rug.aft.x1 - rug.aft.x0 > 300 && rug.aft.top === d[3].y + rug.y + 40 - d[3].y, "the back wall has a joined panel");
+    assert.equal(bridge(six.slice(0, 4)).aft, null, "one wall station is not joined to anything");
+    assert.ok(bridge(six.slice(0, 5)).aft, "two wall stations are joined");
+    assert.equal(bridge(six.slice(0, 3)).desks.length, 3);
+    assert.equal(bridge(six.slice(0, 2)).chair, null);
+    assert.equal(bridge(six.slice(0, 1)).chair, null);
+    const ys = (sc) => sc.rugs[0].desks.map((d) => d.y);
+    assert.equal(new Set(ys(grid)).size, 1, "a grid row is level");
+    const [left, mid, right] = ys(arc);
+    assert.ok(mid < left && mid < right && left === right, "an arc row bows toward the front");
+    assert.ok(arc.bridge && arc.bridge.h > 0 && grid.bridge === null);
+    assert.ok(arc.rugs[0].y > grid.rugs[0].y, "the viewscreen pad pushes the rooms down");
+  }
+  assert.equal(T.rugFill("#222a38"), "#222a3873");
+  // Dark is the plain one: no backdrop, solid rooms. The others bring their own.
+  T.applyTheme("dark", null);
+  assert.ok(!T.hasArt("desk") && !T.hasArt("backdrop"));
+  assert.equal(T.rugFill("#222a38"), "#222a38");
+  for (const id of ["light", "retro", "night", "starship", "cyberpunk"]) {
+    T.applyTheme(id, null);
+    assert.ok(T.hasArt("backdrop"), id + " has a backdrop");
+  }
+  // Room tints follow the theme: washed toward white in Light, untouched in Dark.
+  T.applyTheme("dark", null);
+  assert.equal(T.roomColor("#222a38"), "#222a38");
+  T.applyTheme("light", null);
+  const washed = T.roomColor("#222a38");
+  assert.ok(parseInt(washed.slice(1, 3), 16) > 0xc0 && washed.length === 7, "light rooms are pale");
+  assert.ok(T.cleanTheme({ scene: { roomMix: { to: "red", amount: 2 } } }, "x", null).roomMix === null, "a bad roomMix is dropped");
+  T.applyTheme("light", null);
+  assert.equal(T.art("ada-sit"), "mods/office/ada-sit.svg");
+  assert.equal(T.isFlat("helm"), false);
+  T.applyTheme("starship", null);
+  assert.ok(T.isFlat("helm") && T.isFlat("ops") && T.isFlat("tactical") && !T.isFlat("science"), "the front and tactical stations are flat consoles");
+  assert.equal(T.propsOn(), false);
+  assert.equal(T.labelFor("lounge", "Lounge"), "Ready Room");
+  assert.equal(T.aftOn(), true);
+  T.applyTheme("cyberpunk", null);
+  assert.equal(T.labelFor("lounge", "Lounge"), "Noodle Bar");
+  T.applyTheme("dark", null);
+  assert.equal(T.labelFor("lounge", "Lounge"), "Lounge");
+  assert.equal(T.aftOn(), false);
+  assert.equal(T.cleanTheme({ labels: { lounge: "<b>Bad!</b> Room" } }, "x", null).labels.lounge, "bBad/b Room".replace("/", ""));
+  T.applyTheme("starship", null);
+  assert.equal(T.applyTheme("no-such", null), "dark");
+  assert.equal(T.C.ink, "#e7eef8");
+  assert.equal(T.applyTheme("auto", { foreground: "#101010", canvas: "#fafafa" }), "auto");
+  assert.equal(T.C.ink, "#101010");
+  assert.equal(T.applyTheme("auto", null), "dark");
+}
+console.log("themes ok");

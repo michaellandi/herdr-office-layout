@@ -2,7 +2,8 @@
 import { K, MIN_K, setScale } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { run, shared, setShared, window as osWindow } from "herdr";
+import { run, shared, setShared, props, window as osWindow } from "herdr";
+import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
 import { C, statusOf, officeStatus } from "./theme.js";
 import { truncate, formatDuration, formatChip, safeId, dirBase, fnv } from "./text.js";
@@ -91,21 +92,58 @@ function spaceButton(view) {
     .cursor_pointer().hover((s) => s.bg("#3a465c"))
     .on_click(() => view.openSpaces())
     .child(div().text_size(11).font_weight(600).text_color(C.ink).child(truncate(active?.name || "space", 20)))
-    .child(div().text_size(10).text_color(C.dim).child(`${spaces().length > 1 ? spaces().length + " " : ""}▾`)));
+    .child(div().text_size(10).text_color(C.dim).child(((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length))));
 }
 
 export function drawSpaces(view) {
-  const rows = spaces().map((space, i) => {
+  const archive = archiveList(shared("office.archive"));
+  const hidden = archivedIds(archive);
+  // Numbered from every space: Herdr's ⌃1-⌃9 count archived ones too.
+  const rows = spaces().map((space, i) => [space, i]).filter(([space]) => !hidden.has(space.id)).map(([space, i]) => {
     const st = space.status ? statusOf(space.status) : null;
     return stop(h_flex().id(`pick-space-${safeId(space.id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(space.active ? "#2a3344" : "#00000000")
       .hover((s) => s.bg("#33405a"))
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
-      .child(div().flex_1().text_size(12).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 24)))
-      .child(div().text_size(10).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
+      .child(div().flex_1().text_size(12).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
+      .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
+        .text_size(11).text_color(C.dim).cursor_pointer().hover((s) => s.bg("#3a465c").text_color(C.ink))
+        .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
+        .child("✎")))
+      .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
+      .child(div().w(18).text_size(10).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
-  return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
+  const add = stop(h_flex().id("new-space").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg("#33405a"))
+    .on_click(() => view.newSpace())
+    .child(div().w(7).text_size(12).text_color(C.good).child("+"))
+    .child(div().flex_1().text_size(12).font_weight(600).text_color(C.good).child("New space"))
+    .child(div().text_size(10).text_color(C.dim).child(props()?.folder ? dirBase(props().folder) || "" : "")));
+  const now = Date.now();
+  const live = new Map(spaces().map((sp) => [sp.id, sp]));
+  const kept = archive.filter((e) => live.has(e.id));
+  const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
+    .child(div().flex_1().text_size(12).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
+    .child(div().text_size(10).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
+    .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
+    .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", "#f0a0a0", () => view.deleteSpace(entry.id))));
+  return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .children(rows)
+    .child(div().h(1).mx(4).my(2).bg(C.line))
+    .child(add)
+    .when(archivedRows.length > 0, (el) => el
+      .child(div().h(1).mx(4).my(2).bg(C.line))
+      .child(div().px(10).pt(2).text_size(10).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
+      .children(archivedRows));
+}
+
+// A small text button inside a picker row; the row's own click is stopped.
+function smallKey(id, label, color, action) {
+  return stop(div().id(id).px(5).h(18).flex().items_center().rounded(4).text_size(10).text_color(color).cursor_pointer()
+    .hover((s) => s.bg("#3a465c"))
+    .on_click((_e, cx) => { cx.stop_propagation(); action(); })
+    .child(label));
 }
 
 export function drawDesks(view) {
@@ -132,7 +170,8 @@ export function drawDesks(view) {
 }
 
 function spaceChips() {
-  const list = spaces();
+  const hidden = archivedIds(shared("office.archive"));
+  const list = spaces().filter((s) => !hidden.has(s.id));
   const shown = list.slice(0, 4);
   const chips = shown.map((space) => stop(div().id(`space-${safeId(space.id)}`).px(8).h(22).flex().items_center().rounded(11)
     .bg(space.active ? "#3a465c" : C.chip)

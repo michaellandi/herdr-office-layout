@@ -25,12 +25,14 @@ export function newId(now = Date.now(), rand = Math.random) {
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max);
 
 // One message, made safe to store and draw.
-export function makeMessage({ from, kind, text, state, links, at }) {
+export function makeMessage({ from, kind, text, state, links, flags, at }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
   if (k === "result") msg.state = RESULT_STATES.includes(state) ? state : "done";
   const kept = (Array.isArray(links) ? links : []).map((l) => clean(l, 400)).filter(Boolean).slice(0, 8);
   if (kept.length) msg.links = kept;
+  const fl = (Array.isArray(flags) ? flags : []).map((f) => clean(f, 120)).filter(Boolean).slice(0, 8);
+  if (fl.length) msg.flags = fl;
   return msg;
 }
 
@@ -78,4 +80,30 @@ export function sortThreads(threads) {
 // Everyone in a thread except the sender: who a message is delivered to.
 export function recipients(thread, from) {
   return (thread?.members || []).filter((m) => m && m !== from && m !== "you");
+}
+
+// The names mentioned in a text, in order, once each: @t9, @docs. An @ must
+// start the text or follow whitespace, so emails (a@b.com) are not mentions.
+export function parseMentions(text) {
+  const out = [];
+  for (const m of String(text ?? "").matchAll(/(?:^|\s)@([a-z0-9][a-z0-9_-]*)/g)) {
+    if (!out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+// Is `sender` allowed to mention `target` under the sender's office.talk?
+// Both are { address, parent, space } (labels read off hc get). Watch only:
+// the caller flags a "no" and still delivers. Always allowed: the sender
+// "you", the sender's own children, and the sender's parent.
+export function mentionAllowed(talk, sender, target) {
+  if (sender.address === "you") return true;
+  if (target.parent && target.parent === sender.address) return true;
+  if (sender.parent && sender.parent === target.address) return true;
+  const mode = ["off", "family", "space", "all"].includes(talk) ? talk : "off";
+  if (mode === "all") return true;
+  const sibling = !!sender.parent && sender.parent === target.parent;
+  if (mode === "family") return sibling;
+  if (mode === "space") return sibling || (!!sender.space && sender.space === target.space);
+  return false;
 }

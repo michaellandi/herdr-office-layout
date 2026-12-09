@@ -7,6 +7,11 @@
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
 //
+// @name in the text mentions a terminal: if it is live it joins the thread
+// (this message and later ones reach it), else "no terminal @name" is printed.
+// A mention outside the sender's office.talk label (off, family, space, all;
+// missing is off) still goes through but the message gets a flags entry.
+//
 // Kinds: ask, question, answer, status, note, result (a result closes the
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
 // "you" (--from overrides). A message is also delivered with `hc send` to
@@ -17,7 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, threadState, readThread, readIndex, recipients,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, parseMentions, mentionAllowed, threadState, readThread, readIndex, recipients,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -111,6 +116,38 @@ function resolve(name) {
   }
 }
 
+// A terminal's address, parent, space and talk label, or null if not live.
+function info(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return null;
+  try {
+    const d = JSON.parse(r.stdout);
+    if (d.state !== "live" || !d.address) return null;
+    const l = d.labels || {};
+    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"] };
+  } catch {
+    return null;
+  }
+}
+
+// Resolve each @mention; live ones are returned (with the flags for any the
+// sender may not mention), the rest are reported and left as text.
+function mentions(text, from) {
+  const found = [];
+  const flags = [];
+  const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
+  for (const name of parseMentions(text)) {
+    const t = info(name);
+    if (!t) {
+      console.log(`no terminal @${name}`);
+      continue;
+    }
+    found.push(t.address);
+    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${["off", "family", "space", "all"].includes(sender.talk) ? sender.talk : "off"}`);
+  }
+  return { found, flags };
+}
+
 function cmdNew(o) {
   const topic = o._[1];
   if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
@@ -125,7 +162,9 @@ function cmdSay(o) {
   const [, id, kind, ...words] = o._;
   if (!validId(id) || !KINDS.includes(kind) || !words.length) throw new Error(`usage: office-say say <id> <${KINDS.join("|")}> "<text>"`);
   if (o.state && !RESULT_STATES.includes(o.state)) throw new Error(`--state is one of ${RESULT_STATES.join(", ")}`);
-  const msg = makeMessage({ from: me(o), kind, text: words.join(" "), state: o.state, links: o.link });
+  const text = words.join(" ");
+  const { found, flags } = mentions(text, me(o));
+  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags });
   let thread = null;
   update(threadDoc(id), (v) => {
     // A deleted thread comes back on its next message, named after its id.
@@ -134,6 +173,7 @@ function cmdSay(o) {
     thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
     thread.messages.push(msg);
     if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
+    for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
     return thread;
   });
   addToIndex(id);

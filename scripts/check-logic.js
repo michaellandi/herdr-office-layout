@@ -974,5 +974,19 @@ console.log("themes ok");
     assert.equal(shownThread(list, { docked: true, dockedOn: "th-gone" }), null, "a deleted docked thread is not replaced by another");
     assert.equal(shownThread(null, { docked: false }), null);
   }
+  const rt = T.makeThread({ id: "th-r", topic: "old", from: "t6", members: ["t7"], at: 1 });
+  const renamed = T.renameThread(rt, "  herdr-office   improvements \n", "you", 5);
+  assert.equal(renamed.topic, "herdr-office improvements", "trimmed, spaces collapsed");
+  assert.equal(renamed.id, "th-r");
+  assert.equal(rt.topic, "old", "the thread given is not changed");
+  assert.equal(rt.messages.length, 0);
+  assert.equal(renamed.messages.at(-1).kind, "note");
+  assert.equal(renamed.messages.at(-1).from, "you");
+  assert.equal(renamed.messages.at(-1).text, "you renamed the thread to herdr-office improvements");
+  assert.equal(T.renameThread(rt, "   ", "you"), null, "empty is rejected");
+  assert.equal(T.renameThread(rt, undefined, "you"), null);
+  assert.equal(T.renameThread(rt, "x".repeat(200), "t7").topic.length, 80, "at most 80 characters");
+  assert.deepEqual(T.deliveryTargets(renamed, renamed.messages.at(-1), [], false, new Set()).sort(), ["t6", "t7"], "the rename note is delivered like a note from the person");
+  assert.deepEqual(T.deliveryTargets(renamed, { from: "t7", text: "t7 renamed the thread to y" }, [], false).sort(), ["t6"], "from a helper: owner only");
   console.log("threads ok");
 }

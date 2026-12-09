@@ -5,6 +5,9 @@
 //   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--wait] [--quiet]
 //                                                           (text "-" reads it from stdin: a heredoc for long
 //                                                           messages with line breaks)
+//   office-say rename <id> "<new topic>" [--from you] [--quiet]
+//                                                           new topic (1-80 characters); a note in the thread
+//                                                           says so and is delivered like any other note
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -31,7 +34,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -208,6 +211,25 @@ function cmdSay(o) {
   for (const line of deliver(thread, msg, o, found)) console.log(line);
 }
 
+function cmdRename(o) {
+  const [, id, ...words] = o._;
+  if (!validId(id) || !words.length) throw new Error('usage: office-say rename <id> "<new topic>"');
+  const by = me(o);
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    const t = readThread(v);
+    if (!t) throw new Error(`no thread ${id}`);
+    thread = renameThread(t, words.join(" "), by);
+    if (!thread) throw new Error("the new topic is empty");
+    if (!thread.members.includes(by)) thread.members.push(by);
+    return thread;
+  });
+  // The index holds ids only, so the thread stays listed; add it back if it was missing.
+  update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
+  console.log(`${id} is now "${thread.topic}"`);
+  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], o, [])) console.log(line);
+}
+
 function cmdRm(o) {
   const id = o._[1];
   if (!validId(id)) throw new Error("usage: office-say rm <id>");
@@ -279,11 +301,11 @@ function cmdDemoClear() {
 }
 
 const o = args(process.argv.slice(2));
-const commands = { new: cmdNew, say: cmdSay, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
+const commands = { new: cmdNew, say: cmdSay, rename: cmdRename, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|show|demo|demo-clear (see the top of this file)");
+    console.log("usage: office-say new|say|rename|show|demo|demo-clear (see the top of this file)");
     process.exit(o._[0] ? 2 : 0);
   }
   run(o);

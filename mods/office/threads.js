@@ -42,6 +42,17 @@ export function makeThread({ id, topic, from, members, at }) {
   return { id, topic: clean(topic, 200) || "untitled", from: by, members: [...new Set(all)], created: Number.isFinite(at) ? at : Date.now(), messages: [] };
 }
 
+// The thread under a new topic: trimmed, 1 to 80 characters (null if it would
+// be empty), the same id, and a note message so everyone in the thread sees
+// the change. The thread given is not changed.
+export function renameThread(thread, topic, by, at) {
+  const name = clean(topic, 400).replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  if (!thread || !name) return null;
+  const who = clean(by || "you", 64);
+  const note = makeMessage({ from: who, kind: "note", text: `${who} renamed the thread to ${name}`, at });
+  return { ...thread, topic: name, messages: [...(thread.messages || []), note] };
+}
+
 // Where a thread stands: the last result decides, otherwise it is open, and
 // "waiting" when its last message is a question nobody has answered yet.
 export function threadState(thread) {

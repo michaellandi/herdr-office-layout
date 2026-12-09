@@ -772,7 +772,7 @@ function floorToggle(view) {
     .role("button").accessibility_label(tip).tooltip(tip)
     .bg(C.chip)
     .when(can, (el) => el.cursor_pointer().hover((s) => s.bg(C.hover)).on_click(() => view.moveRail(dir)))
-    .child(div().text_size(10).text_color(can ? C.ink : C.line).child(glyph)));
+    .child(div().text_size(10).text_color(can ? C.ink : C.dim).when(!can, (el) => el.opacity(0.5)).child(glyph)));
   return h_flex().gap(2).items_center()
     .child(arrow("rail-up", "▲", "More terminal", -1, pos > 0))
     .child(arrow("rail-down", "▼", "More office", 1, pos < 2));

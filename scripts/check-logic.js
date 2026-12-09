@@ -824,3 +824,23 @@ console.log("themes ok");
   assert.deepEqual(exitPlan({ address: "e", pane: "p5", space: "gone" }, spacesNow), { kind: "pane", pane: "p5" });
   assert.equal(exitPlan(null, spacesNow), null);
 }
+
+// Access: the folder Herdr's Files panel shows, and what reading it said.
+{
+  const { panelFolder, readVerdict } = await import("../mods/office/access.js");
+  const spacesNow = [{ id: "s1", active: true, folder: "/home/you", machine: null }, { id: "s2", active: false, folder: "/x", machine: "box" }];
+  const panesNow = [{ pane: "p1", cwd: "/home/you/Desktop/repo" }, { pane: "p2", cwd: null }];
+  // The focused pane's folder first, then the focused terminal's, then the space's.
+  assert.deepEqual(panelFolder(spacesNow, panesNow, { pane: "p1", terminal: "t1", cwd: "/elsewhere" }), { dir: "/home/you/Desktop/repo", on: null });
+  assert.deepEqual(panelFolder(spacesNow, panesNow, { pane: "p2", terminal: "t2", cwd: "/elsewhere" }), { dir: "/elsewhere", on: null });
+  assert.deepEqual(panelFolder(spacesNow, panesNow, null), { dir: "/home/you", on: null });
+  // A terminal with no pane on another machine reads from that machine.
+  assert.deepEqual(panelFolder(spacesNow, panesNow, { pane: null, terminal: "box/t9", cwd: "/srv" }), { dir: "/srv", on: "box" });
+  assert.equal(panelFolder([], [], null), null);
+  // macOS privacy is "blocked"; other failures are not.
+  assert.equal(readVerdict({ code: 0, stdout: "", stderr: "" }), "ok");
+  assert.equal(readVerdict({ code: 1, stdout: "", stderr: "ls: /Users/you/Desktop/repo: Operation not permitted\n" }), "blocked");
+  assert.equal(readVerdict({ code: 1, stdout: "", stderr: "ls: /gone: No such file or directory\n" }), "unreadable");
+  assert.equal(readVerdict(null), "unreadable");
+  console.log("access ok");
+}

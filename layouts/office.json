@@ -46,115 +46,172 @@
       }
     },
     {
-      "id": "office-body",
-      "type": "column",
-      "resizable": true,
+      "id": "office-main",
+      "type": "row",
       "divider": {
         "width": 4,
-        "color": "#12161d"
+        "color": "#0e131a",
+        "hover": "#2c3548"
       },
       "size": {
         "weight": 1
       },
       "children": [
         {
-          "id": "office-top",
+          "id": "office-body",
           "type": "column",
-          "resizable": false,
-          "size": {
-            "weight": 0.9
+          "resizable": true,
+          "divider": {
+            "width": 4,
+            "color": "#12161d"
           },
-          "children": [
-            {
-              "id": "office-floor",
-              "type": "block",
-              "size": {
-                "weight": 1
-              },
-              "content": {
-                "mod": "office",
-                "props": {
-                  "send": false,
-                  "enforce": "show"
-                }
-              }
-            },
-            {
-              "id": "office-rail",
-              "type": "block",
-              "size": {
-                "px": 34
-              },
-              "content": {
-                "mod": "office",
-                "props": {
-                  "role": "rail"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "id": "office-work-frame",
-          "type": "column",
-          "resizable": false,
           "size": {
             "weight": 1
           },
           "children": [
             {
-              "id": "office-work",
-              "type": "block",
-              "padding": [
-                0,
-                10
-              ],
-              "background": "#0e131a",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "gap": 10,
-                  "radius": 10,
-                  "lone": true,
-                  "background": "#10141b",
-                  "border": {
-                    "width": 1,
-                    "color": "#2c3548"
+              "id": "office-top",
+              "type": "column",
+              "resizable": false,
+              "size": {
+                "weight": 0.9
+              },
+              "children": [
+                {
+                  "id": "office-floor",
+                  "type": "block",
+                  "size": {
+                    "weight": 1
                   },
-                  "focus": {
-                    "width": 2,
-                    "color": "#e0a15a"
+                  "content": {
+                    "mod": "office",
+                    "props": {
+                      "send": false,
+                      "enforce": "show"
+                    }
+                  }
+                },
+                {
+                  "id": "office-rail",
+                  "type": "block",
+                  "size": {
+                    "px": 34
                   },
-                  "header": {
-                    "content": {
-                      "mod": "office",
-                      "props": {
-                        "role": "pane"
-                      }
-                    },
-                    "height": 32,
-                    "position": "top",
-                    "reveal": "always"
+                  "content": {
+                    "mod": "office",
+                    "props": {
+                      "role": "rail"
+                    }
                   }
                 }
-              },
-              "size": {
-                "weight": 1
-              }
+              ]
             },
             {
-              "id": "office-work-foot",
-              "type": "block",
+              "id": "office-work-frame",
+              "type": "column",
+              "resizable": false,
               "size": {
-                "px": 10
+                "weight": 1
               },
-              "background": "#0e131a",
-              "content": {
-                "mod": "office",
-                "props": {
-                  "role": "foot"
+              "children": [
+                {
+                  "id": "office-work",
+                  "type": "block",
+                  "padding": [
+                    0,
+                    10
+                  ],
+                  "background": "#0e131a",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "gap": 10,
+                      "radius": 10,
+                      "lone": true,
+                      "background": "#10141b",
+                      "border": {
+                        "width": 1,
+                        "color": "#2c3548"
+                      },
+                      "focus": {
+                        "width": 2,
+                        "color": "#e0a15a"
+                      },
+                      "header": {
+                        "content": {
+                          "mod": "office",
+                          "props": {
+                            "role": "pane"
+                          }
+                        },
+                        "height": 32,
+                        "position": "top",
+                        "reveal": "always"
+                      }
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "office-work-foot",
+                  "type": "block",
+                  "size": {
+                    "px": 10
+                  },
+                  "background": "#0e131a",
+                  "content": {
+                    "mod": "office",
+                    "props": {
+                      "role": "foot"
+                    }
+                  }
                 }
-              }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "panel",
+          "type": "column",
+          "hidden": true,
+          "size": {
+            "px": 368
+          },
+          "min": 280,
+          "max": 900,
+          "background": "#0e131a",
+          "padding": [
+            10,
+            10
+          ],
+          "children": [
+            {
+              "id": "panel-body",
+              "type": "stack",
+              "active": "files",
+              "radius": 10,
+              "border": {
+                "width": 1,
+                "color": "#2c3548"
+              },
+              "children": [
+                {
+                  "id": "files",
+                  "type": "block",
+                  "content": {
+                    "mod": "files"
+                  }
+                },
+                {
+                  "id": "changes",
+                  "type": "block",
+                  "content": {
+                    "mod": "changes"
+                  }
+                }
+              ]
             }
           ]
         }

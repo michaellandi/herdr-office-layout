@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
-import { InputState, ScrollHandle } from "gpui-base";
+import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
@@ -153,15 +153,20 @@ export default class Office extends View {
       this.messagesScroll = ScrollHandle.new();
       this.scrolledFor = null;
       this.scrolledCount = 0;
-      this.threadInput = InputState.new({ placeholder: "reply to this thread" });
+      // Several lines, growing to five. Plain Enter sends, Shift+Enter adds a line.
+      this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
+      this.threadInput.set_auto_grow(1, 5);
+      this.replyPrev = "";
+      this.shiftDown = false;
+      this.modsLive = false;
       this.mention = null;
       this.mentionOff = -1;
       this.mentionFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
-      this.threadInput.on("change", (_e, cx2) => this.updateMention(cx2));
+      this.threadInput.on("change", (_e, cx2) => this.replyChanged(cx2));
       // Enter picks from the @ list when it is open, else sends.
-      this.threadInput.on("submit", (_e, cx2) => {
-        if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx2);
-        else this.sayInThread(cx2);
+      this.threadInput.on("submit", (e, cx2) => {
+        if (e && e.shift) return;
+        this.replyEnter(cx2);
       });
     }
     if (this.role === "hire") {
@@ -1735,6 +1740,37 @@ export default class Office extends View {
     return good;
   }
 
+  // Enter in the reply box: pick from the @ list when it is open, else send.
+  replyEnter(cx) {
+    if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx);
+    else this.sayInThread(cx);
+  }
+
+  // A textarea types a newline on Enter. When exactly one newline just appeared
+  // at the cursor and Shift is not held, it was a plain Enter: take the newline
+  // back and send instead. Shift is known from key events on the box's wrapper;
+  // until one has arrived the newline stays, so a half-written message is never
+  // sent by mistake.
+  replyChanged(cx) {
+    if (this.restoring) return;
+    const text = String(this.threadInput.value() || "");
+    const prev = this.replyPrev;
+    const cursor = this.threadInput.selected_range().end;
+    const added = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\n" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
+    if (added && this.modsLive && !this.shiftDown) {
+      this.restoring = true;
+      this.threadInput.set_value(prev);
+      this.threadInput.set_selected_range({ start: cursor - 1, end: cursor - 1 });
+      this.restoring = false;
+      this.replyPrev = prev;
+      this.updateMention(cx);
+      this.replyEnter(cx);
+      return;
+    }
+    this.replyPrev = text;
+    this.updateMention(cx);
+  }
+
   // An @ just before the cursor, with the letters typed since, opens the list.
   updateMention(cx) {
     const text = String(this.threadInput.value() || "");
@@ -1758,7 +1794,14 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
+  noteModifiers(m) {
+    if (!m) return;
+    this.modsLive = true;
+    this.shiftDown = m.shift === true;
+  }
+
   mentionKey(e, cx) {
+    this.noteModifiers(e.modifiers);
     const mt = this.mention;
     if (!mt || !mt.items.length) return;
     const k = e.key;

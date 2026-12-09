@@ -1,7 +1,7 @@
 // First: scales this mod's builders (see scale.js).
 import { K, MIN_K, setScale } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex, Input } from "gpui-base";
+import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
@@ -425,8 +425,8 @@ function replyBox(view) {
     .when(!!view.mention && view.mention.items.length > 0, (el) => el.child(mentionMenu(view)))
     .child(h_flex().gap(8).items_center()
       .child(stop(div().flex_1().min_w(0)
-        .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)))
-        .child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
+        .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
       .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
         .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)

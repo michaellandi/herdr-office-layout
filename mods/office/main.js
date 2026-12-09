@@ -8,6 +8,7 @@ import {
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
+import { shownThread } from "./pick.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
@@ -1834,8 +1835,7 @@ export default class Office extends View {
 
   // The thread the dialog is showing (the same pick drawThreads makes).
   currentThread() {
-    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
-    return list.find((t) => t.id === this.chosenId()) || list[0] || null;
+    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: shared("office.threadDockedOn"), chosen: this.chosenId() });
   }
 
   async threadAction(cx, args, ok) {

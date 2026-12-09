@@ -964,5 +964,15 @@ console.log("themes ok");
     assert.deepEqual(openCommand("https://x.org", "linux"), ["xdg-open", ["https://x.org"]]);
     assert.equal(openCommand("javascript:alert(1)", "macos"), null);
   }
+  {
+    const { shownThread } = await import("../mods/office/pick.js");
+    const list = [{ id: "th-new" }, { id: "th-a" }, { id: "th-b" }];
+    assert.equal(shownThread(list, { docked: true, dockedOn: "th-a", chosen: "th-b" }).id, "th-a", "the dock acts on the thread it shows, not the window's pick");
+    assert.equal(shownThread(list, { docked: false, dockedOn: "th-a", chosen: "th-b" }).id, "th-b", "the window acts on its own pick");
+    assert.equal(shownThread(list, { docked: true, dockedOn: null, chosen: "th-b" }), null, "a dock showing its list acts on no thread (not the newest)");
+    assert.equal(shownThread(list, { docked: false, chosen: null }).id, "th-new", "the window falls back to the newest");
+    assert.equal(shownThread(list, { docked: true, dockedOn: "th-gone" }), null, "a deleted docked thread is not replaced by another");
+    assert.equal(shownThread(null, { docked: false }), null);
+  }
   console.log("threads ok");
 }

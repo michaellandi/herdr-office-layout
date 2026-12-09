@@ -776,7 +776,8 @@ const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).
   (sk) => [svg(icon).size(14).text_color(sk.ink)],
   (el) => el.px(6).h(22).flex().items_center().cursor_pointer().child(svg(icon).size(16).text_color(C.dim)));
 
-const deleteButton = (view, armed) => skinKey(div().id("thread-delete").tooltip(armed ? "Press again to delete for good" : "Delete thread").on_click((_e, cx) => view.deleteThread(cx)),
+// The armed state names its thread, so a press aimed at the wrong one shows.
+const deleteButton = (view, armed, thread) => skinKey(div().id("thread-delete").tooltip(armed ? `Delete "${truncate(String(thread?.topic || thread?.id || "this thread"), 40)}" for good? Press again` : "Delete thread").on_click((_e, cx) => view.deleteThread(cx)),
   { color: C.bad, fill: armed ? C.bad : null, under: C.bg },
   (sk) => [svg("mods/office/trash.svg").size(14).text_color(sk.ink)],
   (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
@@ -902,7 +903,7 @@ function threadsBody(view) {
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0))).child(lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic))
           .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
-          .child(deleteButton(view, armed)))
+          .child(deleteButton(view, armed, chosen)))
         .child(threadMeta(chosen)))
       .child(messagesArea(view, chosen))
       .child(replyBox(view)))));
@@ -931,7 +932,7 @@ export function drawThreadsDocked(view) {
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!lcars()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed)).child(popout()))
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
       .child(threadMeta(chosen));
     return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).child(messagesArea(view, chosen)).child(replyBox(view));
   }
@@ -941,7 +942,7 @@ export function drawThreadsDocked(view) {
       .child(threadMeta(chosen)))
     .child(messagesArea(view, chosen))
     .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed), popout()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
 }
 
 // ----------------------------------------------------------------------------

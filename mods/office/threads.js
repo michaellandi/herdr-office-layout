@@ -46,10 +46,8 @@ export function makeThread({ id, topic, from, members, at }) {
 // "waiting" when its last message is a question nobody has answered yet.
 export function threadState(thread) {
   const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
-  for (let i = msgs.length - 1; i >= 0; i -= 1) {
-    if (msgs[i].kind === "result") return msgs[i].state || "done";
-  }
   const last = msgs[msgs.length - 1];
+  if (last && last.kind === "result") return last.state || "done";
   return last && last.kind === "question" ? "waiting" : "open";
 }
 

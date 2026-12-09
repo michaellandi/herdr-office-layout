@@ -383,6 +383,23 @@ export function drawThreads(view) {
 
 // Who an @ can name: the thread's members first, then every other live
 // terminal. Read from Herdr's own lists; nothing is run.
+// What to show dimmed after a name: an agent's tab, a helper's parent
+// ("of Bo"), else the address.
+function mentionHint(address) {
+  const agent = agents().find((a) => a.address === address);
+  if (agent && agent.tab_name) return String(agent.tab_name);
+  const pane = panes().find((p) => p.terminal === address);
+  if (pane) {
+    for (const sp of spaces()) {
+      const tab = (sp.tabs || []).find((t) => t.id === pane.tab);
+      if (tab && tab.name) return String(tab.name);
+    }
+  }
+  const term = terminals().find((t) => t && t.address === address);
+  if (term && term.parent) return `of ${speaker(String(term.parent)).plain}`;
+  return address;
+}
+
 export function mentionCandidates(thread) {
   const out = [];
   const seen = new Set();
@@ -390,7 +407,7 @@ export function mentionCandidates(thread) {
     if (!address || address === "you" || seen.has(address)) return;
     seen.add(address);
     const who = speaker(address);
-    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-") });
+    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) });
   };
   for (const m of thread?.members || []) add(m);
   for (const a of agents()) add(a.address);
@@ -407,7 +424,7 @@ function mentionMenu(view, input) {
       .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
       .on_click((_e, cx) => view.acceptMention(i, cx))
       .child(div().text_size(12).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
-      .child(div().text_size(10).text_color(C.dim).child(it.address)))));
+      .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(C.dim).child(it.hint || it.address)))));
 }
 
 const plusButton = (view) => iconButton("threads-new", "mods/office/plus.svg", "New thread", (cx) => view.openNewThread(cx));

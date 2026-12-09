@@ -644,17 +644,15 @@ function panelButtons() {
 // the floor, down brings it back. The hover tooltip and the screen-reader
 // label say which.
 function floorToggle(view) {
-  const collapsed = typeof view.floorIsCollapsed === "function" && view.floorIsCollapsed();
-  const spec = floorToggleSpec(collapsed);
-  const color = collapsed ? "#e0a15a" : C.ink;
-  return stop(div().id("floor-toggle").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
-    .role("button")
-    .accessibility_label(spec.label)
-    .tooltip(spec.label)
-    .bg(collapsed ? "#3a2c18" : C.chip)
-    .hover((s) => s.bg(collapsed ? "#4a3820" : C.hover))
-    .on_click(() => view.toggleFloor())
-    .child(svg(spec.icon).size(14).text_color(color)));
+  const pos = typeof view.railPos === "function" ? view.railPos() : 1;
+  const arrow = (id, glyph, tip, dir, can) => stop(div().id(id).w(22).h(24).flex().items_center().justify_center().rounded(6)
+    .role("button").accessibility_label(tip).tooltip(tip)
+    .bg(C.chip)
+    .when(can, (el) => el.cursor_pointer().hover((s) => s.bg(C.hover)).on_click(() => view.moveRail(dir)))
+    .child(div().text_size(10).text_color(can ? C.ink : C.line).child(glyph)));
+  return h_flex().gap(2).items_center()
+    .child(arrow("rail-up", "▲", "More terminal", -1, pos > 0))
+    .child(arrow("rail-down", "▼", "More office", 1, pos < 2));
 }
 
 export function drawPane(view) {

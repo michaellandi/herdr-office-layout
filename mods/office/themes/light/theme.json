@@ -2,6 +2,7 @@
   "name": "Light",
   "light": true,
   "colors": {
+    "accent": "#1f7a45", "accentInk": "#ffffff",
     "bg": "#e9edf3", "header": "#dde3ec", "floor": "#f3f5f9", "lounge": "#e6e9f0e0", "loungeEdge": "#c3cad8",
     "ink": "#1c2433", "soft": "#3b475c", "dim": "#657287", "faint": "#a4aebf", "line": "#c9d0dc",
     "chip": "#d5dce8", "card": "#fbfcfe", "desk": "#b9966a", "deskFront": "#9a7a52", "screen": "#1a2230",

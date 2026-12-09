@@ -207,7 +207,7 @@ export function drawRail(view) {
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
     .child(div().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
     .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
-    .child(stop(div().id("hire-btn").px(10).h(24).flex().items_center().rounded(6).bg("#2f6d4f").text_size(ts("sm")).font_weight(700).text_color("#e9fff3").cursor_pointer()
+    .child(stop(div().id("hire-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.accent).text_size(ts("sm")).font_weight(700).text_color(C.accentInk).cursor_pointer()
       .on_click(() => view.openHire(active?.id || null))
       .child("+ Hire")))
     .child(stop(div().id("standup-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(600).text_color(C.ink).cursor_pointer()
@@ -546,7 +546,7 @@ function newThreadForm(view) {
     .when(!!f.note, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed|^Nobody|^Give/.test(f.note) ? C.bad : C.dim).child(f.note)))
     .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("The send prop is off: the first message is saved, not typed into anyone.")))
     .child(h_flex().gap(8)
-      .child(key("new-start", "Start", "#2f6d4f", "#e9fff3", (cx) => view.startNewThread(cx)))
+      .child(key("new-start", "Start", C.accent, C.accentInk, (cx) => view.startNewThread(cx)))
       .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));
 }
 
@@ -577,10 +577,10 @@ const iconButton = (id, icon, tip, action) => (lcars()
   : stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
     .child(svg(icon).size(16).text_color(C.dim))));
 
-const deleteButton = (view, armed) => stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed ? C.bad : lcars() ? bar(2) : "#00000000").cursor_pointer()
+const deleteButton = (view, armed) => stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed || lcars() ? C.bad : "#00000000").cursor_pointer()
   .tooltip(armed ? "Press again to delete for good" : "Delete thread")
   .on_click((_e, cx) => view.deleteThread(cx))
-  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.dim)));
+  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.bad)));
 
 const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
@@ -600,12 +600,12 @@ function replyBox(view) {
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
         .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars(), (el) => el.rounded(6).border(1).border_color(C.line)).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
-      .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(bar(1)).cursor_pointer().hover((x) => x.bg(C.ink))
+      .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
-        .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.bg).child("SEND")))))
-      .when(!lcars(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg("#2f6d4f").cursor_pointer()
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
+      .when(!lcars(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
-              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color("#e9fff3"))))))
+              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
@@ -743,7 +743,7 @@ export function drawAccess(view) {
     .child(div().text_size(ts("xs")).text_color(C.dim).child("Files and Changes come back here on their own within half a minute of Herdr getting access."))
     .child(h_flex().gap(8)
       .child(key("access-open", "Open Full Disk Access", C.chip, C.ink, (cx) => view.openFullDisk(cx)))
-      .child(key("access-restart", "Restart Herdr", "#2f6d4f", "#e9fff3", () => run("app.restart"))));
+      .child(key("access-restart", "Restart Herdr", C.accent, C.accentInk, () => run("app.restart"))));
 }
 
 // Herdr's own Files and Changes panels, beside the terminals: a layout with a
@@ -1333,9 +1333,9 @@ function choices(id, options, current, label, pick) {
   return h_flex().gap(3).flex_wrap().children(options.map((opt) => {
     const on = opt === current;
     return stop(div().id(`${id}-${opt}`).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
-      .bg(on ? "#2f6d4f" : C.card).border(1).border_color(on ? C.good : C.line)
-      .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? "#e9fff3" : C.soft)
-      .hover((s2) => s2.bg(on ? "#2f6d4f" : C.chip))
+      .bg(on ? C.accent : C.card).border(1).border_color(on ? C.good : C.line)
+      .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.accentInk : C.soft)
+      .hover((s2) => s2.bg(on ? C.accent : C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); pick(opt, cx); })
       .child(label(opt)));
   }));
@@ -1704,7 +1704,7 @@ export function drawStandup(view) {
       ? "This types the same line into each idle terminal."
       : "Sending is off. Set the floor prop send to true after you have checked it. Nothing is typed."))
     .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .child(stop(div().id("standup-send").px(12).h(32).flex().items_center().rounded(8).bg(send ? "#2f6d4f" : C.chip).text_color(send ? "#e9fff3" : C.dim).font_weight(700).cursor_pointer()
+    .child(stop(div().id("standup-send").px(12).h(32).flex().items_center().rounded(8).bg(send ? C.accent : C.chip).text_color(send ? C.accentInk : C.dim).font_weight(700).cursor_pointer()
       .on_click((_e, cx) => view.sendStandup(cx))
       .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));

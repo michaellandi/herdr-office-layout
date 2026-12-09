@@ -3,6 +3,7 @@
   "swatch": ["#101431", "#ff9e3d", "#9a86c8", "#7be0c0"],
   "light": false,
   "colors": {
+    "accent": "#ff9e3d", "accentInk": "#070812",
     "bg": "#070812", "header": "#0d1022", "floor": "#101431", "lounge": "#181238cc", "loungeEdge": "#4a3a8a",
     "ink": "#ffe0b0", "soft": "#f2b866", "dim": "#9a86c8", "faint": "#4a3f7a", "line": "#2a2a5c",
     "chip": "#221c4a", "card": "#121638", "desk": "#3a3470", "deskFront": "#272256", "screen": "#04060f",

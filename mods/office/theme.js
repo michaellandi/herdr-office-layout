@@ -11,6 +11,9 @@
 // switch; main.js finds the folders.
 
 const DARK = {
+  // Hire, Send, Start and other "go" buttons, and the text on them.
+  accent: "#2f6d4f",
+  accentInk: "#e9fff3",
   bg: "#12161d",
   header: "#161b24",
   floor: "#1a2030",

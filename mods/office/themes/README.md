@@ -44,6 +44,8 @@ Colors are `#rrggbb` or `#rrggbbaa`.
 | `bubble`, `bubbleEdge`, `bubbleInk` | speech bubbles |
 | `good`, `bad` | confirm and decline accents |
 
+`accent` and `accentInk` colour the "go" buttons (Hire, Send, Start, Restart, the switch that is on) and the text on them; `bad` also colours the Delete button. Leave them out for the dark theme's green.
+
 `status` has `working`, `blocked`, `idle`, `done`, `unsure` and `shell`. These are the hues on status dots, rings and labels.
 
 `light` says the theme is a light one. The office does not use it yet; it is there for tools that sort themes.

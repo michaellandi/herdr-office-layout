@@ -768,3 +768,20 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(T.applyTheme("auto", null), "dark");
 }
 console.log("themes ok");
+
+// Exit agent: close the pane; the space when it is its last pane (Herdr will
+// not close a space from pane.close without confirming); hc for no pane.
+{
+  const { exitPlan } = await import("../mods/office/exit.js");
+  const spacesNow = [
+    { id: "s1", name: "work", tabs: [{ id: "t1", panes: 2 }] },
+    { id: "s2", name: "solo", tabs: [{ id: "t2", panes: 1 }] },
+    { id: "s3", name: "split", tabs: [{ id: "t3", panes: 1 }, { id: "t4", panes: 1 }] },
+  ];
+  assert.deepEqual(exitPlan({ address: "a", pane: "p1", space: "s1" }, spacesNow), { kind: "pane", pane: "p1" });
+  assert.deepEqual(exitPlan({ address: "b", pane: "p2", space: "s2" }, spacesNow), { kind: "space", id: "s2", name: "solo" });
+  assert.deepEqual(exitPlan({ address: "c", pane: "p3", space: "s3" }, spacesNow), { kind: "pane", pane: "p3" });
+  assert.deepEqual(exitPlan({ address: "d", pane: null, space: "s1" }, spacesNow), { kind: "terminal", address: "d" });
+  assert.deepEqual(exitPlan({ address: "e", pane: "p5", space: "gone" }, spacesNow), { kind: "pane", pane: "p5" });
+  assert.equal(exitPlan(null, spacesNow), null);
+}

@@ -14,6 +14,7 @@ import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
+import { exitPlan } from "./exit.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
 import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
@@ -647,6 +648,7 @@ export default class Office extends View {
   pin(address, cx) {
     if (this.selected === address) return;
     this.selected = address;
+    this.exiting = null;
     this.note = null;
     cx.notify();
   }
@@ -735,6 +737,64 @@ export default class Office extends View {
     });
   }
 
+  // Exit an agent at a desk: close its pane, which ends its terminal. Two
+  // presses, as with a helper's End; the card says first what will happen,
+  // including when the space closes too (exit.js has the cases).
+  exitAgent(person, cx) {
+    if (!person) return;
+    if (this.exiting !== person.address) {
+      this.exiting = person.address;
+      this.note = null;
+      if (cx) cx.notify();
+      return;
+    }
+    this.exiting = null;
+    if (demoOn()) {
+      this.note = "Demo: nobody exits.";
+      if (cx) cx.notify();
+      return;
+    }
+    // Looked up again by address: the card may have been drawn before its
+    // pane moved or closed.
+    const now = this.personOf(person.address);
+    if (!now) {
+      this.clear(cx);
+      return;
+    }
+    const plan = exitPlan(now, spaces());
+    if (plan.kind === "pane") run("pane.close", { pane: plan.pane });
+    if (plan.kind === "space") run("space.close", { id: plan.id, confirmed: true });
+    if (plan.kind !== "terminal") {
+      this.clear(cx);
+      return;
+    }
+    if (!cx) return;
+    cx.spawn(async (cx2) => {
+      try {
+        await hc(["kill", String(now.address)]);
+      } catch {
+        /* already gone is fine */
+      }
+      let ok = false;
+      try {
+        const r = await hc(["rm", String(now.address)]);
+        ok = !!r && r.code === 0;
+      } catch {
+        ok = false;
+      }
+      if (ok) this.clear(cx2);
+      else {
+        this.note = "Could not end it.";
+        cx2.notify();
+      }
+    });
+  }
+
+  cancelExit(cx) {
+    this.exiting = null;
+    if (cx) cx.notify();
+  }
+
   cancelEnd(cx) {
     this.ending = null;
     if (cx) cx.notify();
@@ -801,6 +861,7 @@ export default class Office extends View {
     const who0 = this.personOf(address);
     const open = card || !!this.selected || (who0 && who0.status === "blocked");
     this.selected = open ? address : null;
+    this.exiting = null;
     this.drill = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then
@@ -818,6 +879,7 @@ export default class Office extends View {
 
   clear(cx) {
     this.selected = null;
+    this.exiting = null;
     this.drill = null;
     this.replyFor = null;
     this.note = null;
@@ -1250,6 +1312,7 @@ export default class Office extends View {
 
   answer(address, kind, cx) {
     this.selected = address;
+    this.exiting = null;
     if (kind === "s") {
       this.replyFor = address;
       this.note = null;
@@ -1316,6 +1379,7 @@ export default class Office extends View {
   armTrust(address, cx) {
     const person = this.personOf(address);
     this.selected = address;
+    this.exiting = null;
     if (!person || person.status !== "blocked" || !person.choice?.always) {
       this.note = "Their prompt does not offer a \"don't ask again\".";
     } else {

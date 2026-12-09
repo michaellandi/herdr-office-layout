@@ -17,6 +17,7 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec } from "./collapse.js";
+import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -701,7 +702,33 @@ function detailCard(model, view) {
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
     .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view)))
+    .child(exitRow(person, helpers, view, id))
     .when(!!view.note, (el) => el.child(div().text_size(11).text_color(C.bubbleInk).child(view.note)));
+}
+
+// The other end of + Hire, last on the card. Two presses: the first says what
+// will happen (its pane closes and the program in it ends), the second does it.
+function exitRow(person, helpers, view, id) {
+  const base = v_flex().gap(4).mt(4).pt(6).border_t(1).border_color(C.line);
+  if (view.exiting !== person.address) {
+    return base.child(h_flex().child(wideKey(`exit-${id}`, "Exit agent", C.bad, (cx) => view.exitAgent(person, cx))));
+  }
+  const warn = [
+    person.status === "working" ? "It is working right now." : null,
+    person.dirt && person.dirt.files > 0 ? `Uncommitted changes (${person.dirt.files} ${person.dirt.files === 1 ? "file" : "files"}) stay on disk.` : null,
+    // Herdr ends a closed pane's dependent children; only ones started with
+    // --outlive-parent keep running. Helpers with their own pane are desks,
+    // not listed here.
+    helpers.length ? `${helpers.length === 1 ? "Its helper ends" : `Its ${helpers.length} helpers end`} with it, unless started to outlive it.` : null,
+  ].filter(Boolean);
+  const plan = exitPlan(person, spaces());
+  if (plan?.kind === "space") warn.unshift(`It is the last pane in ${truncate(plan.name || "its space", 18)}: the space closes too.`);
+  return base
+    .child(div().text_size(11).text_color("#ffb4b4").child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))
+    .children(warn.map((w) => div().text_size(10).text_color(C.soft).child(w)))
+    .child(h_flex().gap(6).items_center()
+      .child(wideKey(`exit-ok-${id}`, plan?.kind === "space" ? "Exit and close the space" : "Exit (ends its terminal)", C.bad, (cx) => view.exitAgent(person, cx)))
+      .child(wideKey(`exit-no-${id}`, "Cancel", C.dim, (cx) => view.cancelExit(cx))));
 }
 
 const keyWords = (keys) => (keys || []).join(" ");

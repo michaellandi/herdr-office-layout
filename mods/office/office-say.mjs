@@ -2,7 +2,7 @@
 // office-say: conversations between agents, in Herdr Core's shared documents.
 //
 //   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
-//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url]
+//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--quiet]
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -15,14 +15,17 @@
 // Kinds: ask, question, answer, status, note, result (a result closes the
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
 // "you" (--from overrides). A message is also delivered with `hc send` to
-// every other member that is a live terminal, unless --quiet; the document
-// is the record, `hc send` is the delivery. The office's Conversations view
+// the members chosen by the channel rules, unless --quiet; the document is the
+// record, `hc send` is the delivery. Rules: the thread's owner (its creator)
+// gets every message from anyone else; a message from the owner or "you"
+// with no @mentions goes to every member; any other message goes to the
+// members it @mentions plus the owner; --all sends to every member. The office's Conversations view
 // (the rail's Threads button) shows them all.
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, parseMentions, mentionAllowed, threadState, readThread, readIndex, recipients,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -69,6 +72,7 @@ function args(argv) {
     else if (a === "--from") out.from = argv[++i];
     else if (a === "--state") out.state = argv[++i];
     else if (a === "--quiet") out.quiet = true;
+    else if (a === "--all") out.all = true;
     else out._.push(a);
   }
   return out;
@@ -86,10 +90,10 @@ function isTerminal(name) {
   }
 }
 
-function deliver(thread, msg, o) {
+function deliver(thread, msg, o, found) {
   if (o.quiet) return [];
   const sent = [];
-  for (const to of recipients(thread, msg.from)) {
+  for (const to of deliveryTargets(thread, msg, found, !!o.all)) {
     if (!isTerminal(to)) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
     const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."`;
@@ -177,7 +181,7 @@ function cmdSay(o) {
     return thread;
   });
   addToIndex(id);
-  for (const line of deliver(thread, msg, o)) console.log(line);
+  for (const line of deliver(thread, msg, o, found)) console.log(line);
 }
 
 function cmdRm(o) {

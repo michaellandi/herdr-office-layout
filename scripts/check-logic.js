@@ -892,5 +892,15 @@ console.log("themes ok");
   assert.equal(T.makeMessage({ kind: "note", text: "x", flags: [] }).flags, undefined);
   t.messages.push(fm);
   assert.deepEqual(T.readThread(t).messages.at(-1).flags, fm.flags, "flags survive a read");
+  const ch = T.makeThread({ id: "th-ch", topic: "Improvements", from: "t6", members: ["t7", "t8", "t9"], at: 1 });
+  const dt = (from, text, men, all) => T.deliveryTargets(ch, { from, text }, men, all).sort();
+  assert.deepEqual(dt("t7", "done with the card", []), ["t6"], "a helper's plain message goes to the owner only");
+  assert.deepEqual(dt("t7", "@t8 can you review?", ["t8"]), ["t6", "t8"], "mentioned plus owner");
+  assert.deepEqual(dt("t6", "stand up everyone", []), ["t7", "t8", "t9"], "owner announcement to all members");
+  assert.deepEqual(dt("you", "stand up", []), ["t6", "t7", "t8", "t9"], "the person's announcement reaches everyone");
+  assert.deepEqual(dt("t6", "@t9 please look", ["t9"]), ["t9"], "owner with a mention goes to the mentioned only");
+  assert.deepEqual(dt("t6", "@nobody hi", []), [], "an unresolved mention is still a mention");
+  assert.deepEqual(dt("t7", "heads up", [], true), ["t6", "t8", "t9"], "--all reaches every member except the sender");
+  assert.deepEqual(dt("you", "@t7 hi", ["t7"]), ["t6", "t7"], "the person with a mention: mentioned plus owner");
   console.log("threads ok");
 }

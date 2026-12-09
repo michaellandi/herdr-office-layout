@@ -986,7 +986,11 @@ console.log("themes ok");
   assert.equal(T.renameThread(rt, "   ", "you"), null, "empty is rejected");
   assert.equal(T.renameThread(rt, undefined, "you"), null);
   assert.equal(T.renameThread(rt, "x".repeat(200), "t7").topic.length, 80, "at most 80 characters");
-  assert.deepEqual(T.deliveryTargets(renamed, renamed.messages.at(-1), [], false, new Set()).sort(), ["t6", "t7"], "the rename note is delivered like a note from the person");
-  assert.deepEqual(T.deliveryTargets(renamed, { from: "t7", text: "t7 renamed the thread to y" }, [], false).sort(), ["t6"], "from a helper: owner only");
+  // A rename is delivered like --all: every member except the sender, helpers included.
+  const rn = T.makeThread({ id: "th-r2", topic: "old", from: "t6", members: ["t7", "t8"], at: 1 });
+  const rnote = (by) => T.renameThread(rn, "new", by, 2).messages.at(-1);
+  assert.deepEqual(T.deliveryTargets(rn, rnote("you"), [], true, new Set(["t8"])).sort(), ["t6", "t7", "t8"], "the person's rename reaches every member");
+  assert.deepEqual(T.deliveryTargets(rn, rnote("t7"), [], true).sort(), ["t6", "t8"], "a member's rename reaches the others, not the sender");
+  assert.deepEqual(T.deliveryTargets(rn, rnote("t7"), [], false).sort(), ["t6"], "without all, a note from a helper reaches the owner only");
   console.log("threads ok");
 }

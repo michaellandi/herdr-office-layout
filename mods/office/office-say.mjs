@@ -7,7 +7,7 @@
 //                                                           messages with line breaks)
 //   office-say rename <id> "<new topic>" [--from you] [--quiet]
 //                                                           new topic (1-80 characters); a note in the thread
-//                                                           says so and is delivered like any other note
+//                                                           says so and is delivered to every member (like --all)
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -227,7 +227,7 @@ function cmdRename(o) {
   // The index holds ids only, so the thread stays listed; add it back if it was missing.
   update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
   console.log(`${id} is now "${thread.topic}"`);
-  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], o, [])) console.log(line);
+  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
 }
 
 function cmdRm(o) {

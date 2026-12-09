@@ -385,6 +385,10 @@ const EMPTY_THREADS = () => v_flex().p(20).gap(8)
 
 const headButton = (id, label, tip, action) => stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? 11 : 16).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label));
 
+// Same footprint as the × beside it, with a drawn icon instead of a glyph.
+const iconButton = (id, icon, tip, action) => stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
+  .child(svg(icon).size(16).text_color(C.dim)));
+
 const deleteButton = (view, armed) => stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
   .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"));
 
@@ -410,7 +414,7 @@ function threadsBody(view) {
   const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
     .child(div().text_size(15).font_weight(800).child("Threads"))
     .child(h_flex().gap(4).items_center()
-      .when(threadsDock().has, (el) => el.child(headButton("threads-dock", "Dock", "Dock", (cx) => view.dockThreads(cx))))
+      .when(threadsDock().has, (el) => el.child(iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))))
       .child(headButton("threads-close", "×", "Close", () => view.closeHire())));
   if (!list.length) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(EMPTY_THREADS());
   const look = chosen ? threadLook(chosen) : null;
@@ -440,7 +444,7 @@ export function drawThreadsDocked(view) {
   if (!chosen) {
     const head = h_flex().justify_between().items_center().px(12).h(40).border_b(1).border_color(C.line)
       .child(div().text_size(14).font_weight(800).child("Threads"))
-      .child(headButton("threads-popout", "Pop out", "Pop out into a floating window", () => view.popOutThreads()));
+      .child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads()));
     return root().child(head)
       .child(list.length
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
@@ -456,7 +460,7 @@ export function drawThreadsDocked(view) {
       .child(div().flex_1().min_w(0).truncate().text_size(13).font_weight(800).child(chosen.topic))
       .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
       .child(deleteButton(view, armed))
-      .child(headButton("threads-popout", "Pop out", "Pop out into a floating window", () => view.popOutThreads())))
+      .child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads())))
     .child(threadMeta(chosen));
   return root().child(head).child(messagesArea(view, chosen)).child(replyBox(view));
 }

@@ -310,6 +310,24 @@ const KIND_COLOR = {
   result: () => statusOf("working").fg,
 };
 
+// Message text as written: a line break is a line break, a blank line a gap,
+// "- " / "* " lines are bullets and "1." / "(1)" lines numbered items, indented.
+function messageText(text) {
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  const row = (marker, body) => h_flex().w_full().gap(6).pl(10).items_start()
+    .child(div().flex_none().min_w(14).text_size(12).line_height(1.45).text_color(C.dim).child(marker))
+    .child(div().flex_1().min_w(0).text_size(12).line_height(1.45).text_color(C.bubbleInk).child(body));
+  return v_flex().w_full().gap(1).children(lines.map((raw) => {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) return div().h(8);
+    let m = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (m) return row("•", m[1]);
+    m = /^\s*(\d+\.|\(\d+\))\s+(.*)$/.exec(line);
+    if (m) return row(m[1], m[2]);
+    return div().w_full().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(line);
+  }));
+}
+
 function messageBubble(m, i) {
   const who = speaker(m.from);
   const isResult = m.kind === "result";
@@ -327,7 +345,7 @@ function messageBubble(m, i) {
         .when(isResult, (el) => el.child(div().text_size(9).font_weight(800).text_color(resultColor).child(String(m.state || "done").toUpperCase())))
         .child(div().flex_1())
         .child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
-      .child(div().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(m.text))
+      .child(messageText(m.text))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l) => div().text_size(11).text_color(C.soft).truncate().child(l)))));
 }
 
@@ -353,6 +371,34 @@ export function drawThreads(view) {
       .child(div().pr(5).pb(2).text_size(12).text_color(C.dim).child("◢")));
 }
 
+// Who an @ can name: the thread's members first, then every other live
+// terminal. Read from Herdr's own lists; nothing is run.
+export function mentionCandidates(thread) {
+  const out = [];
+  const seen = new Set();
+  const add = (address, label) => {
+    if (!address || address === "you" || seen.has(address)) return;
+    seen.add(address);
+    const name = String(label || address).trim().replace(/\s+/g, "-");
+    out.push({ address, label: String(label || address), name });
+  };
+  for (const m of thread?.members || []) add(m, speaker(m).label);
+  for (const a of agents()) add(a.address, speaker(a.address).label);
+  for (const p of panes()) if (p.terminal) add(p.terminal, p.name || p.program?.name || p.terminal);
+  return out;
+}
+
+function mentionMenu(view) {
+  const mt = view.mention;
+  if (!mt || !mt.items.length) return null;
+  return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
+    .children(mt.items.map((it, i) => stop(h_flex().id(`mention-${i}`).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
+      .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
+      .on_click((_e, cx) => view.acceptMention(i, cx))
+      .child(div().text_size(12).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
+      .child(div().text_size(10).text_color(C.dim).child(it.address)))));
+}
+
 const chosenThread = (view, list) => list.find((t) => t.id === view.chosenId()) || list[0] || null;
 
 const EMPTY_THREADS = () => v_flex().p(20).gap(8)
@@ -376,8 +422,11 @@ const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
+    .when(!!view.mention && view.mention.items.length > 0, (el) => el.child(mentionMenu(view)))
     .child(h_flex().gap(8).items_center()
-      .child(stop(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
+      .child(stop(div().flex_1().min_w(0)
+        .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)))
+        .child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
       .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
         .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)

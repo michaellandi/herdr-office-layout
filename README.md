@@ -10,7 +10,7 @@ It is the GUI version of the [herdr-office](https://github.com/michaellandi/herd
 
 ## Themes
 
-Pick a look from the **◐** menu in the rail. Make your own with a `theme.json` and a few SVGs ([guide](mods/office/themes/README.md)).
+Pick a look from the **◐** menu in the header. Make your own with a `theme.json` and a few SVGs ([guide](mods/office/themes/README.md)).
 
 | | | |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
-- **Header and rail.** Filter by status, switch, rename, archive and restore spaces, **+ Hire** a terminal or agent, run **Standup**, and collapse the whole floor with the chevron.
+- **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, **+ Hire** a terminal or agent, run **Standup**, and collapse the whole floor with the chevron.
 
 More on each in [docs/details.md](docs/details.md).
 

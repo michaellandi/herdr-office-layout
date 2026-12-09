@@ -688,6 +688,10 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(T.cleanTheme({ scene: { serves: "cocoa" } }, "cocoa", null).serves, "cocoa");
   assert.equal(T.cleanTheme({ scene: { serves: "tea" } }, "tea", null).serves, "coffee");
   assert.deepEqual(T.cleanTheme({}, "nosw", null).swatch, []);
+  assert.deepEqual(T.cleanTheme({}, "nt", null).threads, { frame: "plain", bars: [] }, "Threads frame defaults to plain");
+  assert.deepEqual(T.cleanTheme({ threads: { frame: "lcars", bars: ["#ff9e3d", "x", "#9a86c8", "#1", "#cc6699", "#f2b866", "#ffffff"] } }, "lc", null).threads, { frame: "lcars", bars: ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] });
+  assert.equal(T.cleanTheme({ threads: { frame: "lcars" } }, "lc2", null).threads.frame, "plain", "lcars needs at least one bar colour");
+  assert.equal(T.cleanTheme({ threads: { frame: "neon", bars: ["#ffffff"] } }, "lc3", null).threads.frame, "plain");
 
   const root = new URL("../mods/office/themes/", import.meta.url);
   const specs = [];

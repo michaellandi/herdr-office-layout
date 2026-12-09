@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
-import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
@@ -370,7 +370,9 @@ function messageBubble(view, m, i) {
     .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
       .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
       .child(h_flex().gap(8).items_center()
-        .child(div().text_size(12).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
+        .child(lcars()
+          ? div().px(8).h(16).flex().items_center().rounded(8).bg(bar(fnv(String(m.from)) % 4)).text_size(10).font_weight(900).text_color(C.bg).child(truncate(who.label, 24).toUpperCase())
+          : div().text_size(12).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
         .child(div().px(5).h(15).flex().items_center().rounded(4).border(1).border_color((KIND_COLOR[m.kind] || KIND_COLOR.note)())
           .text_size(9).font_weight(800).text_color((KIND_COLOR[m.kind] || KIND_COLOR.note)()).child(m.kind.toUpperCase()))
         .when(m.failed === true, (el) => el.child(div().text_size(9).font_weight(800).text_color(C.bad).child("NOT SENT")))
@@ -388,7 +390,7 @@ function messageBubble(view, m, i) {
 // Herdr has no live resize, and an outline larger than the window is clipped).
 export function drawThreads(view) {
   const to = view.sizing?.to;
-  return div().id("office-threads-root").relative().size_full().rounded(10).border(1).border_color(C.line).overflow_hidden()
+  return div().id("office-threads-root").relative().size_full().rounded(10).border(lcars() ? 0 : 1).border_color(C.line).overflow_hidden()
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
     .child(threadsBody(view))
@@ -484,16 +486,31 @@ const EMPTY_THREADS = () => v_flex().p(20).gap(8)
   .child(div().text_size(13).text_color(C.soft).child("No conversations yet."))
   .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo."));
 
-const headButton = (id, label, tip, action) => stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? 11 : 16).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label));
+// The LCARS-style frame some themes give the Threads view (theme.json
+// "threads"): elbow bars, pill buttons, uppercase titles, speaker pills.
+// Message bodies stay plain.
+const lcars = () => threadsFrame();
+const bar = (n) => {
+  const f = lcars();
+  const bars = f ? f.bars : [];
+  return bars.length ? bars[n % bars.length] : C.chip;
+};
+const pill = (el, n) => el.h(22).px(10).flex().items_center().justify_center().rounded(11).bg(bar(n)).hover((x) => x.bg(C.ink));
+
+const headButton = (id, label, tip, action) => (lcars()
+  ? stop(pill(div().id(id), 1).cursor_pointer().text_size(label.length > 1 ? 10 : 13).font_weight(800).text_color(C.bg).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
+  : stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? 11 : 16).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label)));
 
 // Same footprint as the × beside it, with a drawn icon instead of a glyph.
-const iconButton = (id, icon, tip, action) => stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
-  .child(svg(icon).size(16).text_color(C.dim)));
+const iconButton = (id, icon, tip, action) => (lcars()
+  ? stop(pill(div().id(id), 3).cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(C.bg)))
+  : stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
+    .child(svg(icon).size(16).text_color(C.dim))));
 
-const deleteButton = (view, armed) => stop(div().id("thread-delete").px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer()
+const deleteButton = (view, armed) => stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed ? C.bad : lcars() ? bar(2) : "#00000000").cursor_pointer()
   .tooltip(armed ? "Press again to delete for good" : "Delete thread")
   .on_click((_e, cx) => view.deleteThread(cx))
-  .child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.dim)));
+  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.dim)));
 
 const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
@@ -519,32 +536,60 @@ function replyBox(view) {
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
 
+// The frame around a Threads view. Plain: a title bar over the body. LCARS: an
+// elbow (a cap on the top bar running down into the side bar), a title in the
+// top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
+// panel beside segmented side bars. `narrow` is the docked column.
+function threadsFrameView({ id, title, left = [], right = [], body, narrow = false }) {
+  if (!lcars()) {
+    return v_flex().id(id).size_full().bg(C.card).text_color(C.ink)
+      .child(h_flex().justify_between().items_center().px(narrow ? 12 : 16).h(narrow ? 40 : 48).border_b(1).border_color(C.line)
+        .child(h_flex().gap(6).items_center().min_w(0).child(div().text_size(narrow ? 14 : 15).font_weight(800).child(title)).children(left))
+        .child(h_flex().gap(narrow ? 2 : 4).items_center().children(right)))
+      .child(body);
+  }
+  const side = narrow ? 34 : 64;
+  return v_flex().id(id).size_full().p(6).bg(C.bg).text_color(C.ink)
+    .child(h_flex().h(30).items_center().gap(6)
+      .child(div().w(side).h_full().rounded_tl(20).bg(bar(0)))
+      .child(div().flex_none().px(2).text_size(narrow ? 14 : 16).font_weight(900).text_color(bar(0)).child(String(title).toUpperCase()))
+      .children(left)
+      .child(div().flex_1().min_w(8).h(14).rounded_r(7).bg(bar(1)))
+      .child(h_flex().gap(4).items_center().children(right)))
+    .child(h_flex().flex_1().min_h(0).gap(6)
+      .child(v_flex().w(side).flex_none().h_full().gap(4)
+        .child(div().flex_1().min_h(10).bg(bar(0)))
+        .child(div().h(46).flex_none().bg(bar(2)))
+        .child(div().h(70).flex_none().rounded_bl(20).bg(bar(3))))
+      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(C.card)
+        .child(body)));
+}
+
 function threadsBody(view) {
   const list = threadsShared();
   const chosen = view.withPending(chosenThread(view, list));
-  const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
-    .child(h_flex().gap(6).items_center().child(div().text_size(15).font_weight(800).child("Threads")).child(plusButton(view)))
-    .child(h_flex().gap(4).items_center()
-      .when(threadsDock().has, (el) => el.child(iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))))
-      .child(headButton("threads-close", "×", "Close", () => view.closeHire())));
-  if (view.newForm) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(newThreadForm(view));
-  if (!list.length) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(EMPTY_THREADS());
+  const right = [
+    ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
+    headButton("threads-close", "×", "Close", () => view.closeHire()),
+  ];
+  const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view)], right, body });
+  if (view.newForm) return frame(newThreadForm(view));
+  if (!list.length) return frame(EMPTY_THREADS());
   const look = chosen ? threadLook(chosen) : null;
   if (chosen) view.followNewest(chosen);
   const armed = !!chosen && view.deleteArmed === chosen.id;
-  return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
-    .child(h_flex().flex_1().min_h(0)
-      .child(stop(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
-        .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view))))))
-      .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
-        .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
-          .child(h_flex().gap(8).items_center()
-            .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
-            .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
-            .child(deleteButton(view, armed)))
-          .child(threadMeta(chosen)))
-        .child(messagesArea(view, chosen))
-        .child(replyBox(view)))));
+  return frame(h_flex().flex_1().min_h(0).size_full()
+    .child(stop(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
+      .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view))))))
+    .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
+      .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(lcars() ? String(chosen.topic).toUpperCase() : chosen.topic))
+          .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
+          .child(deleteButton(view, armed)))
+        .child(threadMeta(chosen)))
+      .child(messagesArea(view, chosen))
+      .child(replyBox(view)))));
 }
 
 // The Threads tab of the panel column: narrow, so one panel at a time. The list,
@@ -552,30 +597,35 @@ function threadsBody(view) {
 export function drawThreadsDocked(view) {
   const list = threadsShared();
   const chosen = view.withPending(list.find((t) => t.id === shared("office.threadDockedOn")) || null);
-  const root = () => v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink);
+  const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
   if (!chosen) {
-    const head = h_flex().justify_between().items_center().px(12).h(40).border_b(1).border_color(C.line)
-      .child(div().text_size(14).font_weight(800).child("Threads"))
-      .child(h_flex().gap(2).items_center().child(plusButton(view)).child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads())));
-    if (view.newForm) return root().child(head).child(newThreadForm(view));
-    return root().child(head)
-      .child(list.length
+    const body = view.newForm
+      ? newThreadForm(view)
+      : list.length
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
-        : EMPTY_THREADS());
+        : EMPTY_THREADS();
+    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout()], body, narrow: true });
   }
   view.followNewest(chosen);
   const look = threadLook(chosen);
   const armed = view.deleteArmed === chosen.id;
-  const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-    .child(h_flex().gap(8).items_center()
-      .child(headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx)))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).font_weight(800).child(chosen.topic))
-      .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
-      .child(deleteButton(view, armed))
-      .child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads())))
-    .child(threadMeta(chosen));
-  return root().child(head).child(messagesArea(view, chosen)).child(replyBox(view));
+  const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
+  const topic = div().flex_1().min_w(0).truncate().text_size(13).font_weight(800).child(lcars() ? String(chosen.topic).toUpperCase() : chosen.topic);
+  const status = div().text_size(10).font_weight(800).text_color(look.color()).child(look.label);
+  if (!lcars()) {
+    const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed)).child(popout()))
+      .child(threadMeta(chosen));
+    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).child(messagesArea(view, chosen)).child(replyBox(view));
+  }
+  const body = v_flex().size_full()
+    .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
+      .child(h_flex().gap(8).items_center().child(topic).child(status))
+      .child(threadMeta(chosen)))
+    .child(messagesArea(view, chosen))
+    .child(replyBox(view));
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed), popout()], body, narrow: true });
 }
 
 // ----------------------------------------------------------------------------

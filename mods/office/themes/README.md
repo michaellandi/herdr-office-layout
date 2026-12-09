@@ -92,6 +92,8 @@ The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto
 
 `"labels": { "lounge": "Ready Room" }` renames the lounge in a theme (Starship's is the Ready Room, Cyberpunk's the Noodle Bar). It is plain text, up to 20 characters.
 
+`"threads": { "frame": "lcars", "bars": ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] }` gives the Threads view a panel frame: an elbow where the top bar runs into a side bar, a long rounded bar, segmented side bars, pill buttons, uppercase titles and each speaker's name in a coloured pill. Message text stays plain. `bars` holds one to four colours, used in turn; without any, or with any other `frame`, the view keeps its plain look. Starship uses it.
+
 `"scene": { "serves": "noodles" }` makes the lounge's machine a noodle bar: anyone who would have a coffee in the lounge eats a bowl of ramen instead, lifting noodles with chopsticks. Cyberpunk's Noodle Bar does this. `"serves": "cocoa"` hands out hot cocoa with marshmallows instead, as at the Holiday theme's North Pole. Leave it out for coffee.
 
 `"swatch": ["#120826", "#ff2e93", "#00e5ff", "#fcee09"]` sets the four colour chips shown next to the theme in the **◐** menu. Use it when the theme's look comes mostly from its pictures, so the menu shows the colours people actually see. Without it, the menu shows the floor, desk, text and "needs you" colours.

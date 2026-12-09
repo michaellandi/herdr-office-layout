@@ -245,6 +245,7 @@ function threadsButton(view) {
     .bg(C.chip).hover((s) => s.bg(C.hover))
     .tooltip("Conversations between agents")
     .on_click(() => view.openThreads())
+    .child(svg("mods/office/threads.svg").size(13).text_color(C.soft))
     .child(div().text_size(12).text_color(C.soft).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(10).font_weight(800).text_color(C.bg).child(String(live)))));
 }

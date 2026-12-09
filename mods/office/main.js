@@ -8,7 +8,7 @@ import {
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -136,6 +136,10 @@ export default class Office extends View {
         this.replyText = this.replyInput.value();
         cx2.notify();
       });
+    }
+    if (this.role === "threads") {
+      this.threadInput = InputState.new({ placeholder: "reply to this thread" });
+      this.threadInput.on("submit", (_e, cx2) => this.sayInThread(cx2));
     }
     if (this.role === "hire") {
       this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
@@ -1564,7 +1568,84 @@ export default class Office extends View {
 
   pickThread(id, cx) {
     this.threadId = id;
+    this.threadNote = "";
+    this.deleteArmed = null;
     if (cx) cx.notify();
+  }
+
+  // Runs office-say (the same script agents use) from the dialog. The GUI app's
+  // PATH may lack node (nvm and the like), so the shell looks for it first.
+  // Arguments are passed as positional parameters, never spliced into the script.
+  async officeSay(args) {
+    const script = [
+      'n=$(command -v node)',
+      '[ -z "$n" ] && for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do [ -x "$c" ] && n=$c; done',
+      '[ -z "$n" ] && { echo "node not found" >&2; exit 127; }',
+      'exec "$n" --no-warnings "$@"',
+    ].join("\n");
+    const r = await exec("sh", ["-c", script, "office-say", `${appHome()}/mods/office/office-say.mjs`, ...args], { timeout: 15000 });
+    if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
+    return r;
+  }
+
+  // The thread the dialog is showing (the same pick drawThreads makes).
+  currentThread() {
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    return list.find((t) => t.id === this.threadId) || list[0] || null;
+  }
+
+  async threadAction(cx, args, ok) {
+    if (this.threadBusy) return false;
+    this.threadBusy = true;
+    this.threadNote = "";
+    cx.notify();
+    let good = false;
+    try {
+      await this.officeSay(args);
+      good = true;
+      this.threadNote = ok || "";
+    } catch (e) {
+      this.threadNote = `Failed: ${e.message}`;
+    }
+    this.threadBusy = false;
+    this.pollThreads(cx);
+    cx.notify();
+    return good;
+  }
+
+  sayInThread(cx) {
+    const chosen = this.currentThread();
+    const text = String(this.threadInput.value() || "").trim();
+    if (!chosen || !text) return;
+    const kind = threadState(chosen) === "waiting" ? "answer" : "note";
+    const live = shared("office.allowSend") === true;
+    const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
+    cx.spawn(async (cx2) => {
+      const sent = await this.threadAction(cx2, args, live ? "" : "Saved, not delivered (the send prop is off).");
+      if (sent) {
+        this.threadInput.set_value("");
+        cx2.notify();
+      }
+    });
+  }
+
+  closeThread(cx) {
+    const chosen = this.currentThread();
+    if (!chosen) return;
+    cx.spawn((cx2) => this.threadAction(cx2, ["say", chosen.id, "result", "Closed by you", "--state", "done", "--from", "you", ...(shared("office.allowSend") === true ? [] : ["--quiet"])]));
+  }
+
+  deleteThread(cx) {
+    const chosen = this.currentThread();
+    if (!chosen) return;
+    if (this.deleteArmed !== chosen.id) {
+      this.deleteArmed = chosen.id;
+      cx.notify();
+      return;
+    }
+    this.deleteArmed = null;
+    this.threadId = null;
+    cx.spawn((cx2) => this.threadAction(cx2, ["rm", chosen.id]));
   }
 
   // The dialog that says what to do when macOS blocks the folder.

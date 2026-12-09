@@ -103,3 +103,7 @@ The plan behind this, including blocking through each agent CLI's own tool permi
 - "Unsure" is only for a status outside working / blocked / done / idle, which today's app does not report.
 - Looks repeat after seven agents; the tab name, or a name you give them (card **Rename**, or the Hire dialog), tells them apart.
 - Tabs an agent opens with `tab.new` are separate desks with no link back to it. Only `hc run` helpers are linked.
+
+## Threads dialog
+
+The rail's **Threads** button is always shown, right after Standup. In the dialog, the box under a thread posts as you with `office-say say <id> <kind> "<text>" --from you`: kind `answer` when the thread is waiting, else `note`. Enter or **Send** sends. **Close** posts a `result` "Closed by you" with state done. **Delete** asks twice (the label becomes "Delete for good?") and then runs `office-say rm <id>`. When `send` is off, the commands run with `--quiet`: the message is in the thread but no agent is typed to. The dialog runs office-say through `sh`, which looks for `node` on PATH and then in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` and Volta, and reads the script from `<app home>/mods/office/office-say.mjs`. The list refreshes right after each action and otherwise every four seconds.

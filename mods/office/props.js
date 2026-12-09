@@ -85,6 +85,16 @@ export function activityProp(kind, key) {
       .child(div().absolute().left(8).top(6).w(4).h(5).rounded(2).border(1).border_color("#f7f1e6"))
       .child(div().absolute().left(2).top(6).w(5).h(2).bg("#8b5a3c"));
   }
+  // Hot cocoa: a red mug, the cocoa, and two marshmallows over the rim.
+  if (kind === "cocoa") {
+    return div().id(`sip-${key}`).absolute().left(34).top(34).w(12).h(16)
+      .child(div().absolute().left(0).top(4).w(9).h(10).rounded(2).bg("#d42a3a"))
+      .child(div().absolute().left(8).top(6).w(4).h(5).rounded(2).border(1).border_color("#d42a3a"))
+      .child(div().absolute().left(1).top(9).w(7).h(1).bg("#fbf3e4").opacity(0.8))
+      .child(div().absolute().left(1).top(5).w(7).h(2).bg("#6b3f24"))
+      .child(div().absolute().left(1).top(2).w(3).h(3).rounded(1).bg("#ffffff"))
+      .child(div().absolute().left(5).top(3).w(3).h(3).rounded(1).bg("#ffffff"));
+  }
   if (kind === "book") {
     return div().absolute().left(13).top(40).w(32).h(16)
       .child(div().absolute().left(0).top(0).w(15).h(16).rounded(1).bg("#6c8ec0"))

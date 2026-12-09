@@ -69,6 +69,8 @@ export const STATUS = {
 
 export const COLOR_KEYS = Object.keys(DARK);
 export const STATUS_KEYS = Object.keys(DARK_STATUS);
+// What a lounge machine can serve (the lounge activity it stands in for is coffee).
+export const SERVES = ["coffee", "noodles", "cocoa"];
 
 const HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
@@ -103,8 +105,8 @@ export function cleanTheme(raw, id, dir) {
   const props = !(raw.scene && raw.scene.props === false);
   const aft = !!(raw.scene && raw.scene.aft === true);
   // What the lounge's machine serves, and so what a lounger holds after a trip
-  // to it: a coffee (the default) or a bowl of noodles.
-  const serves = raw.scene && raw.scene.serves === "noodles" ? "noodles" : "coffee";
+  // to it: a coffee (the default), a bowl of noodles or a hot cocoa.
+  const serves = raw.scene && SERVES.includes(raw.scene.serves) ? raw.scene.serves : "coffee";
   // Words a theme can rename (just the lounge for now): plain text, short.
   const labels = {};
   for (const [key, value] of Object.entries(raw.labels || {})) {
@@ -186,7 +188,7 @@ export function applyTheme(id, appTheme) {
   spec = spec || STORE.list.dark;
   Object.assign(C, DARK, spec.c);
   for (const key of STATUS_KEYS) STATUS[key].fg = spec.s[key] || DARK_STATUS[key];
-  STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: spec.serves === "noodles" ? "noodles" : "coffee", labels: spec.labels || {} };
+  STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: SERVES.includes(spec.serves) ? spec.serves : "coffee", labels: spec.labels || {} };
   return used;
 }
 
@@ -207,7 +209,7 @@ export const isFlat = (role) => !!role && (STORE.art.flat || []).includes(role);
 // A word the theme renames (the lounge becomes the Ready Room), or the default.
 export const labelFor = (key, fallback) => (STORE.art.labels && STORE.art.labels[key]) || fallback;
 export const aftOn = () => STORE.art.aft === true;
-export const servesNow = () => (STORE.art.serves === "noodles" ? "noodles" : "coffee");
+export const servesNow = () => (SERVES.includes(STORE.art.serves) ? STORE.art.serves : "coffee");
 export const propsOn = () => STORE.art.props !== false;
 export const arrangement = () => STORE.art.arrange || "grid";
 export const arcDepthNow = () => (typeof STORE.art.arcDepth === "number" ? STORE.art.arcDepth : 26);

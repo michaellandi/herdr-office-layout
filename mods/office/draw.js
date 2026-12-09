@@ -308,10 +308,11 @@ function personToken(person, spot, model, view) {
   // without its resting arms; otherwise there would be four hands.
   const lounging = spot.where === "lounge";
   // On an errand they hold what they went for (a book from the shelf, a
-  // coffee from the machine); otherwise their usual lounge activity. A lounge
-  // whose machine serves noodles hands out a bowl instead of the coffee.
+  // coffee from the machine); otherwise their usual lounge activity. The coffee
+  // is whatever the theme's machine serves (noodles in the Noodle Bar, cocoa at
+  // the North Pole).
   const fetched = !lounging ? null : spot.errand ? spot.errand.carry || null : activityOf(person.address);
-  const activity = fetched === "coffee" && servesNow() === "noodles" ? "noodles" : fetched;
+  const activity = fetched === "coffee" ? servesNow() : fetched;
   const walking = !!spot.walk && spot.walk.moving;
   const pose = blocked ? "wave"
     : seated && person.status === "working" ? "type"

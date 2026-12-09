@@ -659,6 +659,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   // The lounge machine serves coffee unless a theme says noodles.
   assert.equal(T.cleanTheme({}, "plain", null).serves, "coffee");
   assert.equal(T.cleanTheme({ scene: { serves: "noodles" } }, "ramen", null).serves, "noodles");
+  assert.equal(T.cleanTheme({ scene: { serves: "cocoa" } }, "cocoa", null).serves, "cocoa");
   assert.equal(T.cleanTheme({ scene: { serves: "tea" } }, "tea", null).serves, "coffee");
   assert.deepEqual(T.cleanTheme({}, "nosw", null).swatch, []);
 
@@ -691,6 +692,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(T.servesNow(), "coffee", "Starship's lounge serves coffee");
   T.applyTheme("cyberpunk", null);
   assert.equal(T.servesNow(), "noodles", "the Noodle Bar serves noodles");
+  T.applyTheme("holiday", null);
+  assert.equal(T.servesNow(), "cocoa", "the North Pole serves cocoa");
   T.applyTheme("starship", null);
   assert.equal(T.STATUS.working.fg, "#7be0c0");
   assert.equal(T.art("ada-sit"), "mods/office/themes/starship/ada-sit.svg");

@@ -110,12 +110,16 @@ export function mentionAllowed(talk, sender, target) {
 // There is no implicit broadcast. A message goes to the owner (thread.from,
 // unless they sent it) plus the members it @mentions. `@all` in the text, or
 // `all`, sends to every member; "all" is reserved, never a terminal name.
-// This holds for the owner and "you" alike. The sender never gets their own
-// message, and "you" is never a target.
-export function deliveryTargets(thread, msg, mentionedAddresses = [], all = false) {
+// The person ("you") also reaches the coordinators: their message goes to
+// every member that is not a helper (not in `helpers`, a Set of addresses
+// whose terminal has a parent), plus whoever it mentions, so each coordinator
+// routes to its own helpers. The sender never gets their own message, and
+// "you" is never a target.
+export function deliveryTargets(thread, msg, mentionedAddresses = [], all = false, helpers = new Set()) {
   const members = thread?.members || [];
   const mentioned = Array.isArray(mentionedAddresses) ? mentionedAddresses : [];
   const everyone = all || parseMentions(msg?.text).includes("all");
-  const to = everyone ? members : [...mentioned, thread?.from];
+  const isHelper = (m) => (helpers instanceof Set ? helpers.has(m) : false);
+  const to = everyone ? members : msg?.from === "you" ? [...mentioned, thread?.from, ...members.filter((m) => !isHelper(m))] : [...mentioned, thread?.from];
   return [...new Set(to)].filter((m) => m && m !== msg.from && m !== "you");
 }

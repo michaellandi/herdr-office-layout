@@ -95,8 +95,11 @@ function isTerminal(name) {
 
 function deliver(thread, msg, o, found) {
   if (o.quiet) return [];
+  // Only the person's messages need to know who the helpers are.
+  const helpers = new Set();
+  if (msg.from === "you" && !o.all) for (const m of thread.members) if (info(m)?.parent) helpers.add(m);
   const sent = [];
-  for (const to of deliveryTargets(thread, msg, found, !!o.all)) {
+  for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
     if (!isTerminal(to)) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
     const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;

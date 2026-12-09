@@ -802,10 +802,10 @@ import("../mods/office/people.js").then(({ withShells }) => {
     assert.ok(arc.rugs[0].y > grid.rugs[0].y, "the viewscreen pad pushes the rooms down");
   }
   assert.equal(T.rugFill("#222a38"), "#222a3873");
-  // Dark is the plain one: no backdrop, solid rooms. The others bring their own.
+  // Dark brings only a backdrop (no desk art), with see-through rooms. The others bring their own.
   T.applyTheme("dark", null);
-  assert.ok(!T.hasArt("desk") && !T.hasArt("backdrop"));
-  assert.equal(T.rugFill("#222a38"), "#222a38");
+  assert.ok(!T.hasArt("desk") && T.hasArt("backdrop"));
+  assert.equal(T.rugFill("#222a38"), "#222a3880");
   for (const id of ["light", "retro", "night", "starship", "cyberpunk"]) {
     T.applyTheme(id, null);
     assert.ok(T.hasArt("backdrop"), id + " has a backdrop");

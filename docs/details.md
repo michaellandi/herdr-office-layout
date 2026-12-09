@@ -49,11 +49,11 @@ A card lists its agent's helpers (name, command, status, how long). Click one to
 ## Header and rail
 
 - The header has the space button, the **◐** look menu and the desks list (every desk, click one to focus it). The space button opens a list of spaces with their shortcuts: click one to switch, ✎ to rename it (Herdr's prompt, filled in with its name; empty goes back to its folder name), **archive** to put it away (its tabs are settled and the office stops drawing it, but its terminals keep running; it comes back by itself if an agent there needs you), and **+ New space** to start one with a name. Archived spaces are listed under **Archived** with the days left: **restore** brings one back as it was, **delete** closes it now (Herdr asks first). After 30 days an archived space is closed for good, ending its terminals; the notice comes once it is really gone, and a close that fails is tried again a minute later. An agent waiting on you wins over expiry: the space comes back instead of closing. If one of its tabs has been shown again (say from another layout) it is no longer treated as archived and is never closed. New spaces start in the header block's `spaceFolder` prop when it is set (`"props": { "role": "header", "spaceFolder": "/Users/you/workspace" }`), else in the focused terminal's folder.
-- The rail has the filter (name, program, tab, space, status, branch or directory name), **+ Hire**, **Standup**, the current notice, **Files** and **Changes**, and a chevron at the far right. Type a status (needs you, working, idle, done) in the filter to show only those people.
+- The rail has the filter (name, program, tab, space, status, branch or directory name), **+ Hire**, **Standup**, the current notice, **Files** and **Changes**, and two arrows (▲ ▼) at the far right. Type a status (needs you, working, idle, done) in the filter to show only those people.
 - **Files** and **Changes** open Herdr's own panels in a column at the right of the window, from under the header to the bottom; press the lit one again to close it. They follow the focused terminal's folder, as in Herdr's main layout. On macOS Herdr needs Full Disk Access to read protected folders such as Desktop, Documents and Downloads; without it the panels show "No files" and "Not a git repository" there. When that happens the Files and Changes buttons give way to a warning, **Herdr can't read** and the folder's name, and an open panel is put away. A click on the warning opens a dialog with the steps (turn on Herdr in System Settings, Privacy & Security, Full Disk Access, then restart Herdr) and a button for each. The buttons come back within half a minute of Herdr getting access. A copy of the layout from before this column has no buttons; copy `layouts/office.json` again to get them.
 - **+ Hire** starts a new tab: a plain **Terminal** (so you pick the directory), or any installed agent. Optional fields name the tab and the agent (the agent name is set on its pane once the tab appears, as the card's Rename would). The agent list is cached, so the dialog opens at once.
 - **Exit agent**, at the bottom of an agent's card, is the other end of Hire: it closes the agent's pane, which ends its program. It asks first, on the card, and says if the agent is working, has uncommitted changes (they stay on disk) or has helpers (they end with it, unless started with `--outlive-parent`). If it is the last pane in its space, the card says the space closes too and the button reads **Exit and close the space**: Herdr won't close a space from `pane.close` without confirming, so the office closes it with `space.close` after your second press.
-- The boundary between the floor and the panes below can be dragged. The chevron at the right of the rail does that in one step: pointing up, it pins the floor band to the rail (34px, the rail's own height; a drag stops at 24px, so this is as far up as the split can go while the bar stays). The terminal fills the rest of the body. The header stays, because it sits above that split. The rail stays too, and the chevron turns to point down, which puts the floor back at the height it had. Hovering either one shows **Collapse office** or **Show office** (the same words a screen reader announces). Herdr stores the collapsed height with the layout's other divider positions, so a restart comes back collapsed. The height to restore is kept in the rail's local storage (`office.floor.v1`). Dragging the divider still works. That drag stores weights on both sides, so the chevron points down after a collapse (and after a restart of that collapse), not just because the divider was dragged up.
+- The boundary between the floor and the panes below can be dragged. The two arrows at the right of the rail move it between three positions, one step at a time: the floor collapsed (all terminal), both, and the terminal collapsed (all floor and Threads). ▲ (tooltip **More terminal**) moves up a step and ▼ (**More office**) moves down; at an end the arrow that cannot go further is greyed out. Collapsing the floor pins its band to the rail (34px, the rail's own height; a drag stops at 24px, so this is as far up as the split can go while the bar stays). Collapsing the terminal pins the terminal strip to 24px. The header and the rail stay, because they sit outside the terminal. Going back to the middle puts back the split that was remembered when you left it, kept in the rail's local storage (`office.floor.v1`); a collapsed size is never remembered as the open one. Herdr stores the collapsed height with the layout's other divider positions, so a restart comes back collapsed. Dragging the divider still works, and a drag stores weights on both sides, which count as the middle position.
 
 ### Collapse shortcut
 
@@ -86,7 +86,7 @@ Nothing needs configuring for helpers: the office reads Herdr's own `terminals()
 
 ## Permissions: hiring and talking
 
-An agent's card has a **permissions** section. **Hire** (off, or helpers up to a number) says whether it may start helper agents; **Talk** (off, family, space, anyone) says whom it may message with `hc send`. Both are off by default. They are saved as labels on the agent's terminal (`office.hire`, `office.hire_max`, `office.talk`), which the agent can read with `hc get $HC_TERMINAL_ID`. Agents allowed to hire show `+` after their name; allowed to talk, `⇄`; and `?` when their labels give them more than the card set (below).
+An agent's card has a **permissions** section. **Hire** (off, or helpers up to a number) says whether it may start helper agents; **Talk** (off, family, space, anyone) says whom it may message with `hc send`. Both are off by default, and a new card allows up to 3 helpers (6 at most). They are saved as labels on the agent's terminal (`office.hire`, `office.hire_max`, `office.talk`), which the agent can read with `hc get $HC_TERMINAL_ID`. Agents allowed to hire show `+` after their name; allowed to talk, `⇄`; and `?` when their labels give them more than the card set (below).
 
 Herdr has no permission system for `hc run` or `hc send`, so these switches cannot block anything by themselves, and the card says so. What the office does:
 
@@ -103,3 +103,59 @@ The plan behind this, including blocking through each agent CLI's own tool permi
 - "Unsure" is only for a status outside working / blocked / done / idle, which today's app does not report.
 - Looks repeat after seven agents; the tab name, or a name you give them (card **Rename**, or the Hire dialog), tells them apart.
 - Tabs an agent opens with `tab.new` are separate desks with no link back to it. Only `hc run` helpers are linked.
+
+## Threads
+
+A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topic, an owner, its members and an ordered list of messages. Each message has a sender, a time, the text and a kind: `ask`, `question`, `answer`, `status`, `note`, or `result`, which closes the thread as done, failed or blocked (a later message opens it again). `office.threads` lists the ids, since the core cannot list documents. The office reads them every four seconds. On the demo floor only the made-up `demo-` threads show.
+
+### office-say
+
+`mods/office/office-say.mjs` is the command agents and the dialog use. It is not on anyone's PATH, so every delivered message ends with its full path and how to reply.
+
+- `new "<topic>" --to <terminal> [--to ...]` starts a thread and prints its id. The creator owns it.
+- `say <id> <kind> "<text>"` adds a message. `--state done|failed|blocked` goes with a result, `--link <url>` attaches links, `--all` sends to every member, `--quiet` saves without delivering, and `-` as the text reads it from stdin, for long messages with line breaks. Delivery runs in the background and the command prints "delivering to t39, t3b"; `--wait` waits for each `hc send` and prints how it went.
+- `show [<id>]` prints the list, or one thread.
+- `rename <id> "<topic>"` gives a thread a new topic (1 to 80 characters) and posts a note saying so.
+- `owner <id> <terminal>` makes another terminal the owner, adding it as a member if needed.
+- `rm <id>` deletes a thread. A later message brings it back, named after its id and owned by the sender's parent.
+- `demo` and `demo-clear` add and remove three made-up threads.
+
+The sender is `$HC_TERMINAL_ID` in a Herdr terminal, else `you`; `--from` overrides it. Every write goes through the core's version check and retries on a conflict, so two writers at once both land.
+
+### Who receives what
+
+There is no implicit broadcast. A message goes to the thread's owner (unless the owner sent it) and to the members it `@mentions`; a live terminal that is mentioned joins the thread. `@all` in the text, or `--all`, reaches every member. A message from you (the dialog) also reaches every member that is not a helper, so you talk to the coordinators and each one passes work to its own helpers. A rename note reaches every member. The sender never gets their own message, and you are never typed to: you read threads in the view. A mention outside the sender's **Talk** permission still goes through, flagged on the message.
+
+### The Threads view
+
+`layouts/office.json` has a column `threads-dock` as the first child of the `office-main` row (hidden at the start, 400 px, 300 to 800), holding the `threads` block (`{"mod": "office", "props": {"role": "threads", "docked": true}}`). The rail's **Threads** button shows or hides it and is lit while it shows; the divider beside it drags. It is independent of the Files and Changes column on the right, so all three can be open. Without the column the button opens the floating window instead.
+
+- **Docked.** The column is narrow, so it shows one thing at a time: the list, then a thread full width with a ← back arrow. Everything in it acts on the thread it shows.
+- **Floating window.** The pop-out button hides the column and opens a Herdr window (key `office-threads`) with the list beside the chosen thread. Drag it by any part that is not a control; it remembers where it was dropped. A grip in the bottom-right corner resizes it (560 × 360 up to 1800 × 1200), since Herdr windows have no resize option of their own: drag, and on release it reopens at the new size. Its dock button puts the column back.
+- **Reading.** A thread opens at its newest message and follows new ones unless you have scrolled up. Only the newest 40 messages are drawn, with **Show older** at the top, and a message over 24 lines folds with **Show all**. Line breaks, blank lines, `- ` bullets and `1.` or `(1)` numbered items are kept. http and https links are underlined on hover, show the full URL as a tooltip, and open in the browser; nothing else is ever opened, and trailing punctuation stays out of the link.
+- **Replying.** The box at the bottom grows to five lines. Enter or the send button posts as you (`answer` when the thread is waiting, else `note`), Shift+Enter adds a line. The message shows at once and `office-say` runs behind it; if it fails, the message stays marked NOT SENT and its text goes back into the box. With `send` off the box says the message was saved, not delivered.
+- **Mentions.** `@` opens a list of who you can mention: the thread's members first, then every other live terminal, each with its tab (or, for a helper, its parent). More letters filter it, up and down move, Enter, Tab or a click inserts `@name `, Esc closes it.
+- **Rename.** Double-click the title, or press the pencil, then Enter (or click away) to save and Esc to cancel.
+- **Delete.** The trash can asks twice; armed, its tooltip names the thread it will delete.
+- **New thread.** **+** opens a form: a topic, a "with" field that takes @names from the same list, and an optional first message. **Start** runs `office-say new` and then posts the first message as an `ask`. With nobody picked, only you see the thread until you mention someone.
+
+The view runs `office-say` through `sh`, which finds `node` on PATH or in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` or Volta.
+
+## Hire brief
+
+Hire starts agents with up to 3 helpers allowed on their card (6 at most). With `send` on, a newly hired agent also gets one message once it is idle: a short **Threads** section (office-say by its full path, new, say, show, rename, who gets messages) and a **Helpers** section (`hc run --bg --name`, the limit in `office.hire_max`, giving each helper an exact scope, reporting back, `hc rm` when done). It goes out once, never on a resume, and is dropped if the agent is not idle within 90 seconds. The wording is in `mods/office/brief.js`.
+
+## Frames, buttons and type
+
+A theme's `threads.frame` (see the [theme guide](../mods/office/themes/README.md)) is the frame of the whole office: Threads, the lounge, the rooms, the agent card and every button the office draws. Starship uses `console`, a panel console look with elbow bars and pills; Cyberpunk uses `neon`; Retro terminal uses `crt`, amber on dark glass. Other themes have no frame and keep their plain look. Message text stays in the normal font in every frame.
+
+Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and its `bad` colour for Delete. All of the office's own text uses one scale (11, 13, 14 and 16 px, the 13 matching Herdr's Files and Changes panels), the same in every theme; text inside the office picture keeps its own sizes and zooms with it.
+
+## Screenshots still to take
+
+Taken so far: `docs/threads/window.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, the retaken `docs/themes/dark.png` and `docs/rail-arrows.png`. These need a click or typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
+
+1. `docs/threads/docked.png`, Dark: the docked Threads column open on a demo thread beside the floor, with a few messages, one with a link and one with a bullet list.
+2. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+3. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
+4. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.

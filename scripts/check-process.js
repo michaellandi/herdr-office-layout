@@ -208,7 +208,7 @@ console.log("helpers ok");
 }
 {
   const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/permissions.js");
-  assert.deepEqual(readPerms({}), { hire: "off", talk: "off", max: 2 }, "off by default");
+  assert.deepEqual(readPerms({}), { hire: "off", talk: "off", max: 3 }, "off by default");
   assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 6 }, "max is capped");
   assert.equal(readPerms({ [LABEL.hire]: "everything" }).hire, "off", "unknown values are off");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
@@ -241,7 +241,7 @@ console.log("helpers ok");
   const helpers = { [LABEL.hire]: "helpers", [LABEL.max]: "3" };
   // No record: everything off, and the label's grant is named.
   let s2 = settle({ ...helpers, [LABEL.talk]: "all" }, null);
-  assert.deepEqual(s2.perms, { hire: "off", talk: "off", max: 2 }, "a self-grant is not counted");
+  assert.deepEqual(s2.perms, { hire: "off", talk: "off", max: 3 }, "a self-grant is not counted");
   assert.deepEqual(s2.extra, ["hire up to 3", "talk to any agent"]);
   // The card set helpers up to 2 and family: the labels' 3 and "all" are extra.
   const card = recordFor(T("p", null, {}, 5), { hire: "helpers", max: 2, talk: "family" });

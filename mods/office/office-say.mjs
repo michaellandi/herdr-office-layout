@@ -1,0 +1,336 @@
+#!/usr/bin/env -S node --no-warnings
+// office-say: conversations between agents, in Herdr Core's shared documents.
+//
+//   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
+//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--wait] [--quiet]
+//                                                           (text "-" reads it from stdin: a heredoc for long
+//                                                           messages with line breaks)
+//   office-say rename <id> "<new topic>" [--from you] [--quiet]
+//                                                           new topic (1-80 characters); a note in the thread
+//                                                           says so and is delivered to every member (like --all)
+//   office-say owner <id> <terminal> [--from you] [--quiet]
+//                                                           make a terminal the thread's owner (it is added as a
+//                                                           member if needed); everyone gets a note saying so
+//   office-say show [<id>]                                  print one, or the list
+//   office-say rm <id>                                      delete one (a later say brings it back)
+//   office-say demo | demo-clear                            a made-up floor's worth
+//
+// @name in the text mentions a terminal: if it is live it joins the thread
+// (this message and later ones reach it), else "no terminal @name" is printed.
+// A mention outside the sender's office.talk label (off, family, space, all;
+// missing is off) still goes through but the message gets a flags entry.
+//
+// Kinds: ask, question, answer, status, note, result (a result closes the
+// thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
+// "you" (--from overrides). A message is also delivered with `hc send` to
+// the members chosen by the channel rules, unless --quiet; the document is the
+// record, `hc send` is the delivery. Each delivery runs as a detached child, so
+// the command returns at once and prints "delivering to t39, t3b"; --wait
+// waits for each `hc send` (it can take a minute behind a half-typed draft)
+// and reports each result. There is no implicit broadcast: a message
+// goes to the thread's owner (its creator, unless they sent it) plus the
+// members it @mentions, whoever sends it, the person ("you") included. @all in
+// the text, or --all, sends to every member; "all" is reserved, not a terminal.
+// The office's Conversations view (the rail's Threads button) shows every message.
+
+import { spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+} from "./threads.js";
+
+const HC = process.env.HC_BIN || "hc";
+// How a recipient runs this script to reply: its full path, since it is not on PATH.
+const SELF = fileURLToPath(import.meta.url);
+
+function rpc(method, params) {
+  const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
+  if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
+  const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
+  if (!line) throw new Error(`no answer from ${HC} connect: ${String(r.stderr || "").trim()}`);
+  const msg = JSON.parse(line);
+  if (msg.error) {
+    const e = new Error(msg.error.message || "error");
+    e.kind = msg.error.data?.kind || msg.error.message;
+    throw e;
+  }
+  return msg.result;
+}
+
+const getDoc = (name) => rpc("doc.get", { name });
+
+// Read, change, write back if nobody else wrote in between; retry if they did.
+function update(name, change) {
+  for (let i = 0; i < 8; i += 1) {
+    const { value, version } = getDoc(name);
+    const next = change(value);
+    try {
+      rpc("doc.set", { name, value: next, version });
+      return next;
+    } catch (e) {
+      if (e.kind !== "conflict") throw e;
+    }
+  }
+  throw new Error(`${name}: too many people writing at once, try again`);
+}
+
+function args(argv) {
+  const out = { _: [], to: [], link: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === "--to") out.to.push(argv[++i]);
+    else if (a === "--link") out.link.push(argv[++i]);
+    else if (a === "--from") out.from = argv[++i];
+    else if (a === "--state") out.state = argv[++i];
+    else if (a === "--quiet") out.quiet = true;
+    else if (a === "--all") out.all = true;
+    else if (a === "--wait") out.wait = true;
+    else out._.push(a);
+  }
+  return out;
+}
+
+const me = (o) => o.from || process.env.HC_TERMINAL_ID || "you";
+
+function isTerminal(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return false;
+  try {
+    return JSON.parse(r.stdout).state === "live";
+  } catch {
+    return false;
+  }
+}
+
+function deliver(thread, msg, o, found) {
+  if (o.quiet) return [];
+  // Only the person's messages need to know who the helpers are.
+  const helpers = new Set();
+  if (msg.from === "you" && !o.all) for (const m of thread.members) if (info(m)?.parent) helpers.add(m);
+  const sent = [];
+  const started = [];
+  for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
+    if (!isTerminal(to)) continue;
+    const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
+    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
+    const text = `${head}: ${msg.text}\n${reply}`;
+    if (o.wait) {
+      const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });
+      sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
+    } else {
+      // hc send can wait a minute on a half-typed draft: run it on its own and move on.
+      const child = spawn(HC, ["send", to, text], { detached: true, stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+      started.push(to);
+    }
+  }
+  if (started.length) sent.push(`delivering to ${started.join(", ")}`);
+  return sent;
+}
+
+function addToIndex(id) {
+  update(INDEX_DOC, (v) => ({ ids: [...readIndex(v).filter((x) => x !== id), id].slice(-200) }));
+}
+
+// Members are stored by address (t37), not name (theme-files), so one terminal
+// is one member however it was named; a name that is no live terminal stays.
+function resolve(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return name;
+  try {
+    const d = JSON.parse(r.stdout);
+    return d.state === "live" && d.address ? d.address : name;
+  } catch {
+    return name;
+  }
+}
+
+// A terminal's address, parent, space and talk label, or null if not live.
+function info(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return null;
+  try {
+    const d = JSON.parse(r.stdout);
+    if (d.state !== "live" || !d.address) return null;
+    const l = d.labels || {};
+    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"] };
+  } catch {
+    return null;
+  }
+}
+
+// Resolve each @mention; live ones are returned (with the flags for any the
+// sender may not mention), the rest are reported and left as text.
+function mentions(text, from) {
+  const found = [];
+  const flags = [];
+  const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
+  for (const name of parseMentions(text)) {
+    if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
+    const t = info(name);
+    if (!t) {
+      console.log(`no terminal @${name}`);
+      continue;
+    }
+    found.push(t.address);
+    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${["off", "family", "space", "all"].includes(sender.talk) ? sender.talk : "off"}`);
+  }
+  return { found, flags };
+}
+
+function cmdNew(o) {
+  const topic = o._[1];
+  if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
+  const id = newId();
+  const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
+  rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
+  addToIndex(id);
+  console.log(id);
+}
+
+function cmdSay(o) {
+  const [, id, kind, ...words] = o._;
+  if (!validId(id) || !KINDS.includes(kind) || !words.length) throw new Error(`usage: office-say say <id> <${KINDS.join("|")}> "<text>"`);
+  if (o.state && !RESULT_STATES.includes(o.state)) throw new Error(`--state is one of ${RESULT_STATES.join(", ")}`);
+  // "-" as the text reads it from stdin, so long, multi-line messages can come from a heredoc.
+  const text = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\r\n?/g, "\n").trim() : words.join(" ");
+  if (!text) throw new Error("empty message");
+  const { found, flags } = mentions(text, me(o));
+  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags });
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    // A deleted thread comes back on its next message, named after its id.
+    // A helper does not become its owner: its parent does (the person never has one).
+    thread = readThread(v) || makeThread({ id, topic: id, from: recreatedOwner(msg.from, msg.from === "you" ? null : (info(msg.from)?.parent || null)), members: [msg.from] });
+    // Older threads may name a member both ways; settle them on addresses.
+    thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
+    thread.messages.push(msg);
+    if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
+    for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
+    return thread;
+  });
+  addToIndex(id);
+  for (const line of deliver(thread, msg, o, found)) console.log(line);
+}
+
+function cmdRename(o) {
+  const [, id, ...words] = o._;
+  if (!validId(id) || !words.length) throw new Error('usage: office-say rename <id> "<new topic>"');
+  const by = me(o);
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    const t = readThread(v);
+    if (!t) throw new Error(`no thread ${id}`);
+    thread = renameThread(t, words.join(" "), by);
+    if (!thread) throw new Error("the new topic is empty");
+    if (!thread.members.includes(by)) thread.members.push(by);
+    return thread;
+  });
+  // The index holds ids only, so the thread stays listed; add it back if it was missing.
+  update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
+  console.log(`${id} is now "${thread.topic}"`);
+  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
+}
+
+function cmdOwner(o) {
+  const [, id, who] = o._;
+  if (!validId(id) || !who) throw new Error("usage: office-say owner <id> <terminal>");
+  const owner = resolve(who);
+  const by = me(o);
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    const t = readThread(v);
+    if (!t) throw new Error(`no thread ${id}`);
+    thread = setOwner(t, owner, by);
+    if (!thread.members.includes(by)) thread.members.push(by);
+    return thread;
+  });
+  console.log(`${id} is now owned by ${owner}`);
+  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
+}
+
+function cmdRm(o) {
+  const id = o._[1];
+  if (!validId(id)) throw new Error("usage: office-say rm <id>");
+  update(threadDoc(id), () => null);
+  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => x !== id) }));
+  console.log(`removed ${id}`);
+}
+
+function cmdShow(o) {
+  const id = o._[1];
+  const ids = id ? [id] : readIndex(getDoc(INDEX_DOC).value);
+  for (const tid of ids) {
+    const t = readThread(getDoc(threadDoc(tid)).value);
+    if (!t) continue;
+    console.log(`${t.id}  [${threadState(t)}]  ${t.topic}  (${t.members.join(", ")})`);
+    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}`);
+  }
+}
+
+// Three made-up conversations, so the view has something to show. Members
+// are invented names, not terminals, so nothing is delivered anywhere.
+const DEMO = [
+  {
+    id: "demo-flaky-login", topic: "Fix the flaky login test", from: "lead", members: ["fix-login"],
+    msgs: [
+      ["lead", "ask", "login.spec.ts fails about one run in five on CI. Find out why and fix it. Work in fix/flaky-login and report back."],
+      ["fix-login", "status", "Reproduced locally: 3 failures in 20 runs. The test clicks Submit before the CSRF token has loaded."],
+      ["fix-login", "question", "Should I wait for the token in the test, or make the form disable Submit until the token is there?"],
+      ["lead", "answer", "Fix the form. If a test can hit it, so can a slow user."],
+      ["fix-login", "result", "Submit stays disabled until the token loads; 50 runs, no failures.", "done", ["https://github.com/example/harbor/pull/412"]],
+    ],
+  },
+  {
+    id: "demo-rate-limits", topic: "Rate limits for the public API", from: "lead", members: ["api", "docs"],
+    msgs: [
+      ["lead", "ask", "Add per-key rate limits to /v1: 600 requests a minute, 429 with Retry-After past that."],
+      ["api", "status", "Token bucket in middleware, keyed by API key. Tests for the edge of the window are in."],
+      ["api", "note", "docs: the 429 body is {error: rate_limited, retry_after}. Can you add it to the API reference?"],
+      ["docs", "status", "On it, drafting the Limits page now."],
+    ],
+  },
+  {
+    id: "demo-ios-widgets", topic: "Home screen widgets", from: "lead", members: ["ios"],
+    msgs: [
+      ["lead", "ask", "Ship the small and medium widgets from the design file."],
+      ["ios", "result", "Blocked: the widget extension needs a new App Group, and that needs the Apple developer account owner.", "blocked"],
+    ],
+  },
+];
+
+function cmdDemo() {
+  let at = Date.now() - 50 * 60 * 1000;
+  for (const d of DEMO) {
+    const thread = makeThread({ id: d.id, topic: d.topic, from: d.from, members: d.members, at });
+    for (const [from, kind, text, state, links] of d.msgs) {
+      at += 3 * 60 * 1000;
+      thread.messages.push(makeMessage({ from, kind, text, state, links, at }));
+    }
+    update(threadDoc(d.id), () => thread);
+    addToIndex(d.id);
+  }
+  console.log(`wrote ${DEMO.length} demo threads; see them with: office-say show`);
+}
+
+function cmdDemoClear() {
+  for (const d of DEMO) update(threadDoc(d.id), () => null);
+  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => !DEMO.some((d) => d.id === x)) }));
+  console.log("demo threads removed");
+}
+
+const o = args(process.argv.slice(2));
+const commands = { new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
+try {
+  const run = commands[o._[0]];
+  if (!run) {
+    console.log("usage: office-say new|say|rename|owner|show|demo|demo-clear (see the top of this file)");
+    process.exit(o._[0] ? 2 : 0);
+  }
+  run(o);
+} catch (e) {
+  console.error(`office-say: ${e.message}`);
+  process.exit(1);
+}

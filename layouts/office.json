@@ -58,6 +58,42 @@
       },
       "children": [
         {
+          "id": "threads-dock",
+          "type": "column",
+          "hidden": true,
+          "size": {
+            "px": 400
+          },
+          "min": 300,
+          "max": 800,
+          "background": "#0e131a",
+          "padding": [
+            10,
+            10
+          ],
+          "children": [
+            {
+              "id": "threads",
+              "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "radius": 10,
+              "border": {
+                "width": 1,
+                "color": "#2c3548"
+              },
+              "content": {
+                "mod": "office",
+                "props": {
+                  "role": "threads",
+                  "docked": true
+                }
+              }
+            }
+          ]
+        },
+        {
           "id": "office-body",
           "type": "column",
           "resizable": true,

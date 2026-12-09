@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2232"/><stop offset="1" stop-color="#171d2b"/></linearGradient>
+    <pattern id="weave" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="none"/>
+      <g fill="#8fa2c4" opacity="0.05"><rect x="0" y="0" width="6" height="2"/><rect x="6" y="6" width="6" height="2"/></g>
+      <g fill="#0a0e16" opacity="0.12"><rect x="0" y="6" width="2" height="6"/><rect x="6" y="0" width="2" height="6"/></g>
+      <g fill="#8fa2c4" opacity="0.03"><rect x="2" y="3" width="4" height="1"/><rect x="8" y="9" width="4" height="1"/></g>
+    </pattern>
+    <pattern id="slub" width="97" height="61" patternUnits="userSpaceOnUse">
+      <g fill="#8fa2c4" opacity="0.04"><rect x="9" y="14" width="22" height="1.5"/><rect x="58" y="40" width="30" height="1.5"/><rect x="40" y="5" width="14" height="1.5"/></g>
+      <g fill="#0a0e16" opacity="0.08"><rect x="70" y="18" width="1.5" height="20"/><rect x="21" y="36" width="1.5" height="16"/></g>
+    </pattern>
+    <radialGradient id="vig" cx="0.5" cy="0.5" r="0.75"><stop offset="0.65" stop-color="#0a0e16" stop-opacity="0"/><stop offset="1" stop-color="#0a0e16" stop-opacity="0.25"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#base)"/>
+  <rect width="1600" height="900" fill="url(#weave)"/>
+  <rect width="1600" height="900" fill="url(#slub)"/>
+  <rect width="1600" height="900" fill="url(#vig)"/>
+</svg>

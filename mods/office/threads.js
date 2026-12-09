@@ -1,0 +1,161 @@
+// Conversations between agents, kept in Herdr Core's shared documents.
+//
+// A thread is one conversation, usually one piece of work: an orchestrator
+// asks a helper for something, they talk, and the helper's result closes it.
+// Each thread is a document named `office.thread.<id>`, and `office.threads`
+// lists them, because the core cannot list documents itself. Messages are
+// written with scripts/office-say.mjs (agents and people) and read by the
+// office's Conversations view. Pure: the reading and writing are elsewhere.
+
+export const INDEX_DOC = "office.threads";
+export const threadDoc = (id) => `office.thread.${id}`;
+
+// What a message is for. `result` closes the thread with its `state`.
+export const KINDS = ["ask", "question", "answer", "status", "note", "result"];
+export const RESULT_STATES = ["done", "failed", "blocked"];
+
+const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
+export const validId = (id) => typeof id === "string" && ID.test(id);
+
+// A new thread id from the time and a little randomness, short enough to type.
+export function newId(now = Date.now(), rand = Math.random) {
+  return `th-${Math.floor(now / 1000).toString(36)}${Math.floor(rand() * 1296).toString(36).padStart(2, "0")}`;
+}
+
+const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max);
+
+// One message, made safe to store and draw.
+export function makeMessage({ from, kind, text, state, links, flags, at }) {
+  const k = KINDS.includes(kind) ? kind : "note";
+  const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
+  if (k === "result") msg.state = RESULT_STATES.includes(state) ? state : "done";
+  const kept = (Array.isArray(links) ? links : []).map((l) => clean(l, 400)).filter(Boolean).slice(0, 8);
+  if (kept.length) msg.links = kept;
+  const fl = (Array.isArray(flags) ? flags : []).map((f) => clean(f, 120)).filter(Boolean).slice(0, 8);
+  if (fl.length) msg.flags = fl;
+  return msg;
+}
+
+export function makeThread({ id, topic, from, members, at }) {
+  const by = clean(from || "you", 64);
+  const all = [by, ...(Array.isArray(members) ? members : [])].map((m) => clean(m, 64)).filter(Boolean);
+  return { id, topic: clean(topic, 200) || "untitled", from: by, members: [...new Set(all)], created: Number.isFinite(at) ? at : Date.now(), messages: [] };
+}
+
+// The thread under a new topic: trimmed, 1 to 80 characters (null if it would
+// be empty), the same id, and a note message so everyone in the thread sees
+// the change. The thread given is not changed.
+export function renameThread(thread, topic, by, at) {
+  const name = clean(topic, 400).replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  if (!thread || !name) return null;
+  const who = clean(by || "you", 64);
+  const note = makeMessage({ from: who, kind: "note", text: `${who} renamed the thread to ${name}`, at });
+  return { ...thread, topic: name, messages: [...(thread.messages || []), note] };
+}
+
+// The thread with a new owner (who gets every message from the others). The
+// owner is made a member, and a note tells everyone. null if no owner is given.
+export function setOwner(thread, owner, by, at) {
+  const who = clean(owner, 64).trim();
+  if (!thread || !who) return null;
+  const by2 = clean(by || "you", 64);
+  const note = makeMessage({ from: by2, kind: "note", text: `${by2} made ${who} the owner of the thread`, at });
+  const members = [...new Set([...(thread.members || []), who])];
+  return { ...thread, from: who, members, messages: [...(thread.messages || []), note] };
+}
+
+// Who owns a thread that a message has to recreate: the sender's parent when
+// the sender is a helper, so a helper's reply does not make the helper the
+// owner; otherwise the sender.
+export const recreatedOwner = (sender, parent) => (parent && parent !== sender ? parent : sender);
+
+// Where a thread stands: the last result decides, otherwise it is open, and
+// "waiting" when its last message is a question nobody has answered yet.
+export function threadState(thread) {
+  const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
+  const last = msgs[msgs.length - 1];
+  if (last && last.kind === "result") return last.state || "done";
+  return last && last.kind === "question" ? "waiting" : "open";
+}
+
+// A thread read back from a document, or null if it is not one.
+export function readThread(value) {
+  if (!value || typeof value !== "object" || !validId(value.id) || !Array.isArray(value.messages)) return null;
+  return {
+    id: value.id,
+    topic: clean(value.topic, 200) || "untitled",
+    from: clean(value.from, 64),
+    members: (Array.isArray(value.members) ? value.members : []).map((m) => clean(m, 64)).filter(Boolean),
+    created: Number(value.created) || 0,
+    messages: value.messages.filter((m) => m && typeof m === "object").map((m) => makeMessage(m)),
+  };
+}
+
+export function readIndex(value) {
+  const ids = value && Array.isArray(value.ids) ? value.ids : [];
+  return [...new Set(ids.filter(validId))];
+}
+
+// Newest activity first; open threads before closed ones of the same age.
+export function sortThreads(threads) {
+  const last = (t) => (t.messages.length ? t.messages[t.messages.length - 1].at : t.created);
+  return [...threads].sort((a, b) => last(b) - last(a));
+}
+
+// Everyone in a thread except the sender: who a message is delivered to.
+export function recipients(thread, from) {
+  return (thread?.members || []).filter((m) => m && m !== from && m !== "you");
+}
+
+// The names mentioned in a text, in order, once each: @t9, @docs. An @ must
+// start the text or follow whitespace, so emails (a@b.com) are not mentions.
+// Quoted text is not read: code in backticks (also fenced blocks), "double"
+// and curly quotes, and 'single' quotes that open at a word start and close at
+// a word end (so an apostrophe in don't does not open one).
+export function parseMentions(text) {
+  const plain = String(text ?? "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/"[^"\n]*"/g, " ")
+    .replace(/\u201c[^\u201d\n]*\u201d/g, " ")
+    .replace(/(^|\s)'[^'\n]*'(?=\s|$|[.,;:!?)\]])/g, "$1 ");
+  const out = [];
+  for (const m of plain.matchAll(/(?:^|\s)@([a-z0-9][a-z0-9_-]*)/g)) {
+    if (!out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+// Is `sender` allowed to mention `target` under the sender's office.talk?
+// Both are { address, parent, space } (labels read off hc get). Watch only:
+// the caller flags a "no" and still delivers. Always allowed: the sender
+// "you", the sender's own children, and the sender's parent.
+export function mentionAllowed(talk, sender, target) {
+  if (sender.address === "you") return true;
+  if (target.parent && target.parent === sender.address) return true;
+  if (sender.parent && sender.parent === target.address) return true;
+  const mode = ["off", "family", "space", "all"].includes(talk) ? talk : "off";
+  if (mode === "all") return true;
+  const sibling = !!sender.parent && sender.parent === target.parent;
+  if (mode === "family") return sibling;
+  if (mode === "space") return sibling || (!!sender.space && sender.space === target.space);
+  return false;
+}
+
+// Who a message is delivered to (everyone still sees the thread in the view).
+// There is no implicit broadcast. A message goes to the owner (thread.from,
+// unless they sent it) plus the members it @mentions. `@all` in the text, or
+// `all`, sends to every member; "all" is reserved, never a terminal name.
+// The person ("you") also reaches the coordinators: their message goes to
+// every member that is not a helper (not in `helpers`, a Set of addresses
+// whose terminal has a parent), plus whoever it mentions, so each coordinator
+// routes to its own helpers. The sender never gets their own message, and
+// "you" is never a target.
+export function deliveryTargets(thread, msg, mentionedAddresses = [], all = false, helpers = new Set()) {
+  const members = thread?.members || [];
+  const mentioned = Array.isArray(mentionedAddresses) ? mentionedAddresses : [];
+  const everyone = all || parseMentions(msg?.text).includes("all");
+  const isHelper = (m) => (helpers instanceof Set ? helpers.has(m) : false);
+  const to = everyone ? members : msg?.from === "you" ? [...mentioned, thread?.from, ...members.filter((m) => !isHelper(m))] : [...mentioned, thread?.from];
+  return [...new Set(to)].filter((m) => m && m !== msg.from && m !== "you");
+}

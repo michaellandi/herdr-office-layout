@@ -44,6 +44,8 @@ Colors are `#rrggbb` or `#rrggbbaa`.
 | `bubble`, `bubbleEdge`, `bubbleInk` | speech bubbles |
 | `good`, `bad` | confirm and decline accents |
 
+`accent` and `accentInk` colour the "go" buttons (Hire, Send, Start, Restart, the switch that is on) and the text on them; `bad` also colours the Delete button. Leave them out for the dark theme's green.
+
 `status` has `working`, `blocked`, `idle`, `done`, `unsure` and `shell`. These are the hues on status dots, rings and labels.
 
 `light` says the theme is a light one. The office does not use it yet; it is there for tools that sort themes.
@@ -69,7 +71,7 @@ Each desk in a bridge room has a role, in the order people are listed: `helm` an
 
 ## Backdrops and room colors
 
-`backdrop` is how a theme gets a background, one per room, centered in it. Light has a daylight floor with sun coming in through tall windows. Retro terminal has a green phosphor grid with scanlines. Night office is the dark palette with a city skyline and a moon behind it. Starship has its deck and viewscreen. **Dark is the plain one**: no backdrop, just its colors. Use it, or copy `dark/theme.json`, when you do not want a picture behind your rooms.
+`backdrop` is how a theme gets a background, one per room, centered in it. Light has a daylight floor with sun coming in through tall windows. Retro terminal has a green phosphor grid with scanlines. Night office is the dark palette with a city skyline and a moon behind it. Starship has its deck and viewscreen. Dark has a quiet backdrop: a fine woven-linen grain in its greys and blues, drawn with patterns (no filters) at very low contrast so it reads as texture. To start a theme with no picture behind the rooms, copy `dark/theme.json` and remove `backdrop` from `assets` and the `rugAlpha` line.
 
 The stock room panels have dark blue and green tints made for the dark theme. `"scene": { "roomMix": { "to": "#eef2f9", "amount": 0.82 } }` pulls each room's color most of the way toward `to` (keeping a hint of its hue), so Light gets pale rooms and Retro green ones. `rugAlpha` makes the panels see-through so the backdrop shows.
 
@@ -91,6 +93,14 @@ The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto
 `"scene": { "aft": true }` draws a bridge's back wall: one long panel across the room behind the back row, in the colors `aft` (the panel), `aftTrim` (its top edge) and `aftGlow` (a thin light strip along it). It is straight behind the stations, and both ends curve forward the same way, so it looks the same on both sides whatever the number of stations.
 
 `"labels": { "lounge": "Ready Room" }` renames the lounge in a theme (Starship's is the Ready Room, Cyberpunk's the Noodle Bar). It is plain text, up to 20 characters.
+
+`"threads": { "frame": "console", "bars": ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] }` gives the Threads view a panel frame: an elbow where the top bar runs into a side bar, a long rounded bar, segmented side bars, pill buttons, uppercase titles and each speaker's name in a coloured pill. Messages become console rows: a coloured elbow on the left holding the speaker's name in uppercase, running into a thin rule with the message kind in a pill at its right end, and the text below it in normal case straight on a black body, about 10 px from the arm; the name is the plain name in uppercase, with a small helper tag for helpers, and inner curved corners join the name bar to the rule and the arm. Each member keeps one bar colour for the whole thread, in member order; your own messages use a colour of their own and are mirrored to the right. The reply box becomes a pill-capped bar with a SEND pill. `bars` holds one to four colours, used in turn; without any, or with any other `frame`, the view keeps its plain look. Starship uses it.
+
+`"frame": "neon"` draws each message as a square box with one cut corner, a 1 px border in the speaker's colour and a faint second border as its glow. Names are in monospace capitals after `//`, with a one-pixel offset copy in the first two bar colours for a glitch look, and kinds are bracket tags such as `[ASK]`. Members take the bar colours in turn; your own messages use the theme's `blocked` status colour and sit to the right. The reply box gets a `>_` prompt, and buttons are cut-corner neon boxes. Cyberpunk uses it with magenta and cyan bars.
+
+`"frame": "crt"` puts the view on dark glass with faint scanlines in the first bar colour. Titles, names, kind tags and buttons are in that colour in monospace capitals; each message has a faint rule down its left (stronger for your own), and the text stays in the normal font. Retro uses it in amber, with an amber accent.
+
+A theme's `threads.frame` is the frame of the whole office, not only Threads: the lounge, the rooms and the agent card get the same box (console elbow bars, neon border with a glow line and a cut corner, crt amber border, plus scanlines on the card), and the rail's buttons (Hire, Standup, Threads, Files, Changes, the arrows) take the frame's button shape. The office picture inside the boxes is unchanged.
 
 `"scene": { "serves": "noodles" }` makes the lounge's machine a noodle bar: anyone who would have a coffee in the lounge eats a bowl of ramen instead, lifting noodles with chopsticks. Cyberpunk's Noodle Bar does this. `"serves": "cocoa"` hands out hot cocoa with marshmallows instead, as at the Holiday theme's North Pole. Leave it out for coffee.
 

@@ -3,6 +3,7 @@
   "swatch": ["#06180c", "#6dff8f", "#a39b84", "#ffd23f"],
   "light": false,
   "colors": {
+    "accent": "#ffb000", "accentInk": "#1a1000",
     "bg": "#020a04", "header": "#04120a", "floor": "#06180c", "lounge": "#082010dd", "loungeEdge": "#1b5a2c",
     "ink": "#6dff8f", "soft": "#4fd070", "dim": "#2f9a4a", "faint": "#1b5a2c", "line": "#12401f",
     "chip": "#0c2a16", "card": "#051a0c", "desk": "#3c5a2e", "deskFront": "#28401f", "screen": "#000800",
@@ -13,6 +14,7 @@
   "status": {
     "working": "#6dff8f", "blocked": "#ffd23f", "idle": "#3a9a55", "done": "#5ff0d0", "unsure": "#c9a0ff", "shell": "#4fd070"
   },
+  "threads": { "frame": "crt", "bars": ["#ffb000"] },
   "scene": { "rugAlpha": 0.55, "roomMix": { "to": "#0b3a1a", "amount": 0.55 } },
   "assets": ["desk", "monitor", "backdrop", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
 }

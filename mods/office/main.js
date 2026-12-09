@@ -1,18 +1,22 @@
 import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
-import { InputState } from "gpui-base";
+import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
+import { openCommand } from "./links.js";
+import { shownThread } from "./pick.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
+import { briefText, briefTarget } from "./brief.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitPlan } from "./exit.js";
@@ -25,8 +29,8 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess } from "./draw.js";
-import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
+import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
 const SINCE_STORE = "office.since.v1";
@@ -34,6 +38,14 @@ const CAST_STORE = "office.cast.v1";
 const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
+const THREADS_SIZE_STORE = "office.threadsSize.v1";
+const THREADS_MIN = { w: 560, h: 360 };
+const THREADS_MAX = { w: 1800, h: 1200 };
+const THREADS_DEFAULT = { w: 1000, h: 620 };
+const clampThreads = (w, h) => ({
+  w: Math.round(Math.min(THREADS_MAX.w, Math.max(THREADS_MIN.w, Number.isFinite(w) ? w : THREADS_DEFAULT.w))),
+  h: Math.round(Math.min(THREADS_MAX.h, Math.max(THREADS_MIN.h, Number.isFinite(h) ? h : THREADS_DEFAULT.h))),
+});
 const GRANT_STORE = "office.grants.v1";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
@@ -88,6 +100,9 @@ export default class Office extends View {
   init(initial, cx) {
     const given = initial || props() || {};
     this.role = given.role || "floor";
+    this.docked = given.docked === true;
+    // The Threads view: which conversation to open on (screenshots, links).
+    this.threadId = typeof given.thread === "string" ? given.thread : null;
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
     this.width = 1200;
@@ -134,6 +149,59 @@ export default class Office extends View {
         cx2.notify();
       });
     }
+    if (this.role === "threads") {
+      const saved = shared("office.threadsSize");
+      this.winSize = clampThreads(saved?.w, saved?.h);
+      this.sizing = null;
+      this.messagesScroll = ScrollHandle.new();
+      this.scrolledFor = null;
+      this.scrolledCount = 0;
+      // Several lines, growing to five. Plain Enter sends, Shift+Enter adds a line.
+      // Renaming the shown thread in place: Enter or leaving the field saves,
+      // Esc cancels.
+      this.renaming = null;
+      this.renamedLocal = null;
+      this.titleInput = InputState.new({ placeholder: "thread title" });
+      this.titleFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.titleInput.on("submit", (_e, cx2) => this.finishRename(true, cx2));
+      this.titleInput.on("blur", (_e, cx2) => this.finishRename(true, cx2));
+      this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
+      this.threadInput.set_auto_grow(1, 5);
+      // The new-thread form: topic, who it is with (@names), a first message.
+      this.newForm = null;
+      this.newTopic = InputState.new({ placeholder: "what is it about?" });
+      this.newWith = InputState.new({ placeholder: "with: type @ to pick" });
+      this.newFirst = TextareaState.new({ placeholder: "first message (optional)", rows: 3 });
+      this.newFirst.set_auto_grow(3, 6);
+      this.withFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.newWith.on("change", (_e, cx2) => this.updateMention(cx2, this.newWith));
+      this.newWith.on("blur", (_e, cx2) => this.mentionBlur(this.newWith, cx2));
+      this.newWith.on("submit", (_e, cx2) => {
+        if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx2);
+      });
+      this.pending = [];
+      this.chase = null;
+      // While a sent message is being chased, press scroll_to_item again until the
+      // last row is really in view: a request is consumed once, after layout, and
+      // is lost if the row was not laid out yet.
+      cx.timer.every(150, (cx2) => this.chaseNewest(cx2));
+      this.replyPrev = "";
+      this.shiftDown = false;
+      this.modsLive = false;
+      this.mention = null;
+      this.mentionOff = -1;
+      this.mentionFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.threadInput.on("change", (_e, cx2) => this.replyChanged(cx2));
+      // Tab moves the keyboard to the next field before any key handler sees it.
+      // With the @ list open, losing focus is read as Tab: insert the entry and
+      // take the focus back (a press on the list itself is not a Tab).
+      this.threadInput.on("blur", (_e, cx2) => this.mentionBlur(this.threadInput, cx2));
+      // Enter picks from the @ list when it is open, else sends.
+      this.threadInput.on("submit", (e, cx2) => {
+        if (e && e.shift) return;
+        this.replyEnter(cx2);
+      });
+    }
     if (this.role === "hire") {
       this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
       this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
@@ -152,6 +220,20 @@ export default class Office extends View {
       // Can Herdr read the folder its Files and Changes panels show (access.js)?
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
+      // Conversations between agents (threads.js), for the Threads view.
+      // The dialog cannot reach this copy's storage, so it hands its size over
+      // as shared state and the rail keeps it.
+      const savedSize = readJson(THREADS_SIZE_STORE);
+      if (savedSize) setShared("office.threadsSize", clampThreads(savedSize.w, savedSize.h));
+      this.pollThreads(cx);
+      cx.timer.every(4000, (cx2) => {
+        const size = shared("office.threadsSize");
+        if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
+          this.threadsSizeSaved = JSON.stringify(size);
+          writeJson(THREADS_SIZE_STORE, size);
+        }
+        this.pollThreads(cx2);
+      });
       cx.spawn(async (cx2) => {
         for (;;) {
           let command = "";
@@ -358,6 +440,7 @@ export default class Office extends View {
     this.ticks += 1;
     this.sweepArchive();
     this.nameHires();
+    this.sendBriefs();
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
     this.readBlocked(cx);
@@ -1066,15 +1149,37 @@ export default class Office extends View {
   // typed. tab.new does not say which pane it made, so the space's tabs are
   // noted first and the new one is found after. If it is not there yet, the
   // floor copy (which keeps ticking after this dialog closes) finishes it.
-  hire(args, space) {
+  hire(args, space, brief) {
     const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);
     run("tab.new", args);
+    if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
+      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
+    }
     if (!name || !space?.id || demoOn()) return;
     const pending = { space: space.id, tabs, name, at: Date.now() };
     const pane = newHirePane(spaces(), panes(), pending);
     if (pane) run("pane.rename", { pane, name });
     else setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
+  }
+
+  // Floor copy, every tick: once a hired agent is up and idle, send it the
+  // Threads and helpers brief (brief.js), one time. Typing into an agent needs
+  // the floor's `send` prop, so without it nothing is queued.
+  sendBriefs() {
+    const list = shared("office.hireBriefs");
+    if (!Array.isArray(list) || !list.length) return;
+    const now = Date.now();
+    const left = [];
+    for (const pending of list) {
+      const pane = newHirePane(spaces(), panes(), pending);
+      const terminal = pane ? (panes().find((p) => p.pane === pane) || {}).terminal : null;
+      const agent = terminal ? agents().find((a) => a.address === terminal) : null;
+      const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
+      if (target === "wait") left.push(pending);
+      else if (target) deliver((a) => hc(a), target, briefText(`${appHome()}/mods/office/office-say.mjs`) + "\n", true);
+    }
+    setShared("office.hireBriefs", left);
   }
 
   // Floor copy, every tick: name the hires that have shown up since; give up
@@ -1298,7 +1403,7 @@ export default class Office extends View {
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
     if (space?.folder) args.folder = space.folder;
-    this.hire(args, space);
+    this.hire(args, space, true);
     this.closeHire();
   }
 
@@ -1510,6 +1615,577 @@ export default class Office extends View {
     }
   }
 
+  // Reads the conversations from Herdr Core's shared documents (threads.js) and
+  // shares them as office.threads for the Threads view. The core has no list of
+  // documents, so this reads the index first, then every thread in it, one
+  // `hc connect` each. On the demo floor only the made-up demo threads show,
+  // so a screenshot cannot carry a real conversation.
+  pollThreads(cx) {
+    if (this.threadsBusy) return;
+    this.threadsBusy = true;
+    const ask = async (names) => {
+      const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
+      const out = new Map();
+      for (const line of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(line);
+          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], msg.result.value);
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return out;
+    };
+    cx.spawn(async (cx2) => {
+      try {
+        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC));
+        if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
+        const docs = ids.length ? await ask(ids.map(threadDoc)) : new Map();
+        const threads = sortThreads(ids.map((id) => readThread(docs.get(threadDoc(id)))).filter(Boolean));
+        const next = JSON.stringify(threads);
+        if (next !== this.threadsSeen) {
+          this.threadsSeen = next;
+          setShared("office.threads", threads);
+          cx2.notify();
+        }
+      } catch {
+        /* the core is busy or gone; try again next time */
+      } finally {
+        this.threadsBusy = false;
+      }
+    });
+  }
+
+  // A window, not a dialog: only windows can be dragged and remember where they
+  // were put. Opening the same key again replaces the open one in its place,
+  // which is how a resize takes effect (Herdr has no resize option).
+  openThreads(size) {
+    const saved = shared("office.threadsSize");
+    const { w, h } = size || clampThreads(saved?.w, saved?.h);
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none" });
+  }
+
+  // Called while drawing the chosen thread. The scroll handle can only reveal a
+  // direct child, so the last message is scrolled to when the thread changes,
+  // and again when a message arrives while the view was at the end (its values
+  // are from the last layout, before the new message). A reader who scrolled up
+  // is left where they are.
+  // The thread as drawn: the messages the person just sent are added locally
+  // until the poll shows them, so the view never waits on the poll.
+  withPending(thread) {
+    thread = this.withRename(thread);
+    if (!thread || !this.pending.length) return thread;
+    const now = Date.now();
+    this.pending = this.pending.filter((p) => {
+      if (!p.failed && now - p.at > 60000) return false;
+      if (p.id !== thread.id) return true;
+      return !thread.messages.slice(p.base).some((m) => m.from === "you" && m.text === p.msg.text);
+    });
+    const mine = this.pending.filter((p) => p.id === thread.id);
+    if (!mine.length) return thread;
+    return { ...thread, messages: [...thread.messages, ...mine.map((p) => p.msg)] };
+  }
+
+  // A rename shows at once; the poll catches up within a few seconds.
+  withRename(thread) {
+    const r = this.renamedLocal;
+    if (!thread || !r || r.id !== thread.id) return thread;
+    if (thread.topic === r.topic || Date.now() - r.at > 60000) {
+      this.renamedLocal = null;
+      return thread;
+    }
+    return { ...thread, topic: r.topic };
+  }
+
+  startRename(thread, cx) {
+    if (!thread) return;
+    this.renaming = thread.id;
+    this.renameFrom = thread.topic;
+    this.titleInput.set_value(String(thread.topic || ""));
+    this.titleInput.focus();
+    cx.notify();
+  }
+
+  titleKey(e, cx) {
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    this.finishRename(false, cx);
+  }
+
+  // Local first (the new title and the rename note show now), then office-say
+  // rename writes it and delivers the note. A failure puts the old title back.
+  finishRename(save, cx) {
+    const id = this.renaming;
+    if (!id) return;
+    this.renaming = null;
+    const text = String(this.titleInput.value() || "");
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    const thread = list.find((t) => t.id === id);
+    const next = save && thread ? renameThread(thread, text, "you") : null;
+    if (!next || next.topic === this.renameFrom) {
+      if (save && thread && !next) this.threadNote = "A thread needs a title.";
+      cx.notify();
+      return;
+    }
+    const note = next.messages[next.messages.length - 1];
+    this.renamedLocal = { id, topic: next.topic, at: Date.now() };
+    const entry = { id, base: thread.messages.length, at: Date.now(), msg: note };
+    this.pending.push(entry);
+    this.threadNote = "";
+    cx.notify();
+    const quiet = shared("office.allowSend") === true ? [] : ["--quiet"];
+    cx.spawn(async (cx2) => {
+      try {
+        await this.officeSay(["rename", id, next.topic, "--from", "you", ...quiet]);
+      } catch (e) {
+        this.renamedLocal = null;
+        this.pending = this.pending.filter((p) => p !== entry);
+        this.threadNote = `Rename failed: ${e.message}`;
+        cx2.notify();
+        return;
+      }
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
+  }
+
+  addPending(thread, kind, text) {
+    const entry = { id: thread.id, base: thread.messages.length, at: Date.now(), msg: { from: "you", kind, text, at: Date.now() } };
+    this.pending.push(entry);
+    this.chase = { id: thread.id, until: Date.now() + 5000, calm: 0 };
+    return entry;
+  }
+
+  chaseNewest(cx) {
+    const c = this.chase;
+    if (!c) return;
+    if (Date.now() > c.until) {
+      this.chase = null;
+      return;
+    }
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    const real = list.find((t) => t.id === c.id);
+    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
+    const thread = this.withPending(real);
+    const h = this.messagesScroll;
+    // The end spacer after the messages (draw.js messagesArea) is the target.
+    const last = this.messageWindow(thread).endIndex;
+    const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 0.5;
+    if (atEnd && this.scrolledCount === thread.messages.length) {
+      c.calm += 1;
+      if (c.calm >= 3) this.chase = null;
+      return;
+    }
+    c.calm = 0;
+    if (last >= 0) h.scroll_to_item(last);
+    cx.notify();
+  }
+
+
+  // Which messages of a thread are drawn: the newest 40, 40 more after each
+  // "Show older"; back to 40 when another thread is chosen. The end spacer's index in the list is endIndex.
+  messageWindow(thread) {
+    const n = thread.messages.length;
+    const want = (this.olderShown && this.olderShown[thread.id]) || 40;
+    const start = Math.max(0, n - want);
+    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) };
+  }
+
+  showOlder(id, cx) {
+    this.olderShown = this.olderShown || {};
+    this.olderShown[id] = ((this.olderShown[id]) || 40) + 40;
+    cx.notify();
+  }
+
+  toggleLines(key, cx) {
+    this.expanded = this.expanded || new Set();
+    if (this.expanded.has(key)) this.expanded.delete(key);
+    else this.expanded.add(key);
+    cx.notify();
+  }
+
+  followNewest(thread) {
+    const h = this.messagesScroll;
+    const count = thread.messages.length;
+    let go = false;
+    if (this.scrolledFor !== thread.id) {
+      go = true;
+    } else if (count > this.scrolledCount) {
+      const y = h.offset().y;
+      // A message the person just sent is scrolled to wherever the view was.
+      go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 24;
+      if (this.sentIn === thread.id) this.sentIn = null;
+    }
+    if (this.scrolledFor !== thread.id && this.olderShown) this.olderShown = {};
+    this.scrolledFor = thread.id;
+    this.scrolledCount = count;
+    if (go && count > 0) {
+      h.scroll_to_item(this.messageWindow(thread).endIndex);
+      // A single request is lost when the row is not laid out yet: keep pressing
+      // until the end is in view (chaseNewest), for incoming messages too.
+      if (!this.chase || this.chase.id !== thread.id) this.chase = { id: thread.id, until: Date.now() + 4000, calm: 0 };
+    }
+  }
+
+  // The rail's Threads button: the left Threads column when the layout has one
+  // (shown, or hidden if it is already showing), else the window.
+  toggleThreads() {
+    const dock = threadsDock();
+    if (!dock.has) return this.openThreads();
+    run(dock.on ? "layout.hide" : "layout.show", { id: "threads-dock" });
+  }
+
+  popOutThreads() {
+    const chosen = this.currentThread();
+    if (chosen) setShared("office.threadChosen", chosen.id);
+    run("layout.hide", { id: "threads-dock" });
+    this.openThreads();
+  }
+
+  dockThreads() {
+    if (!threadsDock().has) return;
+    const chosen = this.currentThread();
+    if (chosen) {
+      setShared("office.threadChosen", chosen.id);
+      setShared("office.threadDockedOn", chosen.id);
+    }
+    this.closeHire();
+    run("layout.show", { id: "threads-dock" });
+  }
+
+  backToThreads(cx) {
+    setShared("office.threadDockedOn", null);
+    this.scrolledFor = null;
+    this.deleteArmed = null;
+    if (cx) cx.notify();
+  }
+
+  startSizing(e, cx) {
+    this.sizing = { x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, to: { ...this.winSize } };
+    cx.notify();
+  }
+
+  moveSizing(e, cx) {
+    const s = this.sizing;
+    if (!s) return;
+    s.to = clampThreads(s.w + e.position.x - s.x, s.h + e.position.y - s.y);
+    cx.notify();
+  }
+
+  endSizing() {
+    const s = this.sizing;
+    if (!s) return;
+    this.sizing = null;
+    if (s.to.w === this.winSize.w && s.to.h === this.winSize.h) return;
+    setShared("office.threadsSize", s.to);
+    this.openThreads(s.to);
+  }
+
+  // The chosen thread is shared, so the docked tab and the floating window
+  // (separate views) open on the same one.
+  chosenId() {
+    return shared("office.threadChosen") || this.threadId;
+  }
+
+  pickThread(id, cx) {
+    this.threadId = id;
+    setShared("office.threadChosen", id);
+    if (this.docked) setShared("office.threadDockedOn", id);
+    this.scrolledFor = null;
+    this.threadNote = "";
+    this.deleteArmed = null;
+    if (cx) cx.notify();
+  }
+
+  // Runs office-say (the same script agents use) from the dialog. The GUI app's
+  // PATH may lack node (nvm and the like), so the shell looks for it first.
+  // Arguments are passed as positional parameters, never spliced into the script.
+  async officeSay(args) {
+    const script = [
+      'n=$(command -v node)',
+      '[ -z "$n" ] && for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do [ -x "$c" ] && n=$c; done',
+      '[ -z "$n" ] && { echo "node not found" >&2; exit 127; }',
+      'exec "$n" --no-warnings "$@"',
+    ].join("\n");
+    const r = await exec("sh", ["-c", script, "office-say", `${appHome()}/mods/office/office-say.mjs`, ...args], { timeout: 15000 });
+    if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
+    return r;
+  }
+
+  setHoverLink(key, cx) {
+    if (this.hoverLink === key) return;
+    this.hoverLink = key;
+    cx.notify();
+  }
+
+  // Opens an http(s) link with the OS (open, xdg-open, or rundll32 on Windows).
+  openLink(url, cx) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (!cmd) return;
+    exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {
+      this.threadNote = "Could not open the link.";
+      cx.notify();
+    });
+  }
+
+  // The thread the dialog is showing (the same pick drawThreads makes).
+  currentThread() {
+    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: shared("office.threadDockedOn"), chosen: this.chosenId() });
+  }
+
+  async threadAction(cx, args, ok) {
+    if (this.threadBusy) return false;
+    this.threadBusy = true;
+    this.threadNote = "";
+    cx.notify();
+    let good = false;
+    try {
+      await this.officeSay(args);
+      good = true;
+      this.threadNote = ok || "";
+    } catch (e) {
+      this.threadNote = `Failed: ${e.message}`;
+    }
+    this.threadBusy = false;
+    this.pollThreads(cx);
+    cx.notify();
+    return good;
+  }
+
+  // Enter in the reply box: pick from the @ list when it is open, else send.
+  replyEnter(cx) {
+    if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx);
+    else this.sayInThread(cx);
+  }
+
+  // A textarea types a newline on Enter. When exactly one newline just appeared
+  // at the cursor and Shift is not held, it was a plain Enter: take the newline
+  // back and send instead. Shift is known from key events on the box's wrapper;
+  // until one has arrived the newline stays, so a half-written message is never
+  // sent by mistake.
+  replyChanged(cx) {
+    if (this.restoring) return;
+    const text = String(this.threadInput.value() || "");
+    const prev = this.replyPrev;
+    const cursor = this.threadInput.selected_range().end;
+    const added = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\n" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
+    // A textarea may type the Tab itself before the key handler sees it: with the
+    // @ list open, take the tab character back and insert the entry instead.
+    const grew = text.length - prev.length;
+    const typed = grew > 0 && cursor >= grew ? text.slice(cursor - grew, cursor) : "";
+    const tabbed = grew > 0 && cursor >= grew && text.slice(0, cursor - grew) + text.slice(cursor) === prev && (typed === "\t" || /^ {2,8}$/.test(typed));
+    if (tabbed && this.mention && this.mention.items.length && this.mention.input === this.threadInput) {
+      this.restoring = true;
+      this.threadInput.set_value(prev);
+      this.threadInput.set_selected_range({ start: cursor - grew, end: cursor - grew });
+      this.restoring = false;
+      this.replyPrev = prev;
+      this.acceptMention(this.mention.sel, cx);
+      return;
+    }
+    if (added && this.modsLive && !this.shiftDown) {
+      this.restoring = true;
+      this.threadInput.set_value(prev);
+      this.threadInput.set_selected_range({ start: cursor - 1, end: cursor - 1 });
+      this.restoring = false;
+      this.replyPrev = prev;
+      this.updateMention(cx);
+      this.replyEnter(cx);
+      return;
+    }
+    this.replyPrev = text;
+    this.updateMention(cx);
+  }
+
+  // An @ just before the cursor, with the letters typed since, opens the list.
+  updateMention(cx, input = this.threadInput) {
+    const text = String(input.value() || "");
+    const cursor = input.selected_range().end;
+    const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, cursor));
+    if (!m) {
+      this.mention = null;
+    } else {
+      const start = cursor - m[2].length - 1;
+      if (start === this.mentionOff) {
+        this.mention = null;
+      } else {
+        const q = m[2].toLowerCase();
+        const items = mentionCandidates(this.currentThread())
+          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.address.toLowerCase().startsWith(q))
+          .slice(0, 8);
+        const sel = this.mention && this.mention.start === start && this.mention.input === input ? Math.min(this.mention.sel, Math.max(0, items.length - 1)) : 0;
+        this.mention = { start, cursor, items, sel, input };
+      }
+    }
+    if (cx) cx.notify();
+  }
+
+  noteModifiers(m) {
+    if (!m) return;
+    this.modsLive = true;
+    this.shiftDown = m.shift === true;
+  }
+
+  mentionKey(e, cx) {
+    this.noteModifiers(e.modifiers);
+    const mt = this.mention;
+    if (!mt || !mt.items.length) return;
+    const k = e.key;
+    if (k === "down" || k === "up") {
+      mt.sel = (mt.sel + (k === "down" ? 1 : mt.items.length - 1)) % mt.items.length;
+      cx.stop_propagation();
+      cx.notify();
+    } else if (k === "escape") {
+      this.mentionOff = mt.start;
+      this.mention = null;
+      cx.stop_propagation();
+      cx.notify();
+    } else if (k === "tab") {
+      cx.stop_propagation();
+      this.acceptMention(mt.sel, cx);
+    }
+  }
+
+  mentionBlur(input, cx) {
+    const mt = this.mention;
+    if (!mt || !mt.items.length || mt.input !== input) return;
+    if (this.menuPress && Date.now() - this.menuPress < 1500) return;
+    this.acceptMention(mt.sel, cx);
+  }
+
+  acceptMention(i, cx) {
+    this.menuPress = 0;
+    const mt = this.mention;
+    const it = mt && mt.items[i];
+    if (!it) return;
+    const input = mt.input || this.threadInput;
+    const text = String(input.value() || "");
+    const insert = `@${it.name} `;
+    const next = text.slice(0, mt.start) + insert + text.slice(mt.cursor);
+    const at = mt.start + insert.length;
+    this.mention = null;
+    input.set_value(next);
+    input.set_selected_range({ start: at, end: at });
+    input.focus();
+    cx.notify();
+  }
+
+  openNewThread(cx) {
+    this.newForm = { note: "" };
+    this.mention = null;
+    this.newTopic.set_value("");
+    this.newWith.set_value("");
+    this.newFirst.set_value("");
+    cx.notify();
+  }
+
+  cancelNewThread(cx) {
+    this.newForm = null;
+    this.mention = null;
+    cx.notify();
+  }
+
+  // office-say new "<topic>" --from you --to <each picked>, then the first
+  // message as an ask. The owner is "you", so replies are read in the view.
+  startNewThread(cx) {
+    if (this.threadBusy || !this.newForm) return;
+    const topic = String(this.newTopic.value() || "").replace(/\s+/g, " ").trim();
+    if (!topic) {
+      this.newForm.note = "Give the thread a topic.";
+      cx.notify();
+      return;
+    }
+    const known = mentionCandidates(null);
+    const to = [];
+    const unknown = [];
+    for (const m of String(this.newWith.value() || "").matchAll(/@([^\s@]+)/g)) {
+      const q = m[1].toLowerCase();
+      const hit = known.find((c) => c.name.toLowerCase() === q || c.address.toLowerCase() === q);
+      if (!hit) unknown.push(m[1]);
+      else if (!to.includes(hit.address)) to.push(hit.address);
+    }
+    if (unknown.length) {
+      this.newForm.note = `Nobody called @${unknown[0]}. Pick from the list.`;
+      cx.notify();
+      return;
+    }
+    const first = String(this.newFirst.value() || "").trim();
+    const live = shared("office.allowSend") === true;
+    this.threadBusy = true;
+    this.newForm.note = "";
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      try {
+        const made = await this.officeSay(["new", topic, "--from", "you", ...to.flatMap((a) => ["--to", a])]);
+        const id = String(made.stdout || "").trim().split("\n").pop().trim();
+        if (!/^th-/.test(id)) throw new Error("no thread id came back");
+        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", ...(live ? [] : ["--quiet"])]);
+        this.newForm = null;
+        this.mention = null;
+        this.sentIn = id;
+        this.chase = { id, until: Date.now() + 8000, calm: 0 };
+        this.pickThread(id, null);
+        this.threadNote = "";
+      } catch (e) {
+        if (this.newForm) this.newForm.note = `Failed: ${e.message}`;
+      }
+      this.threadBusy = false;
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
+  }
+
+  // Send: the box is cleared, the message is shown and scrolled to in this frame,
+  // and office-say runs behind it. If it fails, the message stays with a "not
+  // sent" mark and its text goes back into the box.
+  sayInThread(cx) {
+    const chosen = this.currentThread();
+    const text = String(this.threadInput.value() || "").trim();
+    if (!chosen || !text) return;
+    const kind = threadState(chosen) === "waiting" ? "answer" : "note";
+    const live = shared("office.allowSend") === true;
+    const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
+    this.pending = this.pending.filter((p) => !(p.failed && p.id === chosen.id));
+    this.threadNote = live ? "" : "Saved, not delivered (the send prop is off).";
+    this.sentIn = chosen.id;
+    const entry = this.addPending(chosen, kind, text);
+    this.threadInput.set_value("");
+    this.mention = null;
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      try {
+        await this.officeSay(args);
+      } catch (e) {
+        entry.failed = true;
+        entry.msg = { ...entry.msg, failed: true };
+        this.sentIn = null;
+        this.chase = null;
+        this.threadNote = `Failed: ${e.message}`;
+        if (!String(this.threadInput.value() || "").trim()) this.threadInput.set_value(text);
+        cx2.notify();
+        return;
+      }
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
+  }
+
+  deleteThread(cx) {
+    const chosen = this.currentThread();
+    if (!chosen) return;
+    if (this.deleteArmed !== chosen.id) {
+      this.deleteArmed = chosen.id;
+      cx.notify();
+      return;
+    }
+    this.deleteArmed = null;
+    this.threadId = null;
+    setShared("office.threadChosen", null);
+    setShared("office.threadDockedOn", null);
+    cx.spawn((cx2) => this.threadAction(cx2, ["rm", chosen.id]));
+  }
+
   // The dialog that says what to do when macOS blocks the folder.
   openAccessHelp() {
     openOverlay({
@@ -1541,6 +2217,32 @@ export default class Office extends View {
     } catch {
       return false;
     }
+  }
+
+  // 0: the floor collapsed, 1: both, 2: the terminal collapsed.
+  railPos() {
+    try {
+      return railPosition(layout());
+    } catch {
+      return 1;
+    }
+  }
+
+  // The rail's arrows. dir -1 (up) gives the terminal more room, +1 (down) the
+  // office. The open split is remembered when leaving the middle.
+  moveRail(dir) {
+    if (checking()) return;
+    let root = null;
+    try {
+      root = layout();
+    } catch {
+      return;
+    }
+    if (!findNode(root, TOP_ID)) return;
+    const plan = movePlan(root, dir, readJson(FLOOR_STORE));
+    if (!plan) return;
+    if (plan.save) writeJson(FLOOR_STORE, plan.save);
+    for (const args of plan.resizes) run("layout.resize", args);
   }
 
   // Collapse pins office-top to the rail. Expand puts back the split that was
@@ -1578,6 +2280,7 @@ export default class Office extends View {
     if (this.role === "hire") return drawHire(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
+    if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);

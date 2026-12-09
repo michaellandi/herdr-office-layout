@@ -20,7 +20,7 @@ export const LABEL = {
 
 export const HIRE = ["off", "helpers"];
 export const TALK = ["off", "family", "space", "all"];
-export const MAX_DEFAULT = 2;
+export const MAX_DEFAULT = 3;
 export const MAX_LIMIT = 6;
 
 export const TALK_WORDS = {
@@ -30,7 +30,7 @@ export const TALK_WORDS = {
   all: "Any agent",
 };
 
-// The permissions in a terminal's labels, with defaults: off, off, 2.
+// The permissions in a terminal's labels, with defaults: off, off, 3.
 export function readPerms(labels) {
   const l = labels || {};
   const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";

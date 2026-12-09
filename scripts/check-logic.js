@@ -201,6 +201,21 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(newHirePane(after, panes, { ...pending, space: "nope" }), null);
 }
 
+// The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
+{
+  const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");
+  const text = briefText("/x/office-say.mjs");
+  assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
+  assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
+  assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 6, "the sections stay short");
+  assert.ok(/office\.hire_max/.test(text) && /hc rm/.test(text) && /@all/.test(text));
+  const p0 = { at: 1000 };
+  assert.equal(briefTarget(p0, 2000, null), "wait", "no pane yet");
+  assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");
+  assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
+  assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
+}
+
 // Floor collapse: the top band pinned to the rail is collapsed; the open
 // split is remembered and restored, and a collapsed height is never saved
 // as the height to restore. Weights (a manual drag) are not "collapsed":
@@ -268,6 +283,32 @@ import("../mods/office/people.js").then(({ withShells }) => {
   };
   assert.deepEqual(rememberSplit(dragged), { top: { weight: 0.35 }, work: { weight: 1.55 } });
   assert.equal(rememberSplit({ id: "other" }), null);
+  // The rail's arrows: three positions, one step at a time.
+  {
+    const { railPosition, movePlan, terminalCollapsed, WORK_PX } = await import("../mods/office/collapse.js");
+    const mk = (top, work) => ({ id: "office-body", children: [{ id: "office-top", size: top }, { id: "office-work-frame", size: work }] });
+    const open = mk({ weight: 0.9 }, { weight: 1 });
+    assert.equal(railPosition(open), 1);
+    assert.equal(railPosition(mk({ px: RAIL_PX }, { weight: 1 })), 0);
+    assert.equal(railPosition(mk({ weight: 0.9 }, { px: WORK_PX })), 2);
+    assert.equal(terminalCollapsed(mk({ weight: 0.9 }, { weight: 0.01 })), false, "a weight is not collapsed");
+    assert.equal(movePlan(mk({ px: RAIL_PX }, { weight: 1 }), -1), null, "up at the top end does nothing");
+    assert.equal(movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), 1), null, "down at the bottom end does nothing");
+    const up = movePlan(open, -1);
+    assert.deepEqual(up.save, { top: { weight: 0.9 }, work: { weight: 1 } });
+    assert.deepEqual(up.resizes, [{ id: "office-top", px: RAIL_PX }]);
+    const down = movePlan(open, 1);
+    assert.deepEqual(down.save, up.save);
+    assert.deepEqual(down.resizes, [{ id: "office-work-frame", px: WORK_PX }]);
+    const dragged2 = mk({ weight: 0.35 }, { weight: 1.55 });
+    assert.deepEqual(movePlan(dragged2, 1).save, { top: { weight: 0.35 }, work: { weight: 1.55 } });
+    const back = movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), -1, down.save);
+    assert.equal(back.save, null);
+    assert.deepEqual(back.resizes, [{ id: "office-top", weight: 0.9 }, { id: "office-work-frame", weight: 1 }]);
+    assert.deepEqual(movePlan(mk({ px: RAIL_PX }, { weight: 1 }), 1, { top: { weight: 0.4 }, work: { weight: 2 } }).resizes, [{ id: "office-top", weight: 0.4 }, { id: "office-work-frame", weight: 2 }]);
+    assert.deepEqual(movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), -1, null).resizes, [{ id: "office-top", weight: 0.9 }, { id: "office-work-frame", weight: 1 }], "no memory: the layout's weights");
+    assert.equal(rememberSplit(mk({ weight: 0.9 }, { px: WORK_PX })), null, "a collapsed terminal is never saved as the open split");
+  }
   assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/chevron-up.svg" });
   assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/chevron-down.svg" });
 }
@@ -662,6 +703,12 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(T.cleanTheme({ scene: { serves: "cocoa" } }, "cocoa", null).serves, "cocoa");
   assert.equal(T.cleanTheme({ scene: { serves: "tea" } }, "tea", null).serves, "coffee");
   assert.deepEqual(T.cleanTheme({}, "nosw", null).swatch, []);
+  assert.deepEqual(T.cleanTheme({}, "nt", null).threads, { frame: "plain", bars: [] }, "Threads frame defaults to plain");
+  assert.deepEqual(T.cleanTheme({ threads: { frame: "console", bars: ["#ff9e3d", "x", "#9a86c8", "#1", "#cc6699", "#f2b866", "#ffffff"] } }, "co", null).threads, { frame: "console", bars: ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] });
+  assert.equal(T.cleanTheme({ threads: { frame: "console" } }, "co2", null).threads.frame, "plain", "console needs at least one bar colour");
+  assert.equal(T.cleanTheme({ threads: { frame: "wobbly", bars: ["#ffffff"] } }, "co3", null).threads.frame, "plain", "an unknown frame is plain");
+  assert.equal(T.cleanTheme({ threads: { frame: "neon", bars: ["#ff2e93", "#00e5ff"] } }, "ne", null).threads.frame, "neon");
+  assert.equal(T.cleanTheme({ threads: { frame: "crt", bars: ["#ffb000"] } }, "cr", null).threads.frame, "crt");
 
   const root = new URL("../mods/office/themes/", import.meta.url);
   const specs = [];
@@ -770,10 +817,10 @@ import("../mods/office/people.js").then(({ withShells }) => {
     assert.ok(arc.rugs[0].y > grid.rugs[0].y, "the viewscreen pad pushes the rooms down");
   }
   assert.equal(T.rugFill("#222a38"), "#222a3873");
-  // Dark is the plain one: no backdrop, solid rooms. The others bring their own.
+  // Dark brings only a backdrop (no desk art), with see-through rooms. The others bring their own.
   T.applyTheme("dark", null);
-  assert.ok(!T.hasArt("desk") && !T.hasArt("backdrop"));
-  assert.equal(T.rugFill("#222a38"), "#222a38");
+  assert.ok(!T.hasArt("desk") && T.hasArt("backdrop"));
+  assert.equal(T.rugFill("#222a38"), "#222a3880");
   for (const id of ["light", "retro", "night", "starship", "cyberpunk"]) {
     T.applyTheme(id, null);
     assert.ok(T.hasArt("backdrop"), id + " has a backdrop");
@@ -843,4 +890,142 @@ console.log("themes ok");
   assert.equal(readVerdict({ code: 1, stdout: "", stderr: "ls: /gone: No such file or directory\n" }), "unreadable");
   assert.equal(readVerdict(null), "unreadable");
   console.log("access ok");
+}
+
+// Threads: conversations between agents kept in shared documents.
+{
+  const T = await import("../mods/office/threads.js");
+  const t = T.makeThread({ id: "th-1", topic: "Fix it", from: "lead", members: ["fix", "lead", ""], at: 1 });
+  assert.deepEqual(t.members, ["lead", "fix"], "members: sender first, no repeats or blanks");
+  assert.equal(T.threadState(t), "open");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "question", text: "Which one?", at: 2 }));
+  assert.equal(T.threadState(t), "waiting", "an unanswered question waits");
+  t.messages.push(T.makeMessage({ from: "lead", kind: "answer", text: "The form.", at: 3 }));
+  assert.equal(T.threadState(t), "open");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "result", text: "Fixed", state: "nope", at: 4 }));
+  assert.equal(t.messages[2].state, "done", "an unknown result state is done");
+  assert.equal(T.threadState(t), "done");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "result", text: "Reverted", state: "failed", at: 5 }));
+  assert.equal(T.threadState(t), "failed", "the last result decides");
+  t.messages.push(T.makeMessage({ from: "lead", kind: "note", text: "One more thing", at: 6 }));
+  assert.equal(T.threadState(t), "open", "a message after the result reopens it");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "question", text: "Still there?", at: 7 }));
+  assert.equal(T.threadState(t), "waiting", "an unanswered question after a result waits");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "result", text: "Blocked", state: "blocked", at: 8 }));
+  assert.equal(T.threadState(t), "blocked", "a result that is last decides again");
+  t.messages.splice(-3);
+  assert.equal(T.makeMessage({ kind: "shout", text: "x\u0007y" }).kind, "note");
+  assert.equal(T.makeMessage({ kind: "note", text: "x\u0007y" }).text, "xy", "control characters are dropped");
+  assert.deepEqual(T.recipients(t, "fix"), ["lead"]);
+  assert.equal(T.readThread({ id: "BAD ID", messages: [] }), null);
+  assert.equal(T.readThread({ id: "th-1" }), null);
+  assert.deepEqual(T.readIndex({ ids: ["a-1", "a-1", "../x", 7, "b"] }), ["a-1", "b"]);
+  assert.match(T.newId(1700000000000, () => 0.5), /^th-[a-z0-9]+$/);
+  const older = T.makeThread({ id: "old", topic: "o", from: "x", at: 0 });
+  assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");
+  assert.deepEqual(T.parseMentions("@t9 see @docs, and @t9 again; a@b.com no; (@x) no; x\n@api-2 ok @_no"), ["t9", "docs", "api-2"]);
+  assert.deepEqual(T.parseMentions(null), []);
+  assert.deepEqual(T.parseMentions('ask `@t9` or "@docs" or \'@api\' or \u201c@x\u201d, then @t7'), ["t7"], "quoted and backticked @words are text");
+  assert.deepEqual(T.parseMentions("```\n@t9 in a block\n```\n@t8 outside"), ["t8"], "fenced code is skipped");
+  assert.deepEqual(T.parseMentions("don't forget @t9, it's @t8's turn"), ["t9", "t8"], "apostrophes do not open a quote");
+  assert.deepEqual(T.parseMentions('he said "hello @t9 and then @t8'), ["t9", "t8"], "an unclosed quote skips nothing");
+  const lead = { address: "t6", parent: null, space: "s1" };
+  const kid = { address: "t7", parent: "t6", space: "s1" };
+  const sib = { address: "t8", parent: "t6", space: "s2" };
+  const far = { address: "t9", parent: "t1", space: "s1" };
+  const other = { address: "t10", parent: "t2", space: "s3" };
+  assert.ok(T.mentionAllowed("off", { address: "you" }, other), "you may mention anyone");
+  assert.ok(T.mentionAllowed(undefined, lead, kid), "own child, even when talk is missing");
+  assert.ok(T.mentionAllowed("off", kid, lead), "own parent");
+  assert.ok(!T.mentionAllowed("off", kid, sib) && !T.mentionAllowed(undefined, kid, sib), "siblings need family");
+  assert.ok(T.mentionAllowed("family", kid, sib));
+  assert.ok(!T.mentionAllowed("family", kid, far), "family does not reach the same space");
+  assert.ok(T.mentionAllowed("space", { ...kid, parent: "t6" }, far), "space reaches the same space");
+  assert.ok(!T.mentionAllowed("space", kid, other));
+  assert.ok(T.mentionAllowed("all", kid, other));
+  assert.ok(!T.mentionAllowed("bogus", kid, other), "an unknown talk value is off");
+  const fm = T.makeMessage({ from: "t7", kind: "note", text: "hi @t9", flags: ["@t9: outside office.talk=off", "", ...Array(10).fill("x")], at: 1 });
+  assert.equal(fm.flags.length, 8, "at most 8 flags");
+  assert.equal(fm.flags[0], "@t9: outside office.talk=off");
+  assert.equal(T.makeMessage({ kind: "note", text: "x", flags: [] }).flags, undefined);
+  t.messages.push(fm);
+  assert.deepEqual(T.readThread(t).messages.at(-1).flags, fm.flags, "flags survive a read");
+  const ch = T.makeThread({ id: "th-ch", topic: "Improvements", from: "t6", members: ["t7", "t8", "t9"], at: 1 });
+  const dt = (from, text, men, all) => T.deliveryTargets(ch, { from, text }, men, all).sort();
+  assert.deepEqual(dt("t7", "done with the card", []), ["t6"], "a helper's plain message goes to the owner only");
+  assert.deepEqual(dt("t7", "@t8 can you review?", ["t8"]), ["t6", "t8"], "mentioned plus owner");
+  assert.deepEqual(dt("t6", "stand up everyone", []), [], "an owner's plain note reaches no one: no implicit broadcast");
+  const helpers = new Set(["t8", "t9"]);
+  const dh = (from, text, men) => T.deliveryTargets(ch, { from, text }, men, false, helpers).sort();
+  assert.deepEqual(dh("you", "stand up", []), ["t6", "t7"], "the person's plain note reaches the non-helpers");
+  assert.deepEqual(dh("you", "@t9 look", ["t9"]), ["t6", "t7", "t9"], "the person with a mention: mentioned plus non-helpers");
+  assert.deepEqual(dh("t7", "plain", []), ["t6"], "a coordinator's plain note still goes to the owner only");
+  assert.deepEqual(dh("t6", "plain", []), [], "the owner's plain note still reaches no one");
+  assert.deepEqual(T.deliveryTargets(ch, { from: "you", text: "@all x" }, [], false, helpers).sort(), ["t6", "t7", "t8", "t9"], "@all still reaches everyone");
+  assert.deepEqual(dt("you", "stand up", []), ["t6", "t7", "t8", "t9"], "with no helper set, everyone is a non-helper");
+  assert.deepEqual(dt("t6", "@t9 please look", ["t9"]), ["t9"], "owner with a mention goes to the mentioned only");
+  assert.deepEqual(dt("t6", "@nobody hi", []), [], "an unresolved mention reaches no one");
+  assert.deepEqual(dt("t7", "heads up", [], true), ["t6", "t8", "t9"], "--all reaches every member except the sender");
+  assert.deepEqual(dt("you", "@all stand up", []), ["t6", "t7", "t8", "t9"], "@all in the text reaches every member");
+  assert.deepEqual(dt("t6", "@all stand up", []), ["t7", "t8", "t9"], "the owner's @all skips the owner");
+  assert.deepEqual(dt("t7", "@alligator hi", ["t8"]), ["t6", "t8"], "@alligator is not @all");
+  {
+    const { splitLinks, openableUrl, openCommand } = await import("../mods/office/links.js");
+    const urls = (t) => splitLinks(t).filter((p) => p.url).map((p) => p.url);
+    assert.deepEqual(urls("see https://example.com/a, then http://x.org/b."), ["https://example.com/a", "http://x.org/b"], "trailing . , are left out");
+    assert.deepEqual(urls("(https://example.com/x) and https://en.wikipedia.org/wiki/Foo_(bar);"), ["https://example.com/x", "https://en.wikipedia.org/wiki/Foo_(bar)"], "an unbalanced ) is left out, a balanced one stays");
+    assert.deepEqual(urls("no links, ftp://x.org and javascript:alert(1)"), [], "only http and https");
+    assert.equal(splitLinks("a https://x.org b").map((p) => p.text).join(""), "a https://x.org b", "the parts cover the text");
+    assert.equal(openableUrl("https://x.org/p?q=1"), "https://x.org/p?q=1");
+    assert.equal(openableUrl("file:///etc/passwd"), null);
+    assert.equal(openableUrl("https://x.org; rm -rf"), null, "whitespace is refused");
+    assert.deepEqual(openCommand("https://x.org", "macos"), ["open", ["https://x.org"]]);
+    assert.deepEqual(openCommand("https://x.org", "linux"), ["xdg-open", ["https://x.org"]]);
+    assert.equal(openCommand("javascript:alert(1)", "macos"), null);
+  }
+  {
+    const { shownThread } = await import("../mods/office/pick.js");
+    const list = [{ id: "th-new" }, { id: "th-a" }, { id: "th-b" }];
+    assert.equal(shownThread(list, { docked: true, dockedOn: "th-a", chosen: "th-b" }).id, "th-a", "the dock acts on the thread it shows, not the window's pick");
+    assert.equal(shownThread(list, { docked: false, dockedOn: "th-a", chosen: "th-b" }).id, "th-b", "the window acts on its own pick");
+    assert.equal(shownThread(list, { docked: true, dockedOn: null, chosen: "th-b" }), null, "a dock showing its list acts on no thread (not the newest)");
+    assert.equal(shownThread(list, { docked: false, chosen: null }).id, "th-new", "the window falls back to the newest");
+    assert.equal(shownThread(list, { docked: true, dockedOn: "th-gone" }), null, "a deleted docked thread is not replaced by another");
+    assert.equal(shownThread(null, { docked: false }), null);
+  }
+  const rt = T.makeThread({ id: "th-r", topic: "old", from: "t6", members: ["t7"], at: 1 });
+  const renamed = T.renameThread(rt, "  herdr-office   improvements \n", "you", 5);
+  assert.equal(renamed.topic, "herdr-office improvements", "trimmed, spaces collapsed");
+  assert.equal(renamed.id, "th-r");
+  assert.equal(rt.topic, "old", "the thread given is not changed");
+  assert.equal(rt.messages.length, 0);
+  assert.equal(renamed.messages.at(-1).kind, "note");
+  assert.equal(renamed.messages.at(-1).from, "you");
+  assert.equal(renamed.messages.at(-1).text, "you renamed the thread to herdr-office improvements");
+  assert.equal(T.renameThread(rt, "   ", "you"), null, "empty is rejected");
+  assert.equal(T.renameThread(rt, undefined, "you"), null);
+  assert.equal(T.renameThread(rt, "x".repeat(200), "t7").topic.length, 80, "at most 80 characters");
+  // A rename is delivered like --all: every member except the sender, helpers included.
+  const rn = T.makeThread({ id: "th-r2", topic: "old", from: "t6", members: ["t7", "t8"], at: 1 });
+  const rnote = (by) => T.renameThread(rn, "new", by, 2).messages.at(-1);
+  assert.deepEqual(T.deliveryTargets(rn, rnote("you"), [], true, new Set(["t8"])).sort(), ["t6", "t7", "t8"], "the person's rename reaches every member");
+  assert.deepEqual(T.deliveryTargets(rn, rnote("t7"), [], true).sort(), ["t6", "t8"], "a member's rename reaches the others, not the sender");
+  assert.deepEqual(T.deliveryTargets(rn, rnote("t7"), [], false).sort(), ["t6"], "without all, a note from a helper reaches the owner only");
+  const ot = T.makeThread({ id: "th-o", topic: "t", from: "t38", members: ["t39"], at: 1 });
+  const owned = T.setOwner(ot, "t6", "you", 3);
+  assert.equal(owned.from, "t6", "the new owner");
+  assert.deepEqual(owned.members, ["t38", "t39", "t6"], "added as a member when missing");
+  assert.equal(ot.from, "t38", "the thread given is not changed");
+  assert.equal(owned.messages.at(-1).text, "you made t6 the owner of the thread");
+  assert.deepEqual(T.setOwner(ot, "t39", "you").members, ["t38", "t39"], "a member is not added twice");
+  assert.equal(T.setOwner(ot, "  ", "you"), null);
+  assert.deepEqual(T.deliveryTargets(owned, owned.messages.at(-1), [], true).sort(), ["t38", "t39", "t6"], "the owner note reaches everyone");
+  assert.deepEqual(T.deliveryTargets(owned, { from: "t39", text: "hi" }, [], false), ["t6"], "later messages go to the new owner");
+  assert.equal(T.recreatedOwner("t38", "t6"), "t6", "a helper's recreated thread is owned by its parent");
+  assert.equal(T.recreatedOwner("t6", null), "t6");
+  assert.equal(T.recreatedOwner("you", null), "you");
+  assert.equal(T.recreatedOwner("t6", "t6"), "t6");
+  const rec = T.makeThread({ id: "th-x", topic: "th-x", from: T.recreatedOwner("t38", "t6"), members: ["t38"] });
+  assert.deepEqual([rec.from, rec.members], ["t6", ["t6", "t38"]], "recreated: parent owns, helper is a member");
+  console.log("threads ok");
 }

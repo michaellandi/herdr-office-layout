@@ -11,6 +11,9 @@
 // switch; main.js finds the folders.
 
 const DARK = {
+  // Hire, Send, Start and other "go" buttons, and the text on them.
+  accent: "#2f6d4f",
+  accentInk: "#e9fff3",
   bg: "#12161d",
   header: "#161b24",
   floor: "#1a2030",
@@ -119,7 +122,14 @@ export function cleanTheme(raw, id, dir) {
   // The look menu's colour chips: up to four, for a theme whose art carries
   // colours its palette does not (Cyberpunk's pink lives in its SVGs).
   const swatch = (Array.isArray(raw.swatch) ? raw.swatch : []).filter((v) => typeof v === "string" && HEX.test(v)).slice(0, 4);
-  return { id: String(id), name, light: raw.light === true, c, s, assets, rugAlpha, arrange, arcDepth, props, flat, roomMix, aft, serves, labels, swatch, dir: typeof dir === "string" ? dir : null };
+  // The Threads view's frame: "plain" (the default), "console" (elbow bars and
+  // pill buttons), "neon" (cut-corner neon boxes) or "crt" (amber on dark
+  // glass), in up to four bar colours.
+  const rt = raw.threads && typeof raw.threads === "object" ? raw.threads : {};
+  const bars = (Array.isArray(rt.bars) ? rt.bars : []).filter((v) => typeof v === "string" && HEX.test(v)).slice(0, 4);
+  const frame = ["console", "neon", "crt"].includes(rt.frame) && bars.length ? rt.frame : "plain";
+  const threads = { frame, bars };
+  return { id: String(id), name, light: raw.light === true, c, s, assets, rugAlpha, arrange, arcDepth, props, flat, roomMix, aft, serves, labels, swatch, threads, dir: typeof dir === "string" ? dir : null };
 }
 
 const ruleOf = (pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]*")}$`, "i");
@@ -188,7 +198,7 @@ export function applyTheme(id, appTheme) {
   spec = spec || STORE.list.dark;
   Object.assign(C, DARK, spec.c);
   for (const key of STATUS_KEYS) STATUS[key].fg = spec.s[key] || DARK_STATUS[key];
-  STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: SERVES.includes(spec.serves) ? spec.serves : "coffee", labels: spec.labels || {} };
+  STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: SERVES.includes(spec.serves) ? spec.serves : "coffee", labels: spec.labels || {}, threads: spec.threads && ["console", "neon", "crt"].includes(spec.threads.frame) ? spec.threads : null };
   return used;
 }
 
@@ -208,6 +218,8 @@ export const isFlat = (role) => !!role && (STORE.art.flat || []).includes(role);
 // Whether the back wall's stations are joined by one long curved panel.
 // A word the theme renames (the lounge becomes the Ready Room), or the default.
 export const labelFor = (key, fallback) => (STORE.art.labels && STORE.art.labels[key]) || fallback;
+// The Threads view frame in force: { frame: "console" | "neon" | "crt", bars } or null (plain).
+export const threadsFrame = () => STORE.art.threads || null;
 export const aftOn = () => STORE.art.aft === true;
 export const servesNow = () => (SERVES.includes(STORE.art.serves) ? STORE.art.serves : "coffee");
 export const propsOn = () => STORE.art.props !== false;

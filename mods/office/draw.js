@@ -1,11 +1,11 @@
 // First: scales this mod's builders (see scale.js).
-import { K, MIN_K, setScale } from "./scale.js";
+import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex, Input } from "gpui-base";
+import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
-import { agents, spaces, panes } from "./source.js";
-import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
+import { agents, spaces, panes, terminals } from "./source.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
@@ -17,6 +17,8 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
+import { threadState } from "./threads.js";
+import { splitLinks, openableUrl } from "./links.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -32,18 +34,17 @@ function iconOf(program, size) {
 
 // The look and the desks list, at the right of the header.
 function themeButton(view) {
-  return stop(h_flex().id("theme-switch").px(8).h(24).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .tooltip("Change the look")
-    .on_click((_e, cx) => view.openThemes(cx))
-    .child(div().text_size(11).text_color(C.soft).child(`◐ ${themeLabel(view.themeId())} ▾`)));
+  const label = `◐ ${themeLabel(view.themeId())} ▾`;
+  return skinKey(h_flex().id("theme-switch").tooltip("Change the look").on_click((_e, cx) => view.openThemes(cx)), {},
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
 function desksButton(view) {
-  return stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .on_click(() => view.openDesks())
-    .child(div().text_size(11).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`)));
+  const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
+  return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
 export function drawHeader(view) {
@@ -51,7 +52,7 @@ export function drawHeader(view) {
   const mac = os?.platform === "macos" && !os?.fullscreen;
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
     .when(mac, (el) => el.pl(78))
-    .child(div().text_size(13).font_weight(800).child("HERDR OFFICE"))
+    .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
     .child(themeButton(view))
@@ -62,11 +63,13 @@ export function drawHeader(view) {
 // One button, the shown space, opening a list of every space.
 function spaceButton(view) {
   const active = spaces().find((s) => s.active);
-  return stop(h_flex().id("space-switch").px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip)
-    .cursor_pointer().hover((s) => s.bg(C.hover))
-    .on_click(() => view.openSpaces())
-    .child(div().text_size(11).font_weight(600).text_color(C.ink).child(truncate(active?.name || "space", 20)))
-    .child(div().text_size(10).text_color(C.dim).child(((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length))));
+  const name = truncate(active?.name || "space", 20);
+  const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
+  return skinKey(h_flex().id("space-switch").on_click(() => view.openSpaces()), { on: true, px: 10 },
+    (sk) => [skinText(sk, name, "xs", 700), skinText(sk, more, "xs", 500)],
+    (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(more)));
 }
 
 export function drawSpaces(view) {
@@ -80,26 +83,26 @@ export function drawSpaces(view) {
       .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
-      .child(div().flex_1().text_size(12).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
+      .child(div().flex_1().text_size(ts("sm")).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
-        .text_size(11).text_color(C.dim).cursor_pointer().hover((s) => s.bg(C.hover).text_color(C.ink))
+        .text_size(ts("xs")).text_color(C.dim).cursor_pointer().hover((s) => s.bg(C.hover).text_color(C.ink))
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
         .child("✎")))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
-      .child(div().w(18).text_size(10).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
+      .child(div().w(18).text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
   const add = stop(h_flex().id("new-space").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
     .on_click(() => view.newSpace())
-    .child(div().w(7).text_size(12).text_color(C.good).child("+"))
-    .child(div().flex_1().text_size(12).font_weight(600).text_color(C.good).child("New space"))
-    .child(div().text_size(10).text_color(C.dim).child(props()?.folder ? dirBase(props().folder) || "" : "")));
+    .child(div().w(7).text_size(ts("sm")).text_color(C.good).child("+"))
+    .child(div().flex_1().text_size(ts("sm")).font_weight(600).text_color(C.good).child("New space"))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(props()?.folder ? dirBase(props().folder) || "" : "")));
   const now = Date.now();
   const live = new Map(spaces().map((sp) => [sp.id, sp]));
   const kept = archive.filter((e) => live.has(e.id));
   const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
-    .child(div().flex_1().text_size(12).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
-    .child(div().text_size(10).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
+    .child(div().flex_1().text_size(ts("sm")).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
     .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
   return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
@@ -108,16 +111,15 @@ export function drawSpaces(view) {
     .child(add)
     .when(archivedRows.length > 0, (el) => el
       .child(div().h(1).mx(4).my(2).bg(C.line))
-      .child(div().px(10).pt(2).text_size(10).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
+      .child(div().px(10).pt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
       .children(archivedRows));
 }
 
 // A small text button inside a picker row; the row's own click is stopped.
 function smallKey(id, label, color, action) {
-  return stop(div().id(id).px(5).h(18).flex().items_center().rounded(4).text_size(10).text_color(color).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .on_click((_e, cx) => { cx.stop_propagation(); action(); })
-    .child(label));
+  return skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(); }), { color, under: C.card, h: 18, px: 5 },
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(5).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(color).cursor_pointer().hover((s) => s.bg(C.hover)).child(label));
 }
 
 export function drawThemes(view) {
@@ -130,19 +132,19 @@ export function drawThemes(view) {
     const chip = (color) => div().w(10).h(14).rounded(2).bg(color).border(1).border_color("#00000033");
     const colors = spec?.swatch?.length ? spec.swatch : [c.floor || C.floor, c.desk || C.desk, c.ink || C.ink, s.blocked || "#ffc14d"];
     const swatch = id === "auto"
-      ? div().w(46).h(14).text_size(11).text_color(C.soft).child("◐")
+      ? div().w(46).h(14).text_size(ts("xs")).text_color(C.soft).child("◐")
       : h_flex().gap(2).flex_none().w(46).children(colors.map(chip));
     return stop(h_flex().id(`pick-theme-${safeId(id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(id === current ? C.chip : "#00000000")
       .hover((s2) => s2.bg(C.pick))
       .on_click(() => view.pickTheme(id))
       .child(swatch)
-      .child(div().flex_1().text_size(12).font_weight(id === current ? 700 : 500).text_color(C.ink).child(themeLabel(id)))
-      .child(div().text_size(11).text_color(C.good).child(id === current ? "✓" : "")));
+      .child(div().flex_1().text_size(ts("sm")).font_weight(id === current ? 700 : 500).text_color(C.ink).child(themeLabel(id)))
+      .child(div().text_size(ts("xs")).text_color(C.good).child(id === current ? "✓" : "")));
   });
   return v_flex().id("office-themes").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows)
     .child(div().h(1).mx(4).my(2).bg(C.line))
-    .child(div().px(10).py(4).text_size(10).text_color(C.dim).child("Add your own in office-themes/"));
+    .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"));
 }
 
 export function drawDesks(view) {
@@ -155,7 +157,7 @@ export function drawDesks(view) {
   for (const space of spaces()) {
     const mine = all.filter((a) => a.space === space.id);
     if (!mine.length) continue;
-    rows.push(div().id(`desks-head-${safeId(space.id)}`).px(10).pt(6).h(22).text_size(10).font_weight(700).text_color(C.dim).child(truncate(space.name || "space", 26)));
+    rows.push(div().id(`desks-head-${safeId(space.id)}`).px(10).pt(6).h(22).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(truncate(space.name || "space", 26)));
     for (const a of mine) {
       const st = statusOf(a.status);
       const name = personName(a, paneOf.get(a.address), castByIndex(casts[a.address]));
@@ -164,11 +166,11 @@ export function drawDesks(view) {
         .hover((s) => s.bg(C.pick))
         .on_click(() => view.pickDesk(a.address))
         .child(div().size(7).rounded(4).bg(st.fg))
-        .child(div().flex_1().text_size(12).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(name, 20)))
-        .child(div().text_size(10).text_color(C.dim).child(truncate(a.tab_name || (a.status === "shell" ? "shell" : ""), 16)))));
+        .child(div().flex_1().text_size(ts("sm")).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(name, 20)))
+        .child(div().text_size(ts("xs")).text_color(C.dim).child(truncate(a.tab_name || (a.status === "shell" ? "shell" : ""), 16)))));
     }
   }
-  if (!rows.length) rows.push(div().p(10).text_size(12).text_color(C.dim).child("No desks"));
+  if (!rows.length) rows.push(div().p(10).text_size(ts("sm")).text_color(C.dim).child("No desks"));
   return v_flex().id("office-desks").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
 }
 
@@ -178,17 +180,17 @@ function spaceChips() {
   const shown = list.slice(0, 4);
   const chips = shown.map((space) => stop(div().id(`space-${safeId(space.id)}`).px(8).h(22).flex().items_center().rounded(11)
     .bg(space.active ? C.hover : C.chip)
-    .text_size(11).font_weight(600).text_color(space.active ? C.ink : C.soft)
+    .text_size(ts("xs")).font_weight(600).text_color(space.active ? C.ink : C.soft)
     .cursor_pointer()
     .on_click(() => run("space.select", { id: space.id }))
     .child(truncate(space.name || "space", 16))));
-  if (list.length > shown.length) chips.push(div().text_size(11).text_color(C.dim).child(`+${list.length - shown.length}`));
+  if (list.length > shown.length) chips.push(div().text_size(ts("xs")).text_color(C.dim).child(`+${list.length - shown.length}`));
   return chips;
 }
 
 function windowButtons(os) {
   const btn = (id, label, command) => stop(div().id(id).w(22).h(22).flex().items_center().justify_center()
-    .rounded(4).text_size(12).text_color(C.soft).cursor_pointer()
+    .rounded(4).text_size(ts("sm")).text_color(C.soft).cursor_pointer()
     .hover((s) => s.bg(C.hover))
     .on_click(() => run(command))
     .child(label));
@@ -199,18 +201,23 @@ function windowButtons(os) {
   ]);
 }
 
+// Hire and Standup: plain buttons, or the frame's buttons in a framed theme.
+function railButton(id, label, opts, action) {
+  const sk = railSkin(opts);
+  const base = div().id(id).px(10).h(24).flex().items_center().text_size(ts("sm")).font_weight(opts.go ? 700 : 600).cursor_pointer().on_click(() => action());
+  if (!sk) return stop(base.rounded(6).bg(opts.go ? C.accent : C.chip).text_color(opts.go ? C.accentInk : C.ink).child(label));
+  return stop(sk.style(base).text_color(sk.ink).when(sk.mono, (el) => el.font_family(MONO)).child(label).when(!!sk.corner, (el) => el.child(sk.corner)));
+}
+
 export function drawRail(view) {
   const active = spaces().find((s) => s.active);
   const tab = active?.tabs?.find((t) => t.active);
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
-    .child(div().text_size(12).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
-    .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))
-    .child(stop(div().id("hire-btn").px(10).h(24).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
-      .on_click(() => view.openHire(active?.id || null))
-      .child("+ Hire")))
-    .child(stop(div().id("standup-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.chip).text_size(12).font_weight(600).text_color(C.ink).cursor_pointer()
-      .on_click(() => view.openStandup())
-      .child("Standup")))
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
+    .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
+    .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
+    .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
+    .child(threadsButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -218,6 +225,744 @@ export function drawRail(view) {
     .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
     .child(floorToggle(view));
 }
+
+// ---- Type scale -------------------------------------------------------------
+// One scale for all of the office's own UI text, in every theme. sm matches the
+// text of Herdr's own panels (its Files and Changes mods draw at 13; the mod API
+// exposes no UI font size, so 13 is used). The office multiplies every pixel
+// value by its zoom (scale.js), so ts() divides that back out: the text comes
+// out at these sizes exactly. Text drawn inside the office picture (desk plates,
+// monitors, room labels, floor bubbles) keeps its own sizes and zooms with it.
+const SM = 13;
+export const TYPE = { xs: SM - 2, sm: SM, md: SM + 1, lg: SM + 3 };
+export const ts = (name) => (TYPE[name] || SM) / (scaleNow() || 1);
+
+// ---- Conversations between agents (threads.js) ------------------------------
+
+const threadsShared = () => {
+  const list = shared("office.threads");
+  return Array.isArray(list) ? list : [];
+};
+
+const THREAD_LOOK = {
+  open: { label: "OPEN", color: () => statusOf("working").fg },
+  waiting: { label: "WAITING", color: () => statusOf("blocked").fg },
+  done: { label: "DONE", color: () => statusOf("done").fg },
+  blocked: { label: "BLOCKED", color: () => statusOf("blocked").fg },
+  failed: { label: "FAILED", color: () => C.bad },
+};
+const threadLook = (t) => THREAD_LOOK[threadState(t)] || THREAD_LOOK.open;
+
+// Threads lives in its own column at the left of the main row, "threads-dock",
+// independent of the right-hand Files/Changes panel. A layout without that
+// column has only the floating window.
+export function threadsDock() {
+  let root = null;
+  try {
+    root = layout();
+  } catch {
+    root = null;
+  }
+  const col = findNode(root, "threads-dock");
+  return { has: !!col, on: !!col && !col.hidden };
+}
+
+// The rail's way in: how many conversations are still going. Like Files and
+// Changes it shows or hides its tab when the layout has one.
+function threadsButton(view) {
+  const list = threadsShared();
+  const live = list.filter((t) => ["open", "waiting"].includes(threadState(t))).length;
+  const on = threadsDock().on;
+  const sk = railSkin({ on });
+  const ink = sk ? sk.ink : on ? C.ink : C.soft;
+  const base = h_flex().id("threads-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip(on ? "Hide Threads" : "Conversations between agents")
+    .on_click(() => view.toggleThreads())
+    .child(svg("mods/office/threads.svg").size(13).text_color(ink))
+    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
+    .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
+// Who wrote a message: a desk's own person when it is one of the floor's
+// terminals, otherwise a stable pick from the cast, so a name always has the
+// same face. "you" is the person.
+function speaker(name) {
+  if (name === "you") return { label: "you", plain: "you", art: null };
+  const casts = shared("office.cast") || {};
+  const known = agents().find((a) => a.address === name);
+  const cast = known ? castByIndex(casts[name]) : CAST[fnv(String(name)) % CAST.length];
+  if (known) {
+    const plain = personName(known, panes().find((p) => p.terminal === name), cast);
+    return { label: plain, plain, art: `${cast.id}-sit` };
+  }
+  // No desk: a helper (a terminal started with `hc run`) is in terminals() with
+  // the name it was given, not in agents().
+  const term = terminals().find((t) => t && t.address === name);
+  if (term) {
+    const plain = String(term.name || name);
+    return { label: term.parent ? `Helper: ${plain}` : plain, plain, art: `${cast.id}-sit` };
+  }
+  return { label: name, plain: name, art: `${cast.id}-sit` };
+}
+
+function ago(at) {
+  const mins = Math.floor((Date.now() - (Number(at) || 0)) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+function threadRow(t, on, view) {
+  const look = threadLook(t);
+  const last = t.messages[t.messages.length - 1];
+  return stop(v_flex().id(`thread-${safeId(t.id)}`).w_full().p(8).gap(3).rounded(8).cursor_pointer()
+    .bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
+    .on_click((_e, cx) => view.pickThread(t.id, cx))
+    .child(h_flex().gap(6).items_center()
+      .child(div().size(7).flex_none().rounded(4).bg(look.color()))
+      .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
+    .child(div().pl(13).truncate().text_size(ts("xs")).text_color(C.dim).child(t.members.map((m) => speaker(m).label).join(", ")))
+    .child(h_flex().pl(13).gap(6)
+      .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
+}
+
+const KIND_COLOR = {
+  ask: () => C.soft,
+  question: () => statusOf("blocked").fg,
+  answer: () => statusOf("done").fg,
+  status: () => C.dim,
+  note: () => C.dim,
+  result: () => statusOf("working").fg,
+};
+
+// Text with its http(s) links drawn as links: accent colour, underlined while
+// hovered, the full URL as the tooltip, a click opens it.
+function linkedText(view, text, id) {
+  const parts = splitLinks(text);
+  if (!parts.some((p) => p.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
+  return h_flex().w_full().flex_wrap().items_start()
+    .children(parts.map((p, i) => (p.url ? linkPart(view, p.url, `${id}-${i}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(p.text))));
+}
+
+function linkPart(view, url, id) {
+  const key = `link-${safeId(id)}`;
+  const hot = view.hoverLink === key;
+  return stop(div().id(key).cursor_pointer().text_size(ts("sm")).line_height(1.45).text_color(statusOf("done").fg)
+    .when(hot, (el) => el.underline())
+    .tooltip(url)
+    .on_hover((on, cx) => view.setHoverLink(on ? key : null, cx))
+    .on_click((_e, cx) => view.openLink(url, cx))
+    .child(url));
+}
+
+// Message text as written: a line break is a line break, a blank line a gap,
+// "- " / "* " lines are bullets and "1." / "(1)" lines numbered items, indented.
+// A message's lines, read once per text and kept (a thread is redrawn many
+// times a second while it animates, and long pastes made that too slow: Herdr
+// interrupted the render and kept showing the last frame).
+const PARSED = new Map();
+function parseLines(text) {
+  const key = String(text || "");
+  const hit = PARSED.get(key);
+  if (hit) return hit;
+  const out = [];
+  for (const raw of key.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) {
+      if (out.length && out[out.length - 1].kind !== "gap") out.push({ kind: "gap" });
+      continue;
+    }
+    let m = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (m) { out.push({ kind: "item", marker: "•", body: m[1], links: splitLinks(m[1]).some((p) => p.url) }); continue; }
+    m = /^\s*(\d+\.|\(\d+\))\s+(.*)$/.exec(line);
+    if (m) { out.push({ kind: "item", marker: m[1], body: m[2], links: splitLinks(m[2]).some((p) => p.url) }); continue; }
+    const links = splitLinks(line).some((p) => p.url);
+    // Plain lines in a row without links share one text element.
+    const prev = out[out.length - 1];
+    if (!links && prev && prev.kind === "text" && !prev.links) prev.body += "\n" + line;
+    else out.push({ kind: "text", body: line, links });
+  }
+  if (PARSED.size > 400) PARSED.delete(PARSED.keys().next().value);
+  PARSED.set(key, out);
+  return out;
+}
+
+// How many lines of a message show before "Show all".
+const LINES_SHOWN = 24;
+
+function messageText(view, text, mid) {
+  const lines = parseLines(text);
+  const count = lines.reduce((n, l) => n + (l.kind === "text" ? l.body.split("\n").length : 1), 0);
+  const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
+  let shown = lines;
+  if (!open && count > LINES_SHOWN) {
+    shown = [];
+    let left = LINES_SHOWN;
+    for (const l of lines) {
+      if (left <= 0) break;
+      if (l.kind === "text") {
+        const parts = l.body.split("\n");
+        shown.push(parts.length > left ? { ...l, body: parts.slice(0, left).join("\n") } : l);
+        left -= Math.min(parts.length, left);
+      } else {
+        shown.push(l);
+        left -= 1;
+      }
+    }
+  }
+  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(l.body));
+  return v_flex().w_full().gap(1)
+    .children(shown.map((l, n) => {
+      if (l.kind === "gap") return div().h(8);
+      if (l.kind === "item") {
+        return h_flex().w_full().gap(6).pl(10).items_start()
+          .child(div().flex_none().min_w(14).text_size(ts("sm")).line_height(1.45).text_color(C.dim).child(l.marker))
+          .child(div().flex_1().min_w(0).child(body(l, n)));
+      }
+      return body(l, n);
+    }))
+    .when(count > LINES_SHOWN, (el) => el.child(stop(div().id(`more-${safeId(mid)}`).cursor_pointer().text_size(ts("xs")).font_weight(700).text_color(C.soft)
+      .on_click((_e, cx) => view.toggleLines(`${mid}:${String(text || "").length}`, cx))
+      .child(open ? "Show less" : `Show all ${count} lines`))));
+}
+
+function messageBubble(view, m, i, thread) {
+  if (consoleFrame()) return consoleRow(view, m, i, thread);
+  if (neon()) return neonRow(view, m, i, thread);
+  if (crt()) return crtRow(view, m, i, thread);
+  const who = speaker(m.from);
+  const isResult = m.kind === "result";
+  const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
+  return h_flex().id(`msg-${i}`).w_full().gap(10).items_start()
+    .child(div().flex_none().size(30).rounded(15).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
+      .when(!!who.art, (el) => el.child(image(art(who.art)).w(26).h(30)))
+      .when(!who.art, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child("you"))))
+    .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
+      .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
+      .child(h_flex().gap(8).items_center()
+        .child(consoleFrame()
+          ? div().px(8).h(16).flex().items_center().rounded(8).bg(bar(fnv(String(m.from)) % 4)).text_size(ts("xs")).font_weight(900).text_color(C.bg).child(truncate(who.label, 24).toUpperCase())
+          : div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
+        .child(div().px(5).h(18).flex().items_center().rounded(4).border(1).border_color((KIND_COLOR[m.kind] || KIND_COLOR.note)())
+          .text_size(ts("xs")).font_weight(800).text_color((KIND_COLOR[m.kind] || KIND_COLOR.note)()).child(m.kind.toUpperCase()))
+        .when(m.failed === true, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(C.bad).child("NOT SENT")))
+        .when(isResult, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(resultColor).child(String(m.state || "done").toUpperCase())))
+        .child(div().flex_1())
+        .child(div().text_size(ts("xs")).text_color(C.dim).child(ago(m.at))))
+      .child(messageText(view, m.text, `m${i}`))
+      .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
+}
+
+// Console-style message rows (a theme's threads.frame "console"). Each member keeps
+// one bar colour for the whole thread, picked by member order (the owner, then
+// the members), so a reply never changes anyone's colour. The person ("you")
+// has a colour of their own and is mirrored to the right.
+function memberColor(thread, from) {
+  if (from === "you") return neon() ? statusOf("blocked").fg : statusOf("done").fg;
+  const order = [thread?.from, ...(thread?.members || [])].filter((a, n, all) => a && a !== "you" && all.indexOf(a) === n);
+  const at = order.indexOf(from);
+  return bar(at >= 0 ? at : fnv(String(from)));
+}
+
+function kindPill(m) {
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const strong = m.kind === "result" || failed;
+  const color = failed ? C.bad
+    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("working").fg)
+      : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return div().flex_none().px(8).h(18).flex().items_center().rounded(9).bg(color).text_size(ts("xs")).font_weight(strong ? 900 : 800).text_color(C.bg).child(word);
+}
+
+const CONSOLE_BLACK = "#000000";
+
+// A kind as a bracket tag, [ASK], [RESULT · FAILED], in the kind's colour.
+function bracketTag(m) {
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const color = failed ? C.bad
+    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("working").fg)
+      : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 600).text_color(color).child(`[${word}]`);
+}
+
+// Retro's CRT rows: the name, time and kind in amber monospace on the glass,
+// a faint amber rule down the left, and the text below in the normal font.
+function crtRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const amber = bar(0);
+  const who = speaker(m.from);
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(10).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
+    .child(h_flex().gap(8).items_center()
+      .child(div().min_w(0).truncate().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(amber).child(`${mine ? "<" : ">"} ${String(who.plain || who.label).toUpperCase()}`))
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 500).text_color(failed ? C.bad : amber).child(`[${word}]`))
+      .child(div().flex_1())
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(alpha(amber, "99")).child(ago(m.at))))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
+}
+
+// Cyberpunk's neon rows: a square box with one cut corner and a 1 px border in
+// the speaker's colour, a faint second border as its glow, the name in
+// monospace capitals after "//" with a glitch offset, and the kind in brackets.
+// The person's own messages sit to the right.
+function neonRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const col = memberColor(thread, m.from);
+  const who = speaker(m.from);
+  const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
+  const inner = v_flex().relative().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
+    .child(h_flex().gap(8).items_center().pr(8)
+      .child(glitch(name, col, "md"))
+      .child(div().flex_1())
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(C.dim).child(ago(m.at)))
+      .child(bracketTag(m)))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
+    .child(cutCorner(col, C.card, 10));
+  // One box: the 1 px border with a faint fill as its glow, and one cut corner.
+  // The indent is a spacer beside it, and the box takes the rest (flex_1,
+  // min_w(0)), so both edges stay inside the frame on either side.
+  const box = inner.flex_1().bg(alpha(col, "12"));
+  const gap = div().flex_none().w(36);
+  return h_flex().id(`msg-${i}`).w_full().items_start()
+    .when(mine, (el) => el.child(gap).child(box))
+    .when(!mine, (el) => el.child(box).child(gap));
+}
+
+function consoleRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const col = memberColor(thread, m.from);
+  const who = speaker(m.from);
+  const term = mine ? null : terminals().find((t) => t && t.address === m.from);
+  const helper = !!(term && term.parent);
+  // The name bar: the plain name in uppercase, a small "helper" tag after it.
+  const name = h_flex().flex_none().max_w(180).h(22).px(8).gap(5).items_center().bg(col)
+    .when(!mine, (el) => el.rounded_tl(12))
+    .when(mine, (el) => el.rounded_tr(12))
+    .child(div().min_w(0).truncate().text_size(ts("md")).font_weight(900).text_color(CONSOLE_BLACK).child(String(who.plain || who.label).toUpperCase()))
+    .when(helper, (el) => el.child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(CONSOLE_BLACK).opacity(0.6).child("helper")));
+  // The inner corner where the name bar meets the rule: the bar's colour with a
+  // black quarter circle cut out of it below the rule, so the two read as one.
+  const joint = div().flex_none().w(10).h(22).bg(col)
+    .child(div().w(10).h(18).mt(4).bg(CONSOLE_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+  const time = div().flex_none().text_size(ts("xs")).text_color(C.dim).child(ago(m.at));
+  const top = h_flex().w_full().h(22).items_start().gap(0)
+    .when(!mine, (el) => el.child(name).child(joint).child(div().flex_1().min_w(8).h(4).bg(col)).child(h_flex().pl(6).gap(6).items_center().child(time).child(kindPill(m))))
+    .when(mine, (el) => el.child(h_flex().pr(6).gap(6).items_center().child(kindPill(m)).child(time)).child(div().flex_1().min_w(8).h(4).bg(col)).child(joint).child(name));
+  // Below it: the arm, a second inner corner where the arm meets the name bar,
+  // and the text straight on black about 8 px from the arm.
+  const corner = div().absolute().top(0).w(10).h(10).bg(col).when(!mine, (el) => el.left(14)).when(mine, (el) => el.right(14))
+    .child(div().size_full().bg(CONSOLE_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+  const arm = div().flex_none().w(14).min_h(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
+  const text = v_flex().flex_1().min_w(0).gap(4).py(6).when(!mine, (el) => el.pl(10)).when(mine, (el) => el.pr(10))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
+  const below = h_flex().relative().w_full().items_stretch()
+    .when(!mine, (el) => el.child(arm).child(text))
+    .when(mine, (el) => el.child(text).child(arm))
+    .child(corner);
+  return v_flex().id(`msg-${i}`).w_full().child(top).child(below);
+}
+
+// The Threads dialog: every conversation on the left, the chosen one on the right.
+// The dialog is a window the person can drag; this draws it plus a grip in the
+// bottom-right corner that resizes it. While dragging, an outline and a readout
+// show the size it will take on release (the window itself is reopened then;
+// Herdr has no live resize, and an outline larger than the window is clipped).
+export function drawThreads(view) {
+  const to = view.sizing?.to;
+  return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+    .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
+    .on_window_mouse_up("left", () => view.endSizing())
+    .child(threadsBody(view))
+    .when(!!to, (el) => el.child(div().absolute().top(0).left(0).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
+    .when(!!to, (el) => el.child(div().absolute().bottom(34).right(12).px(6).py(2).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.ink).child(`${to.w} × ${to.h}`)))
+    .child(div().id("threads-grip").absolute().bottom(0).right(0).w(22).h(22).flex().items_end().justify_end().cursor_nwse_resize()
+      .tooltip("Drag to resize")
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        view.startSizing(e, cx);
+      })
+      .child(div().pr(5).pb(2).text_size(ts("sm")).text_color(C.dim).child("◢")));
+}
+
+// Who an @ can name: the thread's members first, then every other live
+// terminal. Read from Herdr's own lists; nothing is run.
+// What to show dimmed after a name: an agent's tab, a helper's parent
+// ("of Bo"), else the address.
+function mentionHint(address) {
+  const agent = agents().find((a) => a.address === address);
+  if (agent && agent.tab_name) return String(agent.tab_name);
+  const pane = panes().find((p) => p.terminal === address);
+  if (pane) {
+    for (const sp of spaces()) {
+      const tab = (sp.tabs || []).find((t) => t.id === pane.tab);
+      if (tab && tab.name) return String(tab.name);
+    }
+  }
+  const term = terminals().find((t) => t && t.address === address);
+  if (term && term.parent) return `of ${speaker(String(term.parent)).plain}`;
+  return address;
+}
+
+export function mentionCandidates(thread) {
+  const out = [];
+  const seen = new Set();
+  const add = (address) => {
+    if (!address || address === "you" || seen.has(address)) return;
+    seen.add(address);
+    const who = speaker(address);
+    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) });
+  };
+  for (const m of thread?.members || []) add(m);
+  for (const a of agents()) add(a.address);
+  for (const p of panes()) if (p.terminal) add(p.terminal);
+  for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
+  return out;
+}
+
+function mentionMenu(view, input) {
+  const mt = view.mention;
+  if (!mt || !mt.items.length || (mt.input || view.threadInput) !== input) return null;
+  return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
+    .children(mt.items.map((it, i) => h_flex().id(`mention-${i}`).on_mouse_down("left", (_e, cx) => { view.menuPress = Date.now(); cx.stop_propagation(); }).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
+      .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
+      .on_click((_e, cx) => view.acceptMention(i, cx))
+      .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
+      .child(div().flex_1().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(it.hint || it.address))));
+}
+
+const plusButton = (view) => iconButton("threads-new", "mods/office/plus.svg", "New thread", (cx) => view.openNewThread(cx));
+
+const formLabel = (text) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text);
+const fieldLook = (el) => el.px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
+
+// A new conversation: a topic, who it is with (@names, the same list as the
+// reply box), and an optional first message.
+function newThreadForm(view) {
+  const f = view.newForm;
+  const key = (id, label, bg, ink, action) => skinKey(div().id(id).on_click((_e, cx) => action(cx)), { go: bg === C.accent, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, label, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer().child(label));
+  return v_flex().flex_1().min_h(0).p(16).gap(8).overflow_y_scrollbar()
+    .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child("New thread"))
+    .child(formLabel("Topic"))
+    .child(stop(div().child(fieldLook(Input.new(view.newTopic).id("new-topic").h(30)))))
+    .child(formLabel("With (optional)"))
+    .child(stop(div()
+      .when(!!view.withFocus, (e2) => e2.track_focus(view.withFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
+      .child(fieldLook(Input.new(view.newWith).id("new-with").h(30)))))
+    .when(!!view.mention && view.mention.items.length > 0 && view.mention.input === view.newWith, (el) => el.child(mentionMenu(view, view.newWith)))
+    .child(formLabel("First message (optional)"))
+    .child(stop(div().child(fieldLook(Textarea.new(view.newFirst).id("new-first").py(6)))))
+    .when(!!f.note, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed|^Nobody|^Give/.test(f.note) ? C.bad : C.dim).child(f.note)))
+    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("The send prop is off: the first message is saved, not typed into anyone.")))
+    .child(h_flex().gap(8)
+      .child(key("new-start", "Start", C.accent, C.accentInk, (cx) => view.startNewThread(cx)))
+      .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));
+}
+
+const chosenThread = (view, list) => list.find((t) => t.id === view.chosenId()) || list[0] || null;
+
+const EMPTY_THREADS = () => v_flex().p(20).gap(8)
+  .child(div().text_size(ts("sm")).text_color(C.soft).child("No conversations yet."))
+  .child(div().text_size(ts("sm")).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo."));
+
+// The console-style frame some themes give the Threads view (theme.json
+// "threads"): elbow bars, pill buttons, uppercase titles, speaker pills.
+// Message bodies stay plain.
+const frameOf = () => threadsFrame();
+const consoleFrame = () => (frameOf()?.frame === "console" ? frameOf() : null);
+const neon = () => (frameOf()?.frame === "neon" ? frameOf() : null);
+const crt = () => (frameOf()?.frame === "crt" ? frameOf() : null);
+const MONO = "Geist Mono";
+const bar = (n) => {
+  const f = frameOf();
+  const bars = f ? f.bars : [];
+  return bars.length ? bars[n % bars.length] : C.chip;
+};
+// Neon pieces (Cyberpunk's "neon" frame). GPUI has no clipping or rotation, so
+// a cut corner is faked: a triangle in the background colour laid over the
+// box's corner, and a diagonal line in the neon colour across it. The glow is a
+// second, faint border around the first; the glitch is the same text twice
+// more, offset by a pixel in cyan and magenta, behind it.
+const alpha = (hex, a) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + a : hex);
+const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).w(size).h(size)
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-fill.svg").size(size).text_color(under)))
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-line.svg").size(size).text_color(color)));
+const glitch = (text, color, size) => div().relative().flex_none()
+  .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
+  .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
+const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
+  .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
+
+// The same frame pieces for the rest of the office (theme.json threads.frame
+// is the office's frame): the rail's buttons and the boxes the mod draws (the
+// lounge, the rooms, the agent card). Null without a frame, so plain themes
+// keep their look. The picture inside the boxes is left alone.
+// A rail button: { style(el), ink, mono, corner }. `go` is Hire.
+function railSkin({ on = false, go = false, color = null, fill = null, under = C.header } = {}) {
+  const f = frameOf()?.frame;
+  if (f === "console") {
+    const bg = fill || (go ? C.accent : color || (on ? bar(0) : bar(1)));
+    return { style: (el) => el.rounded(12).bg(bg).hover((x) => x.bg(C.ink)), ink: go && !fill ? C.accentInk : C.bg, mono: false, corner: null };
+  }
+  if (f === "neon") {
+    const col = go ? C.accent : color || (on ? bar(1) : bar(0));
+    return { style: (el) => el.relative().border(1).border_color(col).bg(fill || alpha(col, on || go ? "33" : "14")).hover((x) => x.bg(alpha(col, "44"))), ink: fill ? C.bg : col, mono: true, corner: cutCorner(col, under, 7) };
+  }
+  if (f === "crt") {
+    const amber = bar(0);
+    const col = color || amber;
+    return { style: (el) => el.rounded(4).border(1).border_color(alpha(col, on || go || color ? "ff" : "77")).bg(fill || (go ? C.accent : on ? alpha(col, "33") : "#00000000")).hover((x) => x.bg(alpha(col, "44"))), ink: fill ? C.bg : go ? C.accentInk : col, mono: true, corner: null };
+  }
+  return null;
+}
+
+// Any button the mod draws, in the frame's style when the theme has one, else
+// `plain(base)`. `content(sk)` gives the children, drawn in sk.ink (and the
+// frame's monospace when it has one). opts: railSkin's, plus h and px.
+function skinKey(base, opts, content, plain) {
+  const sk = railSkin(opts);
+  if (!sk) return stop(plain(base));
+  let el = sk.style(base.h(opts.h || 22).px(opts.px ?? 8).flex().flex_none().items_center().justify_center().gap(5)).cursor_pointer();
+  for (const c of content(sk)) el = el.child(c);
+  if (sk.corner) el = el.child(sk.corner);
+  return stop(el);
+}
+
+// A label in a skinned key.
+const skinText = (sk, text, size = "sm", weight = 700) => div().text_size(ts(size)).font_weight(weight).text_color(sk.ink).when(sk.mono, (el) => el.font_family(MONO)).child(text);
+
+// Faint scanlines for a crt box, as an absolute layer behind its content.
+const scanlines = (n, color) => v_flex().absolute().top(0).left(0).size_full().gap(2).overflow_hidden()
+  .children(Array.from({ length: n }, (_, k) => div().flex_none().w_full().h(1).bg(alpha(color, "10"))));
+
+// A box the mod draws: frame look on an (absolute or relative) box. `n` picks
+// the bar colour, `under` is the colour behind the box (for a neon cut corner).
+// Returns the element, so a caller can keep chaining.
+function frameBox(el, n, under) {
+  const f = frameOf()?.frame;
+  if (f === "console") {
+    return el.rounded(10).rounded_tl(22).border(0).border_t(6).border_l(12).border_color(bar(n));
+  }
+  if (f === "neon") {
+    const col = bar(n);
+    return el.rounded(0).border(1).border_color(col)
+      .child(div().absolute().top(3).left(3).right(3).bottom(3).border(1).border_color(alpha(col, "33")))
+      .child(cutCorner(col, under, 14));
+  }
+  if (f === "crt") {
+    return el.rounded(6).border(1).border_color(alpha(bar(0), "99"));
+  }
+  return el;
+}
+
+const pill = (el, n) => el.h(22).px(10).flex().items_center().justify_center().rounded(11).bg(bar(n)).hover((x) => x.bg(C.ink));
+
+const headButton = (id, label, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
+  (sk) => [skinText(sk, label.toUpperCase(), "sm", 800)],
+  (el) => el.px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).child(label));
+
+// Same footprint as the × beside it, with a drawn icon instead of a glyph.
+const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
+  (sk) => [svg(icon).size(14).text_color(sk.ink)],
+  (el) => el.px(6).h(22).flex().items_center().cursor_pointer().child(svg(icon).size(16).text_color(C.dim)));
+
+// The armed state names its thread, so a press aimed at the wrong one shows.
+const deleteButton = (view, armed, thread) => skinKey(div().id("thread-delete").tooltip(armed ? `Delete "${truncate(String(thread?.topic || thread?.id || "this thread"), 40)}" for good? Press again` : "Delete thread").on_click((_e, cx) => view.deleteThread(cx)),
+  { color: C.bad, fill: armed ? C.bad : null, under: C.bg },
+  (sk) => [svg("mods/office/trash.svg").size(14).text_color(sk.ink)],
+  (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
+
+// The shown thread's title, renamed in place: double-click it or press the
+// pencil; Enter or leaving the field saves, Esc cancels.
+function threadTitle(view, chosen) {
+  if (view.renaming === chosen.id && view.titleInput) {
+    return stop(div().flex_1().min_w(0)
+      .when(!!view.titleFocus, (el) => el.track_focus(view.titleFocus).on_key_down((e, cx) => view.titleKey(e, cx)))
+      .child(Input.new(view.titleInput).id("thread-title-edit").h(26).px(6).rounded(4).border(1).border_color(neon() ? bar(1) : crt() ? bar(0) : C.line).bg(C.input).text_size(ts("md")).font_weight(700).text_color(C.ink)));
+  }
+  const text = consoleFrame() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
+  return h_flex().flex_1().min_w(0).gap(4).items_center()
+    .child(stop(div().id("thread-title").min_w(0).truncate().cursor_text().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0)))
+      .tooltip("Double-click to rename")
+      .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
+      .child(text)))
+    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
+}
+
+const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
+
+// The bottom padding is a last child of its own, not padding on the box:
+// scroll_to_item reveals a child, so scrolling to this spacer reaches the
+// real end (the box's own padding and gap would be left out of view).
+// Only the newest messages are drawn (view.messageWindow), with a row that
+// shows older ones, so a long thread stays inside Herdr's render budget.
+const messagesArea = (view, chosen) => {
+  const { start } = view.messageWindow(chosen);
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+    .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
+      .hover((x) => x.bg(C.hover))
+      .on_click((_e, cx) => view.showOlder(chosen.id, cx))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 40)} older (${start} hidden)`)))))
+    .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .child(div().id("thread-end").flex_none().h(4)));
+};
+
+function replyBox(view) {
+  const sendOn = shared("office.allowSend") === true;
+  return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
+    .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
+    .child(h_flex().gap(consoleFrame() ? 0 : 8).when(consoleFrame(), (el) => el.items_stretch()).when(!consoleFrame(), (el) => el.items_center())
+      .when(!!neon(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(800).text_color(bar(1)).child(">_")))
+      .when(!!crt(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(bar(0)).child(">")))
+      .when(consoleFrame(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
+      .child(stop(div().flex_1().min_w(0)
+        .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      .when(consoleFrame(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
+      .when(!!neon(), (el) => el.child(stop(neonBox(div().id("thread-send"), C.accent, C.card).h(30).px(12).cursor_pointer()
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accent).child("SEND")))))
+      .when(!!crt(), (el) => el.child(stop(div().id("thread-send").h(30).px(12).flex().items_center().rounded(4).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accentInk).child("SEND")))))
+      .when(!consoleFrame() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
+              .tooltip("Send (Enter)")
+              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
+    .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
+      .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
+}
+
+// The frame around a Threads view. Plain: a title bar over the body. Console: an
+// elbow (a cap on the top bar running down into the side bar), a title in the
+// top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
+// panel beside segmented side bars. `narrow` is the docked column.
+function threadsFrameView({ id, title, left = [], right = [], body, narrow = false }) {
+  if (crt()) {
+    const amber = bar(0);
+    // Faint scanlines on the dark glass, behind everything in the body.
+    const lines = v_flex().absolute().top(0).left(0).size_full().gap(2).overflow_hidden()
+      .children(Array.from({ length: 360 }, (_, n) => div().id(`scan-${n}`).flex_none().w_full().h(1).bg(alpha(amber, "10"))));
+    return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
+      .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(amber, "55"))
+        .child(div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`))
+        .children(left)
+        .child(div().flex_1())
+        .child(h_flex().gap(4).items_center().children(right)))
+      .child(div().relative().flex_1().min_h(0).rounded(10).border(1).border_color(alpha(amber, "55")).bg("#0c0903").overflow_hidden()
+        .child(lines)
+        .child(v_flex().relative().size_full().child(body)));
+  }
+  if (neon()) {
+    return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
+      .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(bar(0), "66"))
+        .child(glitch(`// ${String(title).toUpperCase()}`, bar(1), "lg"))
+        .children(left)
+        .child(div().flex_1())
+        .child(h_flex().gap(4).items_center().children(right)))
+      .child(div().relative().flex_1().min_h(0).border(1).border_color(bar(0)).bg(C.card)
+        .child(v_flex().size_full().child(body))
+        .child(cutCorner(bar(0), C.bg, 14)));
+  }
+  if (!consoleFrame()) {
+    return v_flex().id(id).size_full().bg(C.card).text_color(C.ink)
+      .child(h_flex().justify_between().items_center().px(narrow ? 12 : 16).h(narrow ? 40 : 48).border_b(1).border_color(C.line)
+        .child(h_flex().gap(6).items_center().min_w(0).child(div().text_size(ts("lg")).font_weight(800).child(title)).children(left))
+        .child(h_flex().gap(narrow ? 2 : 4).items_center().children(right)))
+      .child(body);
+  }
+  const side = narrow ? 34 : 64;
+  return v_flex().id(id).size_full().p(6).bg(C.bg).text_color(C.ink)
+    .child(h_flex().h(30).items_center().gap(6)
+      .child(div().w(side).h_full().rounded_tl(20).bg(bar(0)))
+      .child(div().flex_none().px(2).text_size(ts("lg")).font_weight(800).text_color(bar(0)).child(String(title).toUpperCase()))
+      .children(left)
+      .child(div().flex_1().min_w(8).h(14).rounded_r(7).bg(bar(1)))
+      .child(h_flex().gap(4).items_center().children(right)))
+    .child(h_flex().flex_1().min_h(0).gap(6)
+      .child(v_flex().w(side).flex_none().h_full().gap(4)
+        .child(div().flex_1().min_h(10).bg(bar(0)))
+        .child(div().h(46).flex_none().bg(bar(2)))
+        .child(div().h(70).flex_none().rounded_bl(20).bg(bar(3))))
+      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(CONSOLE_BLACK)
+        .child(body)));
+}
+
+function threadsBody(view) {
+  const list = threadsShared();
+  const chosen = view.withPending(chosenThread(view, list));
+  const right = [
+    ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
+    headButton("threads-close", "×", "Close", () => view.closeHire()),
+  ];
+  const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view)], right, body });
+  if (view.newForm) return frame(newThreadForm(view));
+  if (!list.length) return frame(EMPTY_THREADS());
+  const look = chosen ? threadLook(chosen) : null;
+  if (chosen) view.followNewest(chosen);
+  const armed = !!chosen && view.deleteArmed === chosen.id;
+  return frame(h_flex().flex_1().min_h(0).size_full()
+    .child(stop(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
+      .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view))))))
+    .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
+      .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
+        .child(h_flex().gap(8).items_center()
+          .child(threadTitle(view, chosen))
+          .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
+          .child(deleteButton(view, armed, chosen)))
+        .child(threadMeta(chosen)))
+      .child(messagesArea(view, chosen))
+      .child(replyBox(view)))));
+}
+
+// The Threads tab of the panel column: narrow, so one panel at a time. The list,
+// and a press opens that thread full width with a back arrow to the list.
+export function drawThreadsDocked(view) {
+  const list = threadsShared();
+  const chosen = view.withPending(list.find((t) => t.id === shared("office.threadDockedOn")) || null);
+  const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
+  if (!chosen) {
+    const body = view.newForm
+      ? newThreadForm(view)
+      : list.length
+        ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
+        : EMPTY_THREADS();
+    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout()], body, narrow: true });
+  }
+  view.followNewest(chosen);
+  const look = threadLook(chosen);
+  const armed = view.deleteArmed === chosen.id;
+  const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
+  const topic = threadTitle(view, chosen);
+  const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
+  if (!consoleFrame()) {
+    const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
+      .child(threadMeta(chosen));
+    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).child(messagesArea(view, chosen)).child(replyBox(view));
+  }
+  const body = v_flex().size_full()
+    .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
+      .child(h_flex().gap(8).items_center().child(topic).child(status))
+      .child(threadMeta(chosen)))
+    .child(messagesArea(view, chosen))
+    .child(replyBox(view));
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
+}
+
+// ----------------------------------------------------------------------------
 
 // Shown when macOS will not let Herdr read the focused terminal's folder
 // (access.js). A click opens the dialog with what to do.
@@ -229,8 +974,8 @@ function accessWarning(view) {
     .hover((s) => s.bg(C.hover))
     .tooltip("Why Files and Changes are off, and how to turn them on")
     .on_click(() => view.openAccessHelp())
-    .child(div().text_size(12).font_weight(700).text_color(color).child("⚠"))
-    .child(div().text_size(12).text_color(color).child(`Herdr can't read ${truncate(folder, 18)}`)));
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).child("⚠"))
+    .child(div().text_size(ts("sm")).text_color(color).child(`Herdr can't read ${truncate(folder, 18)}`)));
 }
 
 // The dialog behind that warning: what is wrong, and the steps that fix it.
@@ -238,27 +983,27 @@ export function drawAccess(view) {
   const folder = dirBase(props()?.dir || "") || "this folder";
   const color = statusOf("blocked").fg;
   const step = (n, text) => h_flex().gap(10).items_start()
-    .child(div().flex_none().w(20).h(20).flex().items_center().justify_center().rounded(10).bg(C.chip).text_size(11).font_weight(700).text_color(C.ink).child(String(n)))
-    .child(div().flex_1().min_w(0).text_size(12).line_height(1.45).text_color(C.ink).child(text));
-  const key = (id, label, bg, ink, action) => stop(div().id(id).px(12).h(30).flex().items_center().rounded(8).bg(bg).text_size(12).font_weight(700).text_color(ink).cursor_pointer()
-    .on_click((_e, cx) => action(cx))
-    .child(label));
+    .child(div().flex_none().w(20).h(20).flex().items_center().justify_center().rounded(10).bg(C.chip).text_size(ts("xs")).font_weight(700).text_color(C.ink).child(String(n)))
+    .child(div().flex_1().min_w(0).text_size(ts("sm")).line_height(1.45).text_color(C.ink).child(text));
+  const key = (id, label, bg, ink, action) => skinKey(div().id(id).on_click((_e, cx) => action(cx)), { go: bg === C.accent, under: C.card, h: 30, px: 12 },
+    (sk) => [skinText(sk, label, "sm", 700)],
+    (el) => el.px(12).h(30).flex().items_center().rounded(8).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer().child(label));
   return v_flex().id("office-access").size_full().p(18).gap(12).bg(C.card).text_color(C.ink)
     .child(h_flex().justify_between().items_center()
       .child(h_flex().gap(8).items_center()
-        .child(div().text_size(16).font_weight(800).text_color(color).child("⚠"))
-        .child(div().text_size(16).font_weight(800).child(`Herdr can't read ${truncate(folder, 22)}`)))
-      .child(stop(div().id("access-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
-    .child(div().text_size(12).line_height(1.45).text_color(C.soft).child("macOS is keeping the Herdr app out of this folder, so the Files and Changes panels can only show it as empty. Your terminals and agents are not affected: they run in Herdr Core, which has its own access."))
+        .child(div().text_size(ts("lg")).font_weight(800).text_color(color).child("⚠"))
+        .child(div().text_size(ts("lg")).font_weight(800).child(`Herdr can't read ${truncate(folder, 22)}`)))
+      .child(skinKey(div().id("access-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
+    .child(div().text_size(ts("sm")).line_height(1.45).text_color(C.soft).child("macOS is keeping the Herdr app out of this folder, so the Files and Changes panels can only show it as empty. Your terminals and agents are not affected: they run in Herdr Core, which has its own access."))
     .child(v_flex().gap(10)
       .child(step(1, "Open System Settings, then Privacy & Security, then Full Disk Access."))
       .child(step(2, "Turn on Herdr. If it is not in the list, press + and choose Herdr from your Applications folder."))
       .child(step(3, "Restart Herdr. macOS only applies the change when Herdr starts again. Your terminals keep running.")))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(C.dim).child("Files and Changes come back here on their own within half a minute of Herdr getting access."))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("Files and Changes come back here on their own within half a minute of Herdr getting access."))
     .child(h_flex().gap(8)
       .child(key("access-open", "Open Full Disk Access", C.chip, C.ink, (cx) => view.openFullDisk(cx)))
-      .child(key("access-restart", "Restart Herdr", "#2f6d4f", "#e9fff3", () => run("app.restart"))));
+      .child(key("access-restart", "Restart Herdr", C.accent, C.accentInk, () => run("app.restart"))));
 }
 
 // Herdr's own Files and Changes panels, beside the terminals: a layout with a
@@ -288,9 +1033,10 @@ function panelButtons() {
   if (!shown.length) return null;
   return h_flex().gap(4).items_center().children(shown.map((p) => {
     const on = !panel.hidden && body.active === p.id;
-    return stop(h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().rounded(6).cursor_pointer()
-      .bg(on ? C.pick : C.chip)
-      .hover((s) => s.bg(C.hover))
+    const sk = railSkin({ on });
+    const ink = sk ? sk.ink : on ? C.ink : C.soft;
+    const base = h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().cursor_pointer();
+    return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
       .tooltip(on ? `Hide ${p.label}` : `Show ${p.label}`)
       .on_click(() => {
         if (on) run("layout.hide", { id: "panel" });
@@ -299,8 +1045,9 @@ function panelButtons() {
           run("layout.show", { id: "panel" });
         }
       })
-      .child(svg(p.icon).size(13).text_color(on ? C.ink : C.soft))
-      .child(div().text_size(12).text_color(on ? C.ink : C.soft).child(p.label)));
+      .child(svg(p.icon).size(13).text_color(ink))
+      .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child(p.label))
+      .when(!!sk?.corner, (el) => el.child(sk.corner)));
   }));
 }
 
@@ -308,17 +1055,20 @@ function panelButtons() {
 // the floor, down brings it back. The hover tooltip and the screen-reader
 // label say which.
 function floorToggle(view) {
-  const collapsed = typeof view.floorIsCollapsed === "function" && view.floorIsCollapsed();
-  const spec = floorToggleSpec(collapsed);
-  const color = collapsed ? "#e0a15a" : C.ink;
-  return stop(div().id("floor-toggle").size(24).flex().items_center().justify_center().rounded(6).cursor_pointer()
-    .role("button")
-    .accessibility_label(spec.label)
-    .tooltip(spec.label)
-    .bg(collapsed ? "#3a2c18" : C.chip)
-    .hover((s) => s.bg(collapsed ? "#4a3820" : C.hover))
-    .on_click(() => view.toggleFloor())
-    .child(svg(spec.icon).size(14).text_color(color)));
+  const pos = typeof view.railPos === "function" ? view.railPos() : 1;
+  const arrow = (id, glyph, tip, dir, can) => {
+    const sk = railSkin({});
+    const base = div().id(id).w(22).h(24).flex().items_center().justify_center()
+      .role("button").accessibility_label(tip).tooltip(tip);
+    const styled = sk ? sk.style(base) : base.rounded(6).bg(C.chip);
+    return stop(styled
+      .when(can, (el) => el.cursor_pointer().when(!sk, (e2) => e2.hover((s) => s.bg(C.hover))).on_click(() => view.moveRail(dir)))
+      .child(div().text_size(ts("xs")).text_color(sk ? sk.ink : can ? C.ink : C.dim).when(!can, (el) => el.opacity(0.5)).child(glyph))
+      .when(!!sk?.corner, (el) => el.child(sk.corner)));
+  };
+  return h_flex().gap(2).items_center()
+    .child(arrow("rail-up", "▲", "More terminal", -1, pos > 0))
+    .child(arrow("rail-down", "▼", "More office", 1, pos < 2));
 }
 
 export function drawPane(view) {
@@ -331,13 +1081,13 @@ export function drawPane(view) {
     .on_hover((on, cx) => { view.hovered = on; cx.notify(); })
     .on_click(() => run("pane.focus", { pane: pane.pane }))
     .when(!!pane.program, (el) => el.child(iconOf(pane.program, 14)))
-    .child(div().font_weight(700).text_size(12).text_color(C.ink).child(truncate(name, 22)))
+    .child(div().font_weight(700).text_size(ts("sm")).text_color(C.ink).child(truncate(name, 22)))
     .child(div().flex_1())
-    .when(!!meta.branch, (el) => el.child(div().text_size(11).text_color(C.soft).child(truncate(meta.branch, 24))))
-    .when(!!meta.dir, (el) => el.child(div().text_size(11).text_color(C.dim).child(meta.dir)))
-    .when(meta.files > 0, (el) => el.child(div().text_size(11).font_weight(700).text_color(meta.conflicts > 0 ? "#ef6b43" : C.soft).child(dirtBadge(meta.files))))
-    .when(meta.used != null, (el) => el.child(div().text_size(11).font_weight(700).text_color(HEAD_TINT[pressure(meta.used)] || C.dim).child(headBadge(meta.used))))
-    .when(!!st, (el) => el.child(div().px(6).h(18).flex().items_center().rounded(5).text_size(10).font_weight(700).text_color(st.fg).child(st.label)))
+    .when(!!meta.branch, (el) => el.child(div().text_size(ts("xs")).text_color(C.soft).child(truncate(meta.branch, 24))))
+    .when(!!meta.dir, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child(meta.dir)))
+    .when(meta.files > 0, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(meta.conflicts > 0 ? "#ef6b43" : C.soft).child(dirtBadge(meta.files))))
+    .when(meta.used != null, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(HEAD_TINT[pressure(meta.used)] || C.dim).child(headBadge(meta.used))))
+    .when(!!st, (el) => el.child(div().px(6).h(18).flex().items_center().rounded(5).text_size(ts("xs")).font_weight(700).text_color(st.fg).child(st.label)))
     .when(view.hovered, (el) => el
       .child(paneButton(`split-${safeId(pane.pane)}`, "split", () => run("pane.split", { pane: pane.pane, direction: "right" })))
       .child(paneButton(`zoom-${safeId(pane.pane)}`, pane.zoomed ? "unzoom" : "zoom", () => run("pane.zoom", { pane: pane.pane })))
@@ -345,7 +1095,7 @@ export function drawPane(view) {
 }
 
 function paneButton(id, label, action) {
-  return stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(10).text_color(C.soft).cursor_pointer()
+  return stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
     .hover((s) => s.bg(C.hover))
     .on_click((_e, cx) => { cx.stop_propagation(); action(); })
     .child(label));
@@ -675,6 +1425,14 @@ function cardShell() {
 // when the card is taller than the floor. Built like the floor's own scroll:
 // a box with a fixed size (top to bottom of the floor) holding a full-size
 // scroller, so the card inside keeps its natural height.
+// The card's ×. In a neon frame the card's cut corner is drawn under the
+// card's content, so it never covers the button.
+function cardClose(view) {
+  return skinKey(div().id("detail-close").tooltip("Close").on_click((_e, cx) => view.clear(cx)), { under: C.card, px: 7 },
+    (sk) => [skinText(sk, "×", "md", 700)],
+    (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
+}
+
 function cardFrame(view, body) {
   return div().absolute().right(12).top(12).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
@@ -683,7 +1441,9 @@ function cardFrame(view, body) {
         .on_click((_e, cx) => cx.stop_propagation())
         .on_mouse_down_out((_e, cx) => view.clear(cx))
         .bg(C.card).border(1).border_color(C.line)
-        .child(body)));
+        .when(!!crt(), (el) => el.relative().overflow_hidden().child(scanlines(220, bar(0))))
+        .when(!!frameOf(), (el) => frameBox(el.relative(), 1, C.floor))
+        .child(div().relative().child(body))));
 }
 
 const helperBusy = (h) => h.status === "working" || (!!h.command && h.status !== "blocked" && h.status !== "done");
@@ -694,18 +1454,18 @@ const helperColor = (h) => (h.status === "blocked" ? statusOf("blocked").fg : he
 // The helpers section of an agent's card: one row each; a row drills in.
 function helperRows(helpers, view) {
   return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(10).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
     .children(helpers.map((h) => stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(h.parent, h.address, cx); })
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
-        .child(div().text_size(11).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
-        .child(div().font_family("Geist Mono").text_size(9).text_color(C.soft).child(h.command ? truncate(h.command, 22) : "—")))
+        .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
+        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child(h.command ? truncate(h.command, 22) : "—")))
       .child(v_flex().items_end()
-        .child(div().text_size(9).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
-        .child(div().text_size(9).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
-      .child(div().text_size(11).text_color(C.dim).child("›")))));
+        .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
+        .child(div().text_size(ts("xs")).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("›")))));
 }
 
 // One helper's own card, reached from its parent's. ← goes back.
@@ -713,18 +1473,20 @@ function helperCard(parent, h, model, view) {
   const id = safeId(h.address);
   return cardShell()
     .child(h_flex().items_center().gap(8)
-      .child(stop(div().id("detail-back").px(4).cursor_pointer().text_color(C.soft).on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }).child("←")))
+      .child(skinKey(div().id("detail-back").on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }), { under: C.card, px: 6 },
+        (sk) => [skinText(sk, "←", "sm", 700)],
+        (el) => el.px(4).cursor_pointer().text_color(C.soft).child("←")))
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
       .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(14).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
-        .child(div().text_size(11).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
-      .child(stop(div().id("detail-close").px(6).cursor_pointer().text_color(C.dim).on_click((_e, cx) => view.clear(cx)).child("×"))))
+        .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
+        .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
+      .child(cardClose(view)))
     .child(line("helper of", parent.name))
     .child(line("status", `${helperWord(h)} for ${formatDuration(h.statusMs) || "0s"}`))
     .child(line("program", h.programName || "—"))
     .child(line("running", h.command || "—"))
     .when(!!h.notAllowed, (el) => el.child(v_flex().gap(4).mt(2).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
-      .child(div().text_size(11).font_weight(700).text_color("#ffb4b4").child(`Started against the rules: ${h.notAllowed}.`))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4").child(`Started against the rules: ${h.notAllowed}.`))
       .child(h_flex().gap(6)
         .child(wideKey(`allow-${id}`, "Allow this one", C.good, (cx) => view.allowHelper(h.address, cx)))
         .child(wideKey(`deny-${id}`, "End it", C.bad, (cx) => view.endHelper(h.address, cx))))))
@@ -737,7 +1499,7 @@ function helperCard(parent, h, model, view) {
         .child(wideKey(`end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(h.address, cx)))
         .child(wideKey(`end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)))
       : h_flex().child(wideKey(`end-${id}`, "End", C.bad, (cx) => view.endHelper(h.address, cx))))
-    .when(!!view.note, (el) => el.child(div().text_size(11).text_color(C.bubbleInk).child(view.note)));
+    .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
 }
 
 function detailCard(model, view) {
@@ -755,9 +1517,9 @@ function detailCard(model, view) {
     .child(h_flex().items_center().gap(8)
       .child(image(art(`${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}`)).w(36).h(42))
       .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(14).font_weight(800).text_color(C.ink).child(`${truncate(person.name, 20)}  ${person.programName}`))
-        .child(div().text_size(11).font_weight(700).text_color(st.fg).child(st.label)))
-      .child(stop(div().id("detail-close").px(6).cursor_pointer().text_color(C.dim).on_click((_e, cx) => view.clear(cx)).child("×"))))
+        .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(`${truncate(person.name, 20)}  ${person.programName}`))
+        .child(div().text_size(ts("xs")).font_weight(700).text_color(st.fg).child(st.label)))
+      .child(cardClose(view)))
     .child(renameRow("name", person.name === person.castName ? person.name : `${person.name} (${person.castName})`, `rename-agent-${id}`,
       () => view.renameAgent(person.address)))
     .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
@@ -772,12 +1534,12 @@ function detailCard(model, view) {
     .when(person.status === "blocked", (el) => el.child(askBlock(person, model, view, id)))
     .when(view.replyFor === person.address && !!view.replyInput, (el) => el.child(
       v_flex().gap(6).mt(4)
-        .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))
+        .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
     .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view)))
     .child(exitRow(person, helpers, view, id))
-    .when(!!view.note, (el) => el.child(div().text_size(11).text_color(C.bubbleInk).child(view.note)));
+    .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
 }
 
 // The other end of + Hire, last on the card. Two presses: the first says what
@@ -798,8 +1560,8 @@ function exitRow(person, helpers, view, id) {
   const plan = exitPlan(person, spaces());
   if (plan?.kind === "space") warn.unshift(`It is the last pane in ${truncate(plan.name || "its space", 18)}: the space closes too.`);
   return base
-    .child(div().text_size(11).text_color("#ffb4b4").child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))
-    .children(warn.map((w) => div().text_size(10).text_color(C.soft).child(w)))
+    .child(div().text_size(ts("xs")).text_color("#ffb4b4").child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))
+    .children(warn.map((w) => div().text_size(ts("xs")).text_color(C.soft).child(w)))
     .child(h_flex().gap(6).items_center()
       .child(wideKey(`exit-ok-${id}`, plan?.kind === "space" ? "Exit and close the space" : "Exit (ends its terminal)", C.bad, (cx) => view.exitAgent(person, cx)))
       .child(wideKey(`exit-no-${id}`, "Cancel", C.dim, (cx) => view.cancelExit(cx))));
@@ -813,20 +1575,20 @@ function askBlock(person, model, view, id) {
   const choice = person.choice;
   const armed = view.trust && view.trust.address === person.address ? view.trust : null;
   const block = v_flex().gap(4).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(10).font_weight(700).text_color(C.bubbleInk).child("stuck on"))
-    .child(div().text_size(12).text_color(C.ink).child(person.ask ? truncate(person.ask, 160) : "could not spot the question"));
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.bubbleInk).child("stuck on"))
+    .child(div().text_size(ts("sm")).text_color(C.ink).child(person.ask ? truncate(person.ask, 160) : "could not spot the question"));
   if (person.askCommand && person.askCommand.length) {
     const box = v_flex().mt(2).px(6).py(4).rounded(4).bg(C.screen).border(1).border_color(C.line);
     for (const [i, row] of person.askCommand.entries()) {
-      box.child(div().font_family("Geist Mono").text_size(11).text_color(i ? C.soft : C.ink).child(truncate(row, 90)));
+      box.child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(i ? C.soft : C.ink).child(truncate(row, 90)));
     }
     block.child(box);
   }
   if (person.said && person.said.length) {
-    block.child(div().mt(2).text_size(10).font_weight(700).text_color(C.dim).child("last said"));
-    for (const said of person.said) block.child(div().text_size(11).text_color(C.soft).child(truncate(said, 120)));
+    block.child(div().mt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child("last said"));
+    for (const said of person.said) block.child(div().text_size(ts("xs")).text_color(C.soft).child(truncate(said, 120)));
   }
-  if (!choice) return block.child(div().text_size(10).text_color(C.dim).child("reading their screen…"));
+  if (!choice) return block.child(div().text_size(ts("xs")).text_color(C.dim).child("reading their screen…"));
   block.child(h_flex().gap(6).mt(4).flex_wrap().children([
     wideKey(`card-y-${id}`, "Y", C.good, (cx) => view.answer(person.address, "approve", cx)),
     wideKey(`card-n-${id}`, "N", C.bad, (cx) => view.answer(person.address, "deny", cx)),
@@ -839,7 +1601,7 @@ function askBlock(person, model, view, id) {
         .child(wideKey(`card-A-no-${id}`, "Cancel", C.dim, (cx) => view.cancelTrust(cx)))
       : wideKey(`card-A-${id}`, `A always · ${truncate(choice.always.label, 30)}`, "#ffd27a", (cx) => view.armTrust(person.address, cx)));
   }
-  return block.child(div().text_size(9).text_color(C.dim).child(model.allowSend
+  return block.child(div().text_size(ts("xs")).text_color(C.dim).child(model.allowSend
     // The keys each button sends stay visible, just out of the buttons.
     ? `press Y or N · Y sends ${keyWords(choice.approve)} · N sends ${keyWords(choice.deny)}`
     : `Y ${keyWords(choice.approve)} · N ${keyWords(choice.deny)} · sending is off, buttons focus only`));
@@ -850,9 +1612,9 @@ function choices(id, options, current, label, pick) {
   return h_flex().gap(3).flex_wrap().children(options.map((opt) => {
     const on = opt === current;
     return stop(div().id(`${id}-${opt}`).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
-      .bg(on ? "#2f6d4f" : C.card).border(1).border_color(on ? C.good : C.line)
-      .text_size(10).font_weight(on ? 700 : 500).text_color(on ? "#e9fff3" : C.soft)
-      .hover((s2) => s2.bg(on ? "#2f6d4f" : C.chip))
+      .bg(on ? C.accent : C.card).border(1).border_color(on ? C.good : C.line)
+      .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.accentInk : C.soft)
+      .hover((s2) => s2.bg(on ? C.accent : C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); pick(opt, cx); })
       .child(label(opt)));
   }));
@@ -869,33 +1631,33 @@ function permsBlock(person, model, view, id) {
   const hireWord = { off: "Off", helpers: "Helpers" };
   const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
   return v_flex().gap(5).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(10).font_weight(700).text_color(C.dim).child("permissions"))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
     .child(h_flex().gap(8).items_center()
-      .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("hire"))
+      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("hire"))
       .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx)))
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
-        .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(11).text_color(C.soft).cursor_pointer()
+        .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
-        .child(div().text_size(11).font_weight(700).text_color(C.ink).child(`${p.max}`))
-        .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(11).text_color(C.soft).cursor_pointer()
+        .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${p.max}`))
+        .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(MAX_LIMIT, p.max + 1) }, cx); }).child("+"))))))
     .child(h_flex().gap(8).items_center()
-      .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("talk"))
+      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
       .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))
     .when(outside.length > 0, (el) => el.child(v_flex().gap(4).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
-      .child(div().text_size(10).font_weight(700).text_color("#ffb4b4")
+      .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4")
         .child(`Its labels also say: ${outside.join(", ")}. Not set on this card, so not counted.`))
       .child(h_flex().gap(6)
         .child(wideKey(`perm-keep-${id}`, "Keep it", C.good, (cx) => view.keepOutside(person.address, cx)))
         .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))))
-    .child(div().text_size(9).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
 }
 
 // Pick a look: the seven blobs, the current one ringed. Clicking one gives it
 // to this agent; whoever had it gets the next free one.
 function lookRow(person, view) {
   return h_flex().gap(8).items_center()
-    .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child("look"))
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("look"))
     .child(h_flex().flex_1().gap(2).children(CAST.map((cast, i) => {
       const on = cast.id === person.cast;
       return stop(div().id(`look-${safeId(person.address)}-${cast.id}`).w(24).h(26).rounded(6).cursor_pointer()
@@ -909,26 +1671,25 @@ function lookRow(person, view) {
 // A card row with a Rename key: Herdr asks for the new name.
 function renameRow(k, v, id, action) {
   return h_flex().gap(8).items_center()
-    .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child(k))
-    .child(div().flex_1().text_size(11).text_color(C.ink).child(truncate(String(v ?? "—"), 22)))
-    .child(stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(10).text_color(C.soft).cursor_pointer()
-      .hover((s) => s.bg(C.hover))
-      .on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); })
-      .child("Rename")));
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child(k))
+    .child(div().flex_1().text_size(ts("xs")).text_color(C.ink).child(truncate(String(v ?? "—"), 22)))
+    .child(skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); }), { under: C.card, h: 18, px: 6 },
+      (sk) => [skinText(sk, "Rename", "xs", 600)],
+      (el) => el.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.bg(C.hover)).child("Rename")));
 }
 
 // Keys in a fixed-width column so every value starts at the same x.
 function line(k, v) {
   return h_flex().gap(8)
-    .child(div().w(64).flex_none().text_size(11).text_color(C.dim).child(k))
-    .child(div().flex_1().text_size(11).text_color(C.ink).child(truncate(String(v ?? "—"), 28)));
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child(k))
+    .child(div().flex_1().text_size(ts("xs")).text_color(C.ink).child(truncate(String(v ?? "—"), 28)));
 }
 
 function wideKey(id, label, color, action) {
-  return stop(div().id(id).px(6).h(20).flex().items_center().rounded(4).bg("#241e12").border(1).border_color(color)
-    .text_size(10).font_weight(700).text_color(color).cursor_pointer()
-    .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
-    .child(label));
+  return skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(cx); }), { color, under: C.card, h: 20, px: 6 },
+    (sk) => [skinText(sk, label, "xs", 700)],
+    (el) => el.px(6).h(20).flex().items_center().rounded(4).bg("#241e12").border(1).border_color(color)
+      .text_size(ts("xs")).font_weight(700).text_color(color).cursor_pointer().child(label));
 }
 
 // The backdrop pictures are drawn on this canvas (see make-starship-art.mjs).
@@ -980,8 +1741,8 @@ export function drawFloor(model, view) {
     .on_mouse_up("left", (_e, cx) => view.dropDesk(cx))
     .on_hover((on, cx) => { if (!on) view.cancelDeskDrag(cx); })
     .when(!!drag, (el) => el.cursor_grabbing())
-    .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge))
-    .child(div().absolute().left(scene.lounge.x + 12).top(scene.lounge.y + 8).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
+    .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge).when(!!frameOf(), (el) => frameBox(el, 0, C.floor)))
+    .child(div().absolute().left(scene.lounge.x + (consoleFrame() ? 24 : 12)).top(scene.lounge.y + (consoleFrame() ? 10 : 8)).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
     // The coffee machine stands on a small table.
     .child(div().absolute().left(scene.coffee.x - 6).top(scene.coffee.y + scene.coffee.h - 6).w(scene.coffee.w + 12).h(7).rounded(2).bg(C.desk))
     .child(div().absolute().left(scene.coffee.x - 2).top(scene.coffee.y + scene.coffee.h + 1).w(5).h(26).bg(C.deskFront))
@@ -1029,7 +1790,8 @@ export function drawFloor(model, view) {
     }
     world.child(div().absolute().left(rug.x).top(rug.y)
       .when(rug.last, (el) => el.right(12)).when(!rug.last, (el) => el.w(rug.w))
-      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge)));
+      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge))
+      .when(!!frameOf(), (el) => frameBox(el, (scene.rugs.indexOf(rug) + 1), C.floor)));
     // The back wall: one long panel across the room behind the back row, its ends
     // curving forward, built from thin slices along its outline. An odd number of
     // equal slices, so the panel and its seams mirror about the room's middle.
@@ -1055,7 +1817,7 @@ export function drawFloor(model, view) {
         world.child(div().absolute().left(x).top(top + 14).w(slice + 1).h(1.6 + step).bg(C.aftGlow).opacity(0.55));
       }
     }
-    world.child(div().absolute().left(rug.x + 12).top(rug.y + 6).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    world.child(div().absolute().left(rug.x + (consoleFrame() ? 24 : 12)).top(rug.y + (consoleFrame() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
     // A bridge room has its own viewscreen at the front of the room.
     if (rug.screen && hasArt("viewscreen")) {
       world.child(image(art("viewscreen")).absolute().left(rug.screen.x).top(rug.screen.y).w(rug.screen.w).h(rug.screen.h));
@@ -1168,17 +1930,17 @@ export function drawHire(view) {
   const catalog = Array.isArray(view.catalog) ? view.catalog : null;
   return v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
-      .child(div().text_size(16).font_weight(800).child("Hire"))
-      .child(stop(div().id("hire-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
-    .child(div().text_size(12).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
-    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
-    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
+      .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
+      .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
+    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
 function catalogBody(catalog, view) {
-  if (view.catalogError) return div().text_size(12).text_color(C.bad).child(view.catalogError);
-  if (!catalog) return div().text_size(12).text_color(C.dim).child("Looking up agents…");
+  if (view.catalogError) return div().text_size(ts("sm")).text_color(C.bad).child(view.catalogError);
+  if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
   const missing = catalog.filter((a) => a && !a.installed);
   // A plain shell first: cd wherever you want, then start the agent yourself.
@@ -1186,23 +1948,23 @@ function catalogBody(catalog, view) {
   const terminal = stop(h_flex().id("hire-terminal").h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
     .hover((s) => s.bg(C.chip))
     .on_click(() => view.pickTerminal())
-    .child(div().size(16).text_size(13).font_weight(700).text_color(C.soft).child(">_"))
-    .child(div().text_size(13).font_weight(600).child("Terminal"))
-    .child(div().text_size(11).text_color(C.dim).child("pick your own directory"))
+    .child(div().size(16).text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"))
+    .child(div().text_size(ts("sm")).font_weight(600).child("Terminal"))
+    .child(div().text_size(ts("sm")).text_color(C.dim).child("pick your own directory"))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(C.good).child("open")));
+    .child(div().text_size(ts("sm")).text_color(C.good).child("open")));
   const rows = [terminal, ...installed.map((agent, i) => stop(h_flex().id(`hire-${i}`).h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
     .hover((s) => s.bg(C.chip))
     .on_click(() => view.pickAgent(agent))
     .child(iconOf(agent, 16) || div().size(16))
-    .child(div().text_size(13).font_weight(600).child(agent.name || agent.key || "agent"))
+    .child(div().text_size(ts("sm")).font_weight(600).child(agent.name || agent.key || "agent"))
     .child(div().flex_1())
-    .child(div().text_size(11).text_color(C.good).child("start"))))];
+    .child(div().text_size(ts("sm")).text_color(C.good).child("start"))))];
   for (const agent of missing.slice(0, 6)) {
     rows.push(h_flex().h(32).px(8).items_center().gap(8)
-      .child(div().text_size(12).text_color(C.dim).child(agent.name || agent.key || "agent"))
+      .child(div().text_size(ts("sm")).text_color(C.dim).child(agent.name || agent.key || "agent"))
       .child(div().flex_1())
-      .child(div().text_size(11).text_color(C.faint).child("not installed")));
+      .child(div().text_size(ts("sm")).text_color(C.faint).child("not installed")));
   }
   return v_flex().gap(4).children(rows);
 }
@@ -1214,15 +1976,16 @@ export function drawStandup(view) {
   const names = idle.map((a) => personName(a, null, castByIndex(casts[a.address])));
   return v_flex().id("office-standup").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(h_flex().justify_between().items_center()
-      .child(div().text_size(16).font_weight(800).child("Standup"))
-      .child(stop(div().id("standup-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
-    .child(div().text_size(12).text_color(C.soft).child(idle.length ? `Idle: ${names.join(", ")}` : "Nobody is idle."))
-    .child(div().text_size(12).text_color(send ? C.bubbleInk : C.dim).child(send
+      .child(div().text_size(ts("lg")).font_weight(800).child("Standup"))
+      .child(skinKey(div().id("standup-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(idle.length ? `Idle: ${names.join(", ")}` : "Nobody is idle."))
+    .child(div().text_size(ts("sm")).text_color(send ? C.bubbleInk : C.dim).child(send
       ? "This types the same line into each idle terminal."
       : "Sending is off. Set the floor prop send to true after you have checked it. Nothing is typed."))
-    .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
-    .child(stop(div().id("standup-send").px(12).h(32).flex().items_center().rounded(8).bg(send ? "#2f6d4f" : C.chip).text_color(send ? "#e9fff3" : C.dim).font_weight(700).cursor_pointer()
-      .on_click((_e, cx) => view.sendStandup(cx))
-      .child(send ? `Send to ${idle.length}` : "Sending is off")))
-    .when(!!view.note, (el) => el.child(div().text_size(12).text_color(C.bubbleInk).child(view.note)));
+    .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+    .child(skinKey(div().id("standup-send").on_click((_e, cx) => view.sendStandup(cx)), { go: send, color: send ? null : C.dim, under: C.card, h: 32, px: 12 },
+      (sk) => [skinText(sk, send ? `Send to ${idle.length}` : "Sending is off", "sm", 700)],
+      (el) => el.px(12).h(32).flex().items_center().rounded(8).bg(send ? C.accent : C.chip).text_color(send ? C.accentInk : C.dim).font_weight(700).cursor_pointer()
+        .child(send ? `Send to ${idle.length}` : "Sending is off")))
+    .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
 }

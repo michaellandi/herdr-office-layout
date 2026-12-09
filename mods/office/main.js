@@ -1638,7 +1638,7 @@ export default class Office extends View {
     if (!thread || !this.pending.length) return thread;
     const now = Date.now();
     this.pending = this.pending.filter((p) => {
-      if (now - p.at > 60000) return false;
+      if (!p.failed && now - p.at > 60000) return false;
       if (p.id !== thread.id) return true;
       return !thread.messages.slice(p.base).some((m) => m.from === "you" && m.text === p.msg.text);
     });
@@ -1966,6 +1966,9 @@ export default class Office extends View {
     });
   }
 
+  // Send: the box is cleared, the message is shown and scrolled to in this frame,
+  // and office-say runs behind it. If it fails, the message stays with a "not
+  // sent" mark and its text goes back into the box.
   sayInThread(cx) {
     const chosen = this.currentThread();
     const text = String(this.threadInput.value() || "").trim();
@@ -1973,22 +1976,28 @@ export default class Office extends View {
     const kind = threadState(chosen) === "waiting" ? "answer" : "note";
     const live = shared("office.allowSend") === true;
     const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
+    this.pending = this.pending.filter((p) => !(p.failed && p.id === chosen.id));
+    this.threadNote = live ? "" : "Saved, not delivered (the send prop is off).";
+    this.sentIn = chosen.id;
+    const entry = this.addPending(chosen, kind, text);
+    this.threadInput.set_value("");
+    this.mention = null;
+    cx.notify();
     cx.spawn(async (cx2) => {
-      // Remembered until the poll shows the thread has grown (see followNewest).
-      this.sentIn = chosen.id;
-      const entry = this.addPending(chosen, kind, text);
-      cx2.notify();
-      const sent = await this.threadAction(cx2, args, live ? "" : "Saved, not delivered (the send prop is off).");
-      if (!sent) {
+      try {
+        await this.officeSay(args);
+      } catch (e) {
+        entry.failed = true;
+        entry.msg = { ...entry.msg, failed: true };
         this.sentIn = null;
         this.chase = null;
-        this.pending = this.pending.filter((p) => p !== entry);
+        this.threadNote = `Failed: ${e.message}`;
+        if (!String(this.threadInput.value() || "").trim()) this.threadInput.set_value(text);
         cx2.notify();
+        return;
       }
-      if (sent) {
-        this.threadInput.set_value("");
-        cx2.notify();
-      }
+      this.pollThreads(cx2);
+      cx2.notify();
     });
   }
 

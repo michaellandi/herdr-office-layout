@@ -184,7 +184,15 @@ export default class Office extends View {
       // While a sent message is being chased, press scroll_to_item again until the
       // last row is really in view: a request is consumed once, after layout, and
       // is lost if the row was not laid out yet.
-      cx.timer.every(150, (cx2) => this.chaseNewest(cx2));
+      // The "jump to newest" button: shown while the list is not at its end,
+      // with a count of messages that came in meanwhile (per thread).
+      this.jumpShow = false;
+      this.jumpLit = false;
+      this.unseen = {};
+      cx.timer.every(150, (cx2) => {
+        this.chaseNewest(cx2);
+        this.watchEnd(cx2);
+      });
       this.replyPrev = "";
       this.shiftDown = false;
       this.modsLive = false;
@@ -1816,6 +1824,7 @@ export default class Office extends View {
       // A message the person just sent is scrolled to wherever the view was.
       go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 24;
       if (this.sentIn === thread.id) this.sentIn = null;
+      if (!go) this.unseen[thread.id] = (this.unseen[thread.id] || 0) + (count - this.scrolledCount);
     }
     if (this.scrolledFor !== thread.id && this.olderShown) this.olderShown = {};
     this.scrolledFor = thread.id;
@@ -1930,6 +1939,40 @@ export default class Office extends View {
   }
 
   // The thread the dialog is showing (the same pick drawThreads makes).
+  // Every tick: is the shown thread's list at its end (the same test as the
+  // follow code, 24 px of slack)? The button appears at opacity 0 and is lit on
+  // the next tick, so its transition fades it in.
+  watchEnd(cx) {
+    const t = this.currentThread();
+    let show = false;
+    if (t && this.scrolledFor === t.id) {
+      const h = this.messagesScroll;
+      const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 24;
+      if (atEnd && this.unseen[t.id]) {
+        this.unseen[t.id] = 0;
+        cx.notify();
+      }
+      show = !atEnd;
+    }
+    if (show !== this.jumpShow) {
+      this.jumpShow = show;
+      this.jumpLit = false;
+      cx.notify();
+    } else if (show && !this.jumpLit) {
+      this.jumpLit = true;
+      cx.notify();
+    }
+  }
+
+  jumpToNewest(cx) {
+    const t = this.currentThread();
+    if (!t) return;
+    this.unseen[t.id] = 0;
+    this.messagesScroll.scroll_to_item(this.messageWindow(t).endIndex);
+    this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+    cx.notify();
+  }
+
   currentThread() {
     return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: shared("office.threadDockedOn"), chosen: this.chosenId() });
   }

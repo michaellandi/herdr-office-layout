@@ -806,9 +806,33 @@ const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child
 // real end (the box's own padding and gap would be left out of view).
 // Only the newest messages are drawn (view.messageWindow), with a row that
 // shows older ones, so a long thread stays inside Herdr's render budget.
+// Jump to newest: one floating button over the bottom of the list, drawn only
+// while the list is not at its end. Shows "↓ N new" when messages came in
+// while scrolled up.
+function jumpButton(view, chosen) {
+  const n = (view.unseen && view.unseen[chosen.id]) || 0;
+  const label = n > 0 ? `${n} new` : null;
+  const tip = n > 0 ? `Jump to the newest (${n} new)` : "Jump to the newest";
+  const button = skinKey(h_flex().id("thread-jump").tooltip(tip).on_click((_e, cx) => view.jumpToNewest(cx)), { color: C.accent, under: C.card, h: 28, px: label ? 12 : 8 },
+    (sk) => [svg("mods/office/arrow-down.svg").size(14).text_color(sk.ink), ...(label ? [skinText(sk, label, "xs", 800)] : [])],
+    (el) => el.h(28).px(label ? 12 : 7).gap(5).items_center().rounded(14).bg(C.card).border(1).border_color(C.accent).shadow_md().cursor_pointer()
+      .hover((x) => x.bg(C.hover))
+      .child(svg("mods/office/arrow-down.svg").size(14).text_color(C.accent))
+      .when(!!label, (e2) => e2.child(div().text_size(ts("xs")).font_weight(800).text_color(C.accent).child(label))));
+  return h_flex().id("thread-jump-wrap").absolute().left(0).right(0).bottom(10).justify_center()
+    .opacity(view.jumpLit ? 1 : 0).transition("opacity", 180)
+    .child(button);
+}
+
 const messagesArea = (view, chosen) => {
   const { start } = view.messageWindow(chosen);
-  return stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return div().relative().flex_1().min_h(0).w_full()
+    .child(messagesList(view, chosen, start))
+    .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen)));
+};
+
+const messagesList = (view, chosen, start) => {
+  return stop(v_flex().id("thread-messages").size_full().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))

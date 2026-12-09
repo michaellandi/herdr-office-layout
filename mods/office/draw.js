@@ -315,7 +315,28 @@ function messageBubble(m, i) {
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
+// The dialog is a window the person can drag; this draws it plus a grip in the
+// bottom-right corner that resizes it. While dragging, an outline and a readout
+// show the size it will take on release (the window itself is reopened then;
+// Herdr has no live resize, and an outline larger than the window is clipped).
 export function drawThreads(view) {
+  const to = view.sizing?.to;
+  return div().id("office-threads-root").relative().size_full().rounded(10).border(1).border_color(C.line).overflow_hidden()
+    .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
+    .on_window_mouse_up("left", () => view.endSizing())
+    .child(threadsBody(view))
+    .when(!!to, (el) => el.child(div().absolute().top(0).left(0).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
+    .when(!!to, (el) => el.child(div().absolute().bottom(34).right(12).px(6).py(2).rounded(6).bg(C.chip).text_size(10).text_color(C.ink).child(`${to.w} × ${to.h}`)))
+    .child(div().id("threads-grip").absolute().bottom(0).right(0).w(22).h(22).flex().items_end().justify_end().cursor_nwse_resize()
+      .tooltip("Drag to resize")
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        view.startSizing(e, cx);
+      })
+      .child(div().pr(5).pb(2).text_size(12).text_color(C.dim).child("◢")));
+}
+
+function threadsBody(view) {
   const list = threadsShared();
   const chosen = list.find((t) => t.id === view.threadId) || list[0] || null;
   const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
@@ -332,8 +353,8 @@ export function drawThreads(view) {
   const sendOn = shared("office.allowSend") === true;
   return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
     .child(h_flex().flex_1().min_h(0)
-      .child(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
-        .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view)))))
+      .child(stop(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
+        .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view))))))
       .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
         .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
           .child(h_flex().gap(8).items_center()
@@ -344,11 +365,11 @@ export function drawThreads(view) {
             .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
               .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
           .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))
-        .child(div().id("thread-messages").flex_1().min_h(0).overflow_y_scrollbar()
-          .child(v_flex().p(14).gap(10).children(chosen.messages.map((m, i) => messageBubble(m, i)))))
+        .child(stop(div().id("thread-messages").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().p(14).gap(10).children(chosen.messages.map((m, i) => messageBubble(m, i))))))
         .child(v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
           .child(h_flex().gap(8).items_center()
-            .child(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
+            .child(stop(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
             .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
               .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
           .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)

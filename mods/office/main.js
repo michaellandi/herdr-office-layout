@@ -35,6 +35,14 @@ const CAST_STORE = "office.cast.v1";
 const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
+const THREADS_SIZE_STORE = "office.threadsSize.v1";
+const THREADS_MIN = { w: 560, h: 360 };
+const THREADS_MAX = { w: 1800, h: 1200 };
+const THREADS_DEFAULT = { w: 860, h: 580 };
+const clampThreads = (w, h) => ({
+  w: Math.round(Math.min(THREADS_MAX.w, Math.max(THREADS_MIN.w, Number.isFinite(w) ? w : THREADS_DEFAULT.w))),
+  h: Math.round(Math.min(THREADS_MAX.h, Math.max(THREADS_MIN.h, Number.isFinite(h) ? h : THREADS_DEFAULT.h))),
+});
 const GRANT_STORE = "office.grants.v1";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
@@ -138,6 +146,9 @@ export default class Office extends View {
       });
     }
     if (this.role === "threads") {
+      const saved = shared("office.threadsSize");
+      this.winSize = clampThreads(saved?.w, saved?.h);
+      this.sizing = null;
       this.threadInput = InputState.new({ placeholder: "reply to this thread" });
       this.threadInput.on("submit", (_e, cx2) => this.sayInThread(cx2));
     }
@@ -160,8 +171,19 @@ export default class Office extends View {
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
       // Conversations between agents (threads.js), for the Threads view.
+      // The dialog cannot reach this copy's storage, so it hands its size over
+      // as shared state and the rail keeps it.
+      const savedSize = readJson(THREADS_SIZE_STORE);
+      if (savedSize) setShared("office.threadsSize", clampThreads(savedSize.w, savedSize.h));
       this.pollThreads(cx);
-      cx.timer.every(4000, (cx2) => this.pollThreads(cx2));
+      cx.timer.every(4000, (cx2) => {
+        const size = shared("office.threadsSize");
+        if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
+          this.threadsSizeSaved = JSON.stringify(size);
+          writeJson(THREADS_SIZE_STORE, size);
+        }
+        this.pollThreads(cx2);
+      });
       cx.spawn(async (cx2) => {
         for (;;) {
           let command = "";
@@ -1562,8 +1584,34 @@ export default class Office extends View {
     });
   }
 
-  openThreads() {
-    openOverlay({ mod: "office", props: { role: "threads" }, kind: "dialog", width: 860, height: 580, frame: "none" });
+  // A window, not a dialog: only windows can be dragged and remember where they
+  // were put. Opening the same key again replaces the open one in its place,
+  // which is how a resize takes effect (Herdr has no resize option).
+  openThreads(size) {
+    const saved = shared("office.threadsSize");
+    const { w, h } = size || clampThreads(saved?.w, saved?.h);
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none" });
+  }
+
+  startSizing(e, cx) {
+    this.sizing = { x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, to: { ...this.winSize } };
+    cx.notify();
+  }
+
+  moveSizing(e, cx) {
+    const s = this.sizing;
+    if (!s) return;
+    s.to = clampThreads(s.w + e.position.x - s.x, s.h + e.position.y - s.y);
+    cx.notify();
+  }
+
+  endSizing() {
+    const s = this.sizing;
+    if (!s) return;
+    this.sizing = null;
+    if (s.to.w === this.winSize.w && s.to.h === this.winSize.h) return;
+    setShared("office.threadsSize", s.to);
+    this.openThreads(s.to);
   }
 
   pickThread(id, cx) {

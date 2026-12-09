@@ -4,7 +4,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
-import { agents, spaces, panes } from "./source.js";
+import { agents, spaces, panes, terminals } from "./source.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
@@ -270,12 +270,22 @@ function threadsButton(view) {
 // terminals, otherwise a stable pick from the cast, so a name always has the
 // same face. "you" is the person.
 function speaker(name) {
-  if (name === "you") return { label: "you", art: null };
+  if (name === "you") return { label: "you", plain: "you", art: null };
   const casts = shared("office.cast") || {};
   const known = agents().find((a) => a.address === name);
   const cast = known ? castByIndex(casts[name]) : CAST[fnv(String(name)) % CAST.length];
-  const label = known ? personName(known, panes().find((p) => p.terminal === name), cast) : name;
-  return { label, art: `${cast.id}-sit` };
+  if (known) {
+    const plain = personName(known, panes().find((p) => p.terminal === name), cast);
+    return { label: plain, plain, art: `${cast.id}-sit` };
+  }
+  // No desk: a helper (a terminal started with `hc run`) is in terminals() with
+  // the name it was given, not in agents().
+  const term = terminals().find((t) => t && t.address === name);
+  if (term) {
+    const plain = String(term.name || name);
+    return { label: term.parent ? `Helper: ${plain}` : plain, plain, art: `${cast.id}-sit` };
+  }
+  return { label: name, plain: name, art: `${cast.id}-sit` };
 }
 
 function ago(at) {
@@ -376,15 +386,16 @@ export function drawThreads(view) {
 export function mentionCandidates(thread) {
   const out = [];
   const seen = new Set();
-  const add = (address, label) => {
+  const add = (address) => {
     if (!address || address === "you" || seen.has(address)) return;
     seen.add(address);
-    const name = String(label || address).trim().replace(/\s+/g, "-");
-    out.push({ address, label: String(label || address), name });
+    const who = speaker(address);
+    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-") });
   };
-  for (const m of thread?.members || []) add(m, speaker(m).label);
-  for (const a of agents()) add(a.address, speaker(a.address).label);
-  for (const p of panes()) if (p.terminal) add(p.terminal, p.name || p.program?.name || p.terminal);
+  for (const m of thread?.members || []) add(m);
+  for (const a of agents()) add(a.address);
+  for (const p of panes()) if (p.terminal) add(p.terminal);
+  for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
   return out;
 }
 

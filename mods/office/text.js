@@ -77,15 +77,6 @@ export function formatDuration(ms) {
   return `${hours}h${String(mins % 60).padStart(2, "0")}m`;
 }
 
-// Narrower than formatDuration, for the punch-clock chip.
-export function formatChip(ms) {
-  if (ms == null || !Number.isFinite(ms) || ms < 1000) return "0m";
-  const mins = Math.floor(ms / 60000);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  return `${hours}h${String(mins % 60).padStart(2, "0")}m`;
-}
-
 // Last path segment only. A working directory is an absolute path under
 // somebody's home, and this window gets looked at. Never return the rest.
 export function dirBase(cwd) {

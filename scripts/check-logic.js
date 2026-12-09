@@ -654,6 +654,9 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(bad.s, { working: "#00ff00" });
   assert.deepEqual(bad.assets, ["couch", "*-sit"]);
   assert.equal(T.cleanTheme({}, "bad id!", null), null);
+  // A swatch keeps up to four good colours and drops the rest.
+  assert.deepEqual(T.cleanTheme({ swatch: ["#ff2e93", "pink", 7, "#00e5ff", "#fcee09", "#120826", "#ffffff"] }, "sw", null).swatch, ["#ff2e93", "#00e5ff", "#fcee09", "#120826"]);
+  assert.deepEqual(T.cleanTheme({}, "nosw", null).swatch, []);
 
   const root = new URL("../mods/office/themes/", import.meta.url);
   const specs = [];

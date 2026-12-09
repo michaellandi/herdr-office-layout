@@ -318,8 +318,7 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-    const status = typeof shared("office.status") === "string" ? shared("office.status") : "";
-    const visible = all.filter((person) => matches(person, query, status));
+    const visible = all.filter((person) => matches(person, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
@@ -514,7 +513,6 @@ export default class Office extends View {
     const notes = notices({ people }).map((note) => ({ text: note.text, id: note.ids[0] || null }));
     setShared("office.meta", meta);
     setShared("office.notices", notes);
-    setShared("office.clock", this.clocks ? this.clocks.office() : null);
     setShared("office.cast", { ...this.casts });
     const blocked = people.filter((person) => person.status === "blocked").length;
     const title = blocked ? `Herdr Office · ${blocked} need you` : `Herdr Office · ${people.length} desks`;

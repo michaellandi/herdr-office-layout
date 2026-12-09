@@ -2,11 +2,11 @@
 import { K, MIN_K, setScale } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { run, shared, setShared, props, window as osWindow } from "herdr";
+import { run, shared, props, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, labelFor } from "./theme.js";
-import { truncate, formatDuration, formatChip, safeId, dirBase, fnv } from "./text.js";
+import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
 import { layoutFloor, COUCH_BOTTOM } from "./place.js";
@@ -30,59 +30,32 @@ function iconOf(program, size) {
   return program.tint ? svg(program.icon).size(size).text_color(C.soft) : image(program.icon).size(size);
 }
 
-function countChip(id, n, label, color, active, status) {
-  return stop(div().id(id).px(8).h(22).flex().items_center().gap(6).rounded(11)
-    .bg(active ? C.hover : C.chip)
-    .cursor_pointer()
-    .on_click(() => setShared("office.status", active ? "" : status))
-    .child(div().size(7).rounded(4).bg(color))
-    .child(div().text_size(11).font_weight(700).text_color(C.ink).child(String(n)))
-    .child(div().text_size(11).text_color(C.soft).child(label)));
+// The look and the desks list, at the right of the header.
+function themeButton(view) {
+  return stop(h_flex().id("theme-switch").px(8).h(24).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.hover))
+    .tooltip("Change the look")
+    .on_click((_e, cx) => view.openThemes(cx))
+    .child(div().text_size(11).text_color(C.soft).child(`◐ ${themeLabel(view.themeId())} ▾`)));
+}
+
+function desksButton(view) {
+  return stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.hover))
+    .on_click(() => view.openDesks())
+    .child(div().text_size(11).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`)));
 }
 
 export function drawHeader(view) {
-  const list = agents();
-  const counts = { working: 0, blocked: 0, done: 0, idle: 0, unsure: 0 };
-  for (const agent of list) {
-    const key = agent.status === "working" || agent.status === "blocked" || agent.status === "done" || agent.status === "idle" ? agent.status : "unsure";
-    counts[key] += 1;
-  }
-  const clock = shared("office.clock");
-  const status = typeof shared("office.status") === "string" ? shared("office.status") : "";
   const os = osWindow();
   const mac = os?.platform === "macos" && !os?.fullscreen;
-  const opened = clock?.opened ? new Date(clock.opened) : null;
-  const since = opened ? `${String(opened.getHours()).padStart(2, "0")}:${String(opened.getMinutes()).padStart(2, "0")}` : "--:--";
-  const now = new Date();
-  const hm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  const spent = clock?.spent || {};
-  const total = (spent.working || 0) + (spent.blocked || 0) + (spent.idle || 0) + (spent.done || 0) + (spent.unknown || 0);
-  const bar = (key, color) => {
-    const px = total > 0 ? Math.max(0, Math.round(86 * ((spent[key] || 0) / total))) : 0;
-    return px > 0 ? div().h(8).w(px).bg(color) : null;
-  };
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
     .when(mac, (el) => el.pl(78))
     .child(div().text_size(13).font_weight(800).child("HERDR OFFICE"))
-    .child(countChip("count-desks", withShells(list, panes(), spaces()).length, "desks", C.soft, false, ""))
-    .child(countChip("count-need", counts.blocked, "need you", statusOf("blocked").fg, status === "blocked", "blocked"))
-    .child(countChip("count-working", counts.working, "working", statusOf("working").fg, status === "working", "working"))
-    .child(countChip("count-done", counts.done, "done", statusOf("done").fg, status === "done", "done"))
-    .child(countChip("count-idle", counts.idle, "idle", statusOf("idle").fg, status === "idle", "idle"))
-    .child(countChip("count-unsure", counts.unsure, "unsure", statusOf("unsure").fg, status === "unsure", "unsure"))
-    .child(div().flex_1())
     .child(spaceButton(view))
-    .child(h_flex().id("punch").items_center().gap(8).px(8).h(28).rounded(8).bg(C.chip)
-      .child(div().text_size(10).text_color(C.dim).child(`since ${since}`))
-      .child(h_flex().w(86).h(8).rounded(4).overflow_hidden().bg("#0e141d").children([
-        bar("working", statusOf("working").fg),
-        bar("blocked", statusOf("blocked").fg),
-        bar("idle", statusOf("idle").fg),
-        bar("done", statusOf("done").fg),
-        bar("unknown", statusOf("unsure").fg),
-      ].filter(Boolean)))
-      .child(div().text_size(10).text_color(C.soft).child(`${formatChip(clock?.worked)} work · ${formatChip(clock?.waiting)} wait`)))
-    .child(div().text_size(12).text_color(C.soft).child(hm))
+    .child(div().flex_1())
+    .child(themeButton(view))
+    .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
@@ -155,10 +128,10 @@ export function drawThemes(view) {
     const c = { ...(base?.c || {}), ...(spec?.c || {}) };
     const s = { ...(spec?.s || {}) };
     const chip = (color) => div().w(10).h(14).rounded(2).bg(color).border(1).border_color("#00000033");
+    const colors = spec?.swatch?.length ? spec.swatch : [c.floor || C.floor, c.desk || C.desk, c.ink || C.ink, s.blocked || "#ffc14d"];
     const swatch = id === "auto"
       ? div().w(46).h(14).text_size(11).text_color(C.soft).child("◐")
-      : h_flex().gap(2).flex_none().w(46)
-        .child(chip(c.floor || C.floor)).child(chip(c.desk || C.desk)).child(chip(c.ink || C.ink)).child(chip(s.blocked || "#ffc14d"));
+      : h_flex().gap(2).flex_none().w(46).children(colors.map(chip));
     return stop(h_flex().id(`pick-theme-${safeId(id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(id === current ? C.chip : "#00000000")
       .hover((s2) => s2.bg(C.pick))
@@ -235,15 +208,6 @@ export function drawRail(view) {
       .on_click(() => view.openStandup())
       .child("Standup")))
     .child(div().flex_1())
-    .child(stop(h_flex().id("theme-switch").px(8).h(24).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(C.hover))
-      .tooltip("Change the look")
-      .on_click((_e, cx) => view.openThemes(cx))
-      .child(div().text_size(11).text_color(C.soft).child(`◐ ${themeLabel(view.themeId())} ▾`))))
-    .child(stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(C.hover))
-      .on_click(() => view.openDesks())
-      .child(div().text_size(11).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`))))
     .child(floorToggle(view));
 }
 

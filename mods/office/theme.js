@@ -111,7 +111,10 @@ export function cleanTheme(raw, id, dir) {
     }
   }
   const flat = (raw.scene && Array.isArray(raw.scene.flat) ? raw.scene.flat : []).filter((r) => typeof r === "string" && /^[a-z]{1,16}$/.test(r));
-  return { id: String(id), name, light: raw.light === true, c, s, assets, rugAlpha, arrange, arcDepth, props, flat, roomMix, aft, labels, dir: typeof dir === "string" ? dir : null };
+  // The look menu's colour chips: up to four, for a theme whose art carries
+  // colours its palette does not (Cyberpunk's pink lives in its SVGs).
+  const swatch = (Array.isArray(raw.swatch) ? raw.swatch : []).filter((v) => typeof v === "string" && HEX.test(v)).slice(0, 4);
+  return { id: String(id), name, light: raw.light === true, c, s, assets, rugAlpha, arrange, arcDepth, props, flat, roomMix, aft, labels, swatch, dir: typeof dir === "string" ? dir : null };
 }
 
 const ruleOf = (pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]*")}$`, "i");

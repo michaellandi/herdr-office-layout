@@ -1,5 +1,6 @@
 {
   "name": "Night office",
+  "swatch": ["#1a2030", "#6e5438", "#ffd9a0", "#9fd4ff"],
   "light": false,
   "colors": {
     "bg": "#12161d", "header": "#161b24", "floor": "#1a2030", "lounge": "#222838dd", "loungeEdge": "#343c52",

@@ -12,5 +12,6 @@
   "status": {
     "working": "#5ce08a", "blocked": "#ffc14d", "idle": "#8b97aa", "done": "#4fd6e8", "unsure": "#c48bff", "shell": "#9fb4c8"
   },
-  "assets": []
+  "scene": { "rugAlpha": 0.5 },
+  "assets": ["backdrop"]
 }

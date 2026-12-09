@@ -71,7 +71,7 @@ Each desk in a bridge room has a role, in the order people are listed: `helm` an
 
 ## Backdrops and room colors
 
-`backdrop` is how a theme gets a background, one per room, centered in it. Light has a daylight floor with sun coming in through tall windows. Retro terminal has a green phosphor grid with scanlines. Night office is the dark palette with a city skyline and a moon behind it. Starship has its deck and viewscreen. **Dark is the plain one**: no backdrop, just its colors. Use it, or copy `dark/theme.json`, when you do not want a picture behind your rooms.
+`backdrop` is how a theme gets a background, one per room, centered in it. Light has a daylight floor with sun coming in through tall windows. Retro terminal has a green phosphor grid with scanlines. Night office is the dark palette with a city skyline and a moon behind it. Starship has its deck and viewscreen. Dark has a calm night-office backdrop: a window wall with a soft city skyline, a dim moon and plant silhouettes, kept low in contrast so it stays behind the desks. To start a theme with no picture behind the rooms, copy `dark/theme.json` and remove `backdrop` from `assets` and the `rugAlpha` line.
 
 The stock room panels have dark blue and green tints made for the dark theme. `"scene": { "roomMix": { "to": "#eef2f9", "amount": 0.82 } }` pulls each room's color most of the way toward `to` (keeping a hint of its hue), so Light gets pale rooms and Retro green ones. `rugAlpha` makes the panels see-through so the backdrop shows.
 

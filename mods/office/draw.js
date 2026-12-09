@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import { run, shared, props, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
-import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, labelFor } from "./theme.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
@@ -308,8 +308,10 @@ function personToken(person, spot, model, view) {
   // without its resting arms; otherwise there would be four hands.
   const lounging = spot.where === "lounge";
   // On an errand they hold what they went for (a book from the shelf, a
-  // coffee from the machine); otherwise their usual lounge activity.
-  const activity = !lounging ? null : spot.errand ? spot.errand.carry || null : activityOf(person.address);
+  // coffee from the machine); otherwise their usual lounge activity. A lounge
+  // whose machine serves noodles hands out a bowl instead of the coffee.
+  const fetched = !lounging ? null : spot.errand ? spot.errand.carry || null : activityOf(person.address);
+  const activity = fetched === "coffee" && servesNow() === "noodles" ? "noodles" : fetched;
   const walking = !!spot.walk && spot.walk.moving;
   const pose = blocked ? "wave"
     : seated && person.status === "working" ? "type"

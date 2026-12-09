@@ -100,5 +100,32 @@ export function activityProp(kind, key) {
       .child(div().id(`glow-${key}`).absolute().left(1).top(2).w(8).h(11).rounded(1).bg("#8ec8ff")
         .loop("opacity", { from: 0.5, to: 1, period: 900 }));
   }
+  // A bowl of ramen held under the chin, from a lounge whose machine serves
+  // noodles (a theme's "serves"). The chopsticks dip into the bowl and lift a
+  // noodle, which stretches from their tips down to the broth: the two loops
+  // share a period, so the strand's top stays on the tips.
+  if (kind === "noodles") {
+    const NOODLE = "#f6dfa8";
+    return div().absolute().left(13).top(33).w(34).h(30)
+      // The bowl: its body, then the rim and the broth over its top.
+      .child(div().absolute().left(3).top(18).w(24).h(9).rounded(5).bg("#d8344f"))
+      .child(div().absolute().left(3).top(22).w(24).h(2).bg("#f4e9e0").opacity(0.55))
+      .child(div().absolute().left(1).top(15).w(28).h(6).rounded(3).bg("#f4e9e0"))
+      .child(div().absolute().left(3).top(16).w(24).h(4).rounded(2).bg("#c9874a"))
+      // Noodles, a slice of fish cake and a bit of spring onion.
+      .child(div().absolute().left(6).top(16).w(8).h(2).rounded(1).bg(NOODLE))
+      .child(div().absolute().left(13).top(17).w(8).h(2).rounded(1).bg(NOODLE))
+      .child(div().absolute().left(20).top(16).w(5).h(3).rounded(2).bg("#fff6f9"))
+      .child(div().absolute().left(21).top(17).w(2).h(1).bg("#ff5fa2"))
+      .child(div().absolute().left(10).top(16).w(2).h(2).rounded(1).bg("#7ed46a"))
+      // The lifted noodle, and the chopsticks over it.
+      .child(div().id(`strand-${key}`).absolute().left(26).w(2).rounded(1).bg(NOODLE)
+        .loop("top", { from: 18, to: 10, period: 1400 })
+        .loop("height", { from: 0, to: 8, period: 1400 }))
+      .child(div().id(`chop-${key}`).absolute().left(25).w(6).h(20)
+        .loop("top", { from: -2, to: -10, period: 1400 })
+        .child(div().absolute().left(0).top(0).w(2).h(20).rounded(1).bg("#e0b070"))
+        .child(div().absolute().left(3).top(2).w(2).h(18).rounded(1).bg("#c99556")));
+  }
   return null;
 }

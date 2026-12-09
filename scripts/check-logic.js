@@ -656,6 +656,10 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(T.cleanTheme({}, "bad id!", null), null);
   // A swatch keeps up to four good colours and drops the rest.
   assert.deepEqual(T.cleanTheme({ swatch: ["#ff2e93", "pink", 7, "#00e5ff", "#fcee09", "#120826", "#ffffff"] }, "sw", null).swatch, ["#ff2e93", "#00e5ff", "#fcee09", "#120826"]);
+  // The lounge machine serves coffee unless a theme says noodles.
+  assert.equal(T.cleanTheme({}, "plain", null).serves, "coffee");
+  assert.equal(T.cleanTheme({ scene: { serves: "noodles" } }, "ramen", null).serves, "noodles");
+  assert.equal(T.cleanTheme({ scene: { serves: "tea" } }, "tea", null).serves, "coffee");
   assert.deepEqual(T.cleanTheme({}, "nosw", null).swatch, []);
 
   const root = new URL("../mods/office/themes/", import.meta.url);
@@ -684,6 +688,10 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
   T.applyTheme("starship", null);
   assert.equal(T.C.ink, "#ffe0b0");
+  assert.equal(T.servesNow(), "coffee", "Starship's lounge serves coffee");
+  T.applyTheme("cyberpunk", null);
+  assert.equal(T.servesNow(), "noodles", "the Noodle Bar serves noodles");
+  T.applyTheme("starship", null);
   assert.equal(T.STATUS.working.fg, "#7be0c0");
   assert.equal(T.art("ada-sit"), "mods/office/themes/starship/ada-sit.svg");
   assert.equal(T.art("chevron-up"), "mods/office/chevron-up.svg");

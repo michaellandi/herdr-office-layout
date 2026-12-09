@@ -359,7 +359,8 @@ function messageText(view, text, mid) {
   }));
 }
 
-function messageBubble(view, m, i) {
+function messageBubble(view, m, i, thread) {
+  if (lcars()) return consoleRow(view, m, i, thread);
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
@@ -381,6 +382,49 @@ function messageBubble(view, m, i) {
         .child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
       .child(messageText(view, m.text, `m${i}`))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(11).text_color(C.soft).truncate().child(l))))));
+}
+
+// LCARS-style message rows (a theme's threads.frame "lcars"). Each member keeps
+// one bar colour for the whole thread, picked by member order (the owner, then
+// the members), so a reply never changes anyone's colour. The person ("you")
+// has a colour of their own and is mirrored to the right.
+function memberColor(thread, from) {
+  if (from === "you") return statusOf("done").fg;
+  const order = [thread?.from, ...(thread?.members || [])].filter((a, n, all) => a && a !== "you" && all.indexOf(a) === n);
+  const at = order.indexOf(from);
+  return bar(at >= 0 ? at : fnv(String(from)));
+}
+
+function kindPill(m) {
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const strong = m.kind === "result" || failed;
+  const color = failed ? C.bad
+    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("working").fg)
+      : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return div().flex_none().px(8).h(16).flex().items_center().rounded(8).bg(color).text_size(9).font_weight(strong ? 900 : 800).text_color(C.bg).child(word);
+}
+
+function consoleRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const col = memberColor(thread, m.from);
+  const who = speaker(m.from);
+  const name = div().h(22).w_full().px(8).flex().items_center().bg(col)
+    .when(!mine, (el) => el.rounded_tl(12))
+    .when(mine, (el) => el.rounded_tr(12).justify_end())
+    .child(div().min_w(0).truncate().text_size(10).font_weight(900).text_color(C.bg).child(truncate(who.label, 18).toUpperCase()));
+  const arm = div().flex_1().min_h(8).w(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
+  const elbow = v_flex().w(96).flex_none().when(mine, (el) => el.items_end()).child(name).child(arm);
+  const rule = h_flex().h(22).items_start().gap(6)
+    .when(mine, (el) => el.child(kindPill(m)).child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
+    .child(div().flex_1().h(4).bg(col))
+    .when(!mine, (el) => el.child(div().text_size(10).text_color(C.dim).child(ago(m.at))).child(kindPill(m)));
+  const body = v_flex().gap(4).px(10).py(8).bg(C.screen).when(!mine, (el) => el.rounded_br(10)).when(mine, (el) => el.rounded_bl(10))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(11).text_color(C.soft).truncate().child(l)))));
+  const panel = v_flex().flex_1().min_w(0).child(rule).child(body);
+  const row = h_flex().id(`msg-${i}`).w_full().gap(6).items_stretch();
+  return mine ? row.child(panel).child(elbow) : row.child(elbow).child(panel);
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
@@ -518,20 +562,24 @@ const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${ch
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the
 // real end (the box's own padding and gap would be left out of view).
 const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i))))
+  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i, chosen))))
   .child(div().id("thread-end").flex_none().h(4)));
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
-    .child(h_flex().gap(8).items_center()
+    .child(h_flex().gap(lcars() ? 0 : 8).when(lcars(), (el) => el.items_stretch()).when(!lcars(), (el) => el.items_center())
+      .when(lcars(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
-      .child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg("#2f6d4f").cursor_pointer()
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars(), (el) => el.rounded(6).border(1).border_color(C.line)).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(12).text_color(C.ink))))
+      .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(bar(1)).cursor_pointer().hover((x) => x.bg(C.ink))
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(11).font_weight(900).text_color(C.bg).child("SEND")))))
+      .when(!lcars(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg("#2f6d4f").cursor_pointer()
               .tooltip("Send (Enter)")
-              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color("#e9fff3")))))
+              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color("#e9fff3"))))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }

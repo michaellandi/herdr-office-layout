@@ -16,8 +16,9 @@ Pick a look from the **◐** menu in the header. Make your own with a `theme.jso
 | --- | --- | --- |
 | ![Dark](docs/themes/dark.png) **Dark** (plain) | ![Light](docs/themes/light.png) **Light** | ![Night office](docs/themes/night.png) **Night office** |
 | ![Retro terminal](docs/themes/retro.png) **Retro terminal** | ![Cyberpunk](docs/themes/cyberpunk.png) **Cyberpunk** | ![Starship](docs/themes/starship.png) **Starship** |
+| ![Holiday](docs/themes/holiday.png) **Holiday** | | |
 
-A theme can change colors, backgrounds, desks, monitors, people, furniture and room names, and even how the desks are laid out. Starship is a full bridge: viewscreen, command chair, tactical station and a Ready Room. **Match Herdr** follows the app's own theme.
+A theme can change colors, backgrounds, desks, monitors, people, furniture and room names, and even how the desks are laid out. Starship is a full bridge: viewscreen, command chair, tactical station and a Ready Room. Holiday has Santa hats, a tree and hot cocoa at the North Pole. **Match Herdr** follows the app's own theme.
 
 ## Install
 

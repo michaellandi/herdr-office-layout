@@ -91,28 +91,42 @@ export const ARC_DEPTH = 26;
 // the bottom, and everything faces it. From the front back: the viewscreen, the
 // two front stations (helm and ops) with the command chair between and just
 // behind them, the tactical station (its long aft console wrapped around it)
-// behind the chair, and the other stations behind that, along the back wall.
-// Desk order is the people's order: helm, ops, tactical, then the back wall,
+// behind the chair, and the other stations behind that, in a straight row
+// against the back wall. The row is centered on the room's middle, so an odd
+// number of them puts one right behind tactical; more than fit in one row make
+// a second row in front of the first. The back wall runs straight across the
+// room behind the row, and both its ends curve forward the same way.
+// Desk order is the people's order: helm, ops, tactical, then the back row,
 // left to right. Each desk gets a `role`, which a theme can give its own look.
-// Positions are relative to the room's left edge and the top of its first row;
-// `depth` is how far forward the ends of the back wall swing. Pure.
+// Positions are relative to the room's left edge and the top of the back row;
+// `depth` is how far forward the ends of the back wall curve. Pure.
 export const FRONT_ROLES = ["helm", "ops"];
 export const WALL_ROLES = ["science", "engineering", "comms"];
 const SCREEN_H = 96;
 // A desk card is 164 wide and sits 4 in from its slot's edge; its middle is 86 in.
 const CARD_MID = 86;
 // How far behind the front stations the tactical station sits, and how far
-// behind tactical the back wall sits.
+// behind tactical the back row sits: enough for a station right behind
+// tactical, its name and tab clear of the tactical officer's head.
 const TACTICAL_AFT = 118;
-const WALL_AFT = 70;
+const BACK_AFT = 140;
+// Centre-to-centre spacing along the back row, and the tightest it gets before
+// a station moves to another row (a desk card is 164 wide).
+const BACK_STEP = 176;
+const BACK_STEP_MIN = 166;
+// How far in from the room's edges the back wall ends.
+const WALL_INSET = 12;
 
 export function bridgeLayout(count, roomW, depth = 84) {
   const cx = roomW / 2;
   const front = Math.min(count, 2);
   const rest = count - front;
-  const wallN = Math.max(0, rest - 1);
-  const wallY = 0;
-  const tacticalY = wallN > 0 ? wallY + WALL_AFT : 0;
+  const backN = Math.max(0, rest - 1);
+  // How far a back station's middle may sit from the room's middle.
+  const room = Math.max(0, cx - 18 - CARD_MID);
+  const perRow = 1 + Math.floor((2 * room) / BACK_STEP_MIN);
+  const rows = Math.ceil(backN / perRow);
+  const tacticalY = rows > 0 ? (rows - 1) * SLOT_H + BACK_AFT : 0;
   const frontY = rest > 0 ? tacticalY + TACTICAL_AFT : 0;
   const cardAt = (offset) => Math.round(cx + offset - CARD_MID);
   const desks = [];
@@ -120,41 +134,53 @@ export function bridgeLayout(count, roomW, depth = 84) {
     desks.push({ x: cardAt((i - (front - 1) / 2) * 248), y: frontY, role: FRONT_ROLES[i] });
   }
   if (rest > 0) desks.push({ x: cardAt(0), y: tacticalY, role: "tactical" });
-  // The back wall: clear of the tactical console's wings (134 each side of its
-  // middle), left to right, squeezed together only if the room is too narrow.
-  const first = 134 + 86;
-  const step = SLOT_W - 20;
-  const left = Math.ceil(wallN / 2);
-  const right = wallN - left;
-  const offsets = [];
-  for (let k = left - 1; k >= 0; k -= 1) offsets.push(-(first + k * step));
-  for (let k = 0; k < right; k += 1) offsets.push(first + k * step);
-  const farthest = Math.max(1, ...offsets.map((o) => Math.abs(o)));
-  const room = Math.max(1, cx - 18 - CARD_MID);
-  const squeeze = Math.min(1, room / farthest);
-  const reach = Math.max(first * 2 * squeeze, farthest * squeeze);
-  offsets.forEach((o, j) => {
-    const x = o * squeeze;
-    desks.push({ x: cardAt(x), y: wallY + Math.round(depth * (x / reach) ** 2), role: WALL_ROLES[j % WALL_ROLES.length] });
-  });
-  // The back wall's curve, for a theme that joins the wall stations with one long
-  // panel: the parabola the stations sit on (x from the room's left edge), and the
-  // span from the leftmost card's left edge to the rightmost card's right edge.
-  const wall = wallN >= 2
-    ? {
-      cx: Math.round(cx),
-      reach,
-      depth,
-      top: wallY,
-      x0: Math.min(...desks.slice(3).map((d) => d.x)) + 4,
-      x1: Math.max(...desks.slice(3).map((d) => d.x)) + 4 + 164,
+  // The rows share the stations evenly, the rows nearest the wall taking any extra.
+  let reach = 0;
+  for (let r = 0, placed = 0; r < rows; r += 1) {
+    const n = Math.floor(backN / rows) + (r < backN % rows ? 1 : 0);
+    const step = n > 1 ? Math.min(BACK_STEP, (2 * room) / (n - 1)) : 0;
+    for (let j = 0; j < n; j += 1) {
+      const offset = (j - (n - 1) / 2) * step;
+      reach = Math.max(reach, Math.abs(offset));
+      desks.push({ x: cardAt(offset), y: r * SLOT_H, role: WALL_ROLES[(placed + j) % WALL_ROLES.length] });
     }
-    : null;
+    placed += n;
+  }
+  // The back wall, for a theme that draws one: its outline from the room's
+  // left edge to its right, each point [x, how far forward of the wall's top].
+  // Straight behind the row; each end curves forward in the space beside the
+  // outermost station, no steeper than it is wide. The right end is the left
+  // one mirrored, so the two always match.
+  let wall = null;
+  if (rows > 0) {
+    const bend = Math.max(24, Math.min(80, cx - WALL_INSET - (reach + 82 + 6)));
+    const turn = Math.max(0, Math.min(depth, bend));
+    const left = [];
+    for (let i = 0; i <= 8; i += 1) {
+      const t = i / 8;
+      left.push([Math.round(WALL_INSET + bend * t), Math.round(turn * (1 - Math.sin((t * Math.PI) / 2)))]);
+    }
+    const right = left.slice().reverse().map(([x, y]) => [roomW - x, y]);
+    wall = { top: 0, points: [...left, ...right] };
+  }
   const chair = rest > 0 ? { x: Math.round(cx - 34), y: frontY + 14, w: 68, h: 66 } : null;
   const screenY = frontY + SLOT_H - 14;
   const screenW = Math.round(Math.min(roomW * 0.7, SCREEN_H * 5.5));
   const screen = { x: Math.round(cx - screenW / 2), y: screenY, w: screenW, h: SCREEN_H };
   return { desks, chair, screen, wall, height: screenY + SCREEN_H };
+}
+
+// How far forward of its top the back wall is at x, along a bridge wall's
+// outline (straight lines between its points; flat past either end).
+export function wallDrop(points, x) {
+  if (!Array.isArray(points) || !points.length) return 0;
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i += 1) {
+    const [xa, ya] = points[i - 1];
+    const [xb, yb] = points[i];
+    if (x <= xb) return xb === xa ? yb : ya + ((yb - ya) * (x - xa)) / (xb - xa);
+  }
+  return points[points.length - 1][1];
 }
 
 export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
@@ -261,7 +287,12 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
       : null;
     const screen = bridged ? { ...bridged.screen, x: rugX + bridged.screen.x, y: y + RUG_HEAD + bridged.screen.y } : null;
     const aft = bridged && bridged.wall
-      ? { ...bridged.wall, cx: rugX + bridged.wall.cx, top: y + RUG_HEAD + bridged.wall.top, x0: rugX + bridged.wall.x0, x1: rugX + bridged.wall.x1 }
+      ? {
+        top: y + RUG_HEAD + bridged.wall.top,
+        points: bridged.wall.points.map(([px, py]) => [rugX + px, py]),
+        x0: rugX + bridged.wall.points[0][0],
+        x1: rugX + bridged.wall.points[bridged.wall.points.length - 1][0],
+      }
       : null;
     rugs.push({
       chair,

@@ -5,11 +5,11 @@ import { h_flex, v_flex, Input } from "gpui-base";
 import { run, shared, props, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
-import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, labelFor } from "./theme.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
-import { layoutFloor, COUCH_BOTTOM } from "./place.js";
+import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
 import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./screens.js";
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
@@ -308,8 +308,11 @@ function personToken(person, spot, model, view) {
   // without its resting arms; otherwise there would be four hands.
   const lounging = spot.where === "lounge";
   // On an errand they hold what they went for (a book from the shelf, a
-  // coffee from the machine); otherwise their usual lounge activity.
-  const activity = !lounging ? null : spot.errand ? spot.errand.carry || null : activityOf(person.address);
+  // coffee from the machine); otherwise their usual lounge activity. The coffee
+  // is whatever the theme's machine serves (noodles in the Noodle Bar, cocoa at
+  // the North Pole).
+  const fetched = !lounging ? null : spot.errand ? spot.errand.carry || null : activityOf(person.address);
+  const activity = fetched === "coffee" ? servesNow() : fetched;
   const walking = !!spot.walk && spot.walk.moving;
   const pose = blocked ? "wave"
     : seated && person.status === "working" ? "type"
@@ -837,11 +840,13 @@ export function drawFloor(model, view) {
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
-  // "Fits" is judged at the app's zoom 1: view.height is in zoomed points,
-  // so comparing against it would shrink the office by exactly the zoom and
-  // the app's zoom would do nothing. Zooming in makes it bigger (and it may
-  // scroll); only a pane too short at zoom 1 makes it shrink.
-  const room = view.height * (view.zoom || 1);
+  // "Fits" means fits at the app's zoom: view.height is in zoomed points (the
+  // pane divided by the zoom, see main.js), so a zoomed-in app never draws the
+  // floor taller than its pane, which would push its bottom (a bridge's
+  // viewscreen, the bottom row of desks) out of sight. Zooming in still makes
+  // the office bigger while the pane has room for it; once the floor fills
+  // its pane, only the terminals grow.
+  const room = view.height;
   const fits = (k) => { const sc = lay(k); return { sc, ok: sc.contentH * k <= room + 1 }; };
   let k = K;
   let best = fits(K);
@@ -918,13 +923,18 @@ export function drawFloor(model, view) {
     world.child(div().absolute().left(rug.x).top(rug.y)
       .when(rug.last, (el) => el.right(12)).when(!rug.last, (el) => el.w(rug.w))
       .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge)));
-    // The back wall, joined: one long curved panel running behind every station on
-    // it (and over the tactical station), built from thin slices along the curve.
+    // The back wall: one long panel across the room behind the back row, its ends
+    // curving forward, built from thin slices along its outline. An odd number of
+    // equal slices, so the panel and its seams mirror about the room's middle.
     if (rug.aft && aftOn()) {
       const { aft } = rug;
-      const slice = 3;
-      const at = (x) => aft.top + 18 + aft.depth * ((x - aft.cx) / aft.reach) ** 2;
-      for (let x = aft.x0, n = 0; x < aft.x1; x += slice, n += 1) {
+      const at = (x) => aft.top + 18 + wallDrop(aft.points, x);
+      const span = aft.x1 - aft.x0;
+      const count = Math.max(1, Math.round(span / 3)) | 1;
+      const slice = span / count;
+      const mid = (count - 1) / 2;
+      for (let i = 0; i < count; i += 1) {
+        const x = aft.x0 + i * slice;
         // Each slice spans both ends of its stretch of curve (the higher end is its
         // top, and it is as tall as the drop), so the trim reads as one unbroken
         // curve instead of stairs.
@@ -932,7 +942,7 @@ export function drawFloor(model, view) {
         const next = Math.round(at(x + slice));
         const top = Math.min(here, next);
         const step = Math.abs(next - here);
-        const seam = n % 30 === 0;
+        const seam = (i - mid) % 30 === 0;
         world.child(div().absolute().left(x).top(top).w(slice + 1).h(36 + step).bg(seam ? C.line : C.aft));
         world.child(div().absolute().left(x).top(top).w(slice + 1).h(2.4 + step).bg(C.aftTrim));
         world.child(div().absolute().left(x).top(top + 14).w(slice + 1).h(1.6 + step).bg(C.aftGlow).opacity(0.55));

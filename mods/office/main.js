@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
-import { InputState } from "gpui-base";
+import { InputState, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
@@ -149,6 +149,9 @@ export default class Office extends View {
       const saved = shared("office.threadsSize");
       this.winSize = clampThreads(saved?.w, saved?.h);
       this.sizing = null;
+      this.messagesScroll = ScrollHandle.new();
+      this.scrolledFor = null;
+      this.scrolledCount = 0;
       this.threadInput = InputState.new({ placeholder: "reply to this thread" });
       this.threadInput.on("submit", (_e, cx2) => this.sayInThread(cx2));
     }
@@ -1591,6 +1594,26 @@ export default class Office extends View {
     const saved = shared("office.threadsSize");
     const { w, h } = size || clampThreads(saved?.w, saved?.h);
     openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none" });
+  }
+
+  // Called while drawing the chosen thread. The scroll handle can only reveal a
+  // direct child, so the last message is scrolled to when the thread changes,
+  // and again when a message arrives while the view was at the end (its values
+  // are from the last layout, before the new message). A reader who scrolled up
+  // is left where they are.
+  followNewest(thread) {
+    const h = this.messagesScroll;
+    const count = thread.messages.length;
+    let go = false;
+    if (this.scrolledFor !== thread.id) {
+      go = true;
+    } else if (count > this.scrolledCount) {
+      const y = h.offset().y;
+      go = y + h.viewport_size().height >= h.content_size().height - 1;
+    }
+    this.scrolledFor = thread.id;
+    this.scrolledCount = count;
+    if (go && count > 0) h.scroll_to_item(count - 1);
   }
 
   startSizing(e, cx) {

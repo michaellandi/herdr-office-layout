@@ -350,6 +350,7 @@ function threadsBody(view) {
         .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo.")));
   }
   const look = chosen ? threadLook(chosen) : null;
+  if (chosen) view.followNewest(chosen);
   const armed = !!chosen && view.deleteArmed === chosen.id;
   const sendOn = shared("office.allowSend") === true;
   return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
@@ -364,8 +365,8 @@ function threadsBody(view) {
             .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
               .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
           .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))
-        .child(stop(div().id("thread-messages").flex_1().min_h(0).overflow_y_scrollbar()
-          .child(v_flex().p(14).gap(10).children(chosen.messages.map((m, i) => messageBubble(m, i))))))
+        .child(stop(v_flex().id("thread-messages").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+          .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(m, i))))))
         .child(v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
           .child(h_flex().gap(8).items_center()
             .child(stop(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))

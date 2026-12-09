@@ -442,11 +442,11 @@ function mentionMenu(view, input) {
   const mt = view.mention;
   if (!mt || !mt.items.length || (mt.input || view.threadInput) !== input) return null;
   return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
-    .children(mt.items.map((it, i) => stop(h_flex().id(`mention-${i}`).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
+    .children(mt.items.map((it, i) => h_flex().id(`mention-${i}`).on_mouse_down("left", (_e, cx) => { view.menuPress = Date.now(); cx.stop_propagation(); }).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
       .on_click((_e, cx) => view.acceptMention(i, cx))
       .child(div().text_size(12).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
-      .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(C.dim).child(it.hint || it.address)))));
+      .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(C.dim).child(it.hint || it.address))));
 }
 
 const plusButton = (view) => iconButton("threads-new", "mods/office/plus.svg", "New thread", (cx) => view.openNewThread(cx));

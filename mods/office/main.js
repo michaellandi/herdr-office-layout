@@ -165,6 +165,7 @@ export default class Office extends View {
       this.newFirst.set_auto_grow(3, 6);
       this.withFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
       this.newWith.on("change", (_e, cx2) => this.updateMention(cx2, this.newWith));
+      this.newWith.on("blur", (_e, cx2) => this.mentionBlur(this.newWith, cx2));
       this.newWith.on("submit", (_e, cx2) => {
         if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx2);
       });
@@ -181,6 +182,10 @@ export default class Office extends View {
       this.mentionOff = -1;
       this.mentionFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
       this.threadInput.on("change", (_e, cx2) => this.replyChanged(cx2));
+      // Tab moves the keyboard to the next field before any key handler sees it.
+      // With the @ list open, losing focus is read as Tab: insert the entry and
+      // take the focus back (a press on the list itself is not a Tab).
+      this.threadInput.on("blur", (_e, cx2) => this.mentionBlur(this.threadInput, cx2));
       // Enter picks from the @ list when it is open, else sends.
       this.threadInput.on("submit", (e, cx2) => {
         if (e && e.shift) return;
@@ -1688,12 +1693,17 @@ export default class Office extends View {
     } else if (count > this.scrolledCount) {
       const y = h.offset().y;
       // A message the person just sent is scrolled to wherever the view was.
-      go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 1;
+      go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 24;
       if (this.sentIn === thread.id) this.sentIn = null;
     }
     this.scrolledFor = thread.id;
     this.scrolledCount = count;
-    if (go && count > 0) h.scroll_to_item(count - 1);
+    if (go && count > 0) {
+      h.scroll_to_item(count - 1);
+      // A single request is lost when the row is not laid out yet: keep pressing
+      // until the end is in view (chaseNewest), for incoming messages too.
+      if (!this.chase || this.chase.id !== thread.id) this.chase = { id: thread.id, until: Date.now() + 4000, calm: 0 };
+    }
   }
 
   // The rail's Threads button: the left Threads column when the layout has one
@@ -1841,11 +1851,13 @@ export default class Office extends View {
     const added = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\n" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
     // A textarea may type the Tab itself before the key handler sees it: with the
     // @ list open, take the tab character back and insert the entry instead.
-    const tabbed = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\t" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
+    const grew = text.length - prev.length;
+    const typed = grew > 0 && cursor >= grew ? text.slice(cursor - grew, cursor) : "";
+    const tabbed = grew > 0 && cursor >= grew && text.slice(0, cursor - grew) + text.slice(cursor) === prev && (typed === "\t" || /^ {2,8}$/.test(typed));
     if (tabbed && this.mention && this.mention.items.length && this.mention.input === this.threadInput) {
       this.restoring = true;
       this.threadInput.set_value(prev);
-      this.threadInput.set_selected_range({ start: cursor - 1, end: cursor - 1 });
+      this.threadInput.set_selected_range({ start: cursor - grew, end: cursor - grew });
       this.restoring = false;
       this.replyPrev = prev;
       this.acceptMention(this.mention.sel, cx);
@@ -1914,7 +1926,15 @@ export default class Office extends View {
     }
   }
 
+  mentionBlur(input, cx) {
+    const mt = this.mention;
+    if (!mt || !mt.items.length || mt.input !== input) return;
+    if (this.menuPress && Date.now() - this.menuPress < 1500) return;
+    this.acceptMention(mt.sel, cx);
+  }
+
   acceptMention(i, cx) {
+    this.menuPress = 0;
     const mt = this.mention;
     const it = mt && mt.items[i];
     if (!it) return;

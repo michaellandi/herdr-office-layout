@@ -1726,7 +1726,7 @@ export function drawFloor(model, view) {
     .on_hover((on, cx) => { if (!on) view.cancelDeskDrag(cx); })
     .when(!!drag, (el) => el.cursor_grabbing())
     .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge).when(!!frameOf(), (el) => frameBox(el, 0, C.floor)))
-    .child(div().absolute().left(scene.lounge.x + 12).top(scene.lounge.y + 8).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
+    .child(div().absolute().left(scene.lounge.x + (lcars() ? 24 : 12)).top(scene.lounge.y + (lcars() ? 10 : 8)).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
     // The coffee machine stands on a small table.
     .child(div().absolute().left(scene.coffee.x - 6).top(scene.coffee.y + scene.coffee.h - 6).w(scene.coffee.w + 12).h(7).rounded(2).bg(C.desk))
     .child(div().absolute().left(scene.coffee.x - 2).top(scene.coffee.y + scene.coffee.h + 1).w(5).h(26).bg(C.deskFront))
@@ -1801,7 +1801,7 @@ export function drawFloor(model, view) {
         world.child(div().absolute().left(x).top(top + 14).w(slice + 1).h(1.6 + step).bg(C.aftGlow).opacity(0.55));
       }
     }
-    world.child(div().absolute().left(rug.x + 12).top(rug.y + 6).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    world.child(div().absolute().left(rug.x + (lcars() ? 24 : 12)).top(rug.y + (lcars() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
     // A bridge room has its own viewscreen at the front of the room.
     if (rug.screen && hasArt("viewscreen")) {
       world.child(image(art("viewscreen")).absolute().left(rug.screen.x).top(rug.screen.y).w(rug.screen.w).h(rug.screen.h));

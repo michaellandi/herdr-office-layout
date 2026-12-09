@@ -320,7 +320,7 @@ export function drawThreads(view) {
   const chosen = list.find((t) => t.id === view.threadId) || list[0] || null;
   const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
     .child(div().text_size(15).font_weight(800).child("Threads"))
-    .child(stop(div().id("threads-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close")));
+    .child(stop(div().id("threads-close").px(6).cursor_pointer().text_size(18).text_color(C.dim).tooltip("Close").on_click(() => view.closeHire()).child("×")));
   if (!list.length) {
     return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
       .child(v_flex().p(20).gap(8)

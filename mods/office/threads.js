@@ -109,9 +109,18 @@ export function recipients(thread, from) {
 
 // The names mentioned in a text, in order, once each: @t9, @docs. An @ must
 // start the text or follow whitespace, so emails (a@b.com) are not mentions.
+// Quoted text is not read: code in backticks (also fenced blocks), "double"
+// and curly quotes, and 'single' quotes that open at a word start and close at
+// a word end (so an apostrophe in don't does not open one).
 export function parseMentions(text) {
+  const plain = String(text ?? "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/"[^"\n]*"/g, " ")
+    .replace(/\u201c[^\u201d\n]*\u201d/g, " ")
+    .replace(/(^|\s)'[^'\n]*'(?=\s|$|[.,;:!?)\]])/g, "$1 ");
   const out = [];
-  for (const m of String(text ?? "").matchAll(/(?:^|\s)@([a-z0-9][a-z0-9_-]*)/g)) {
+  for (const m of plain.matchAll(/(?:^|\s)@([a-z0-9][a-z0-9_-]*)/g)) {
     if (!out.includes(m[1])) out.push(m[1]);
   }
   return out;

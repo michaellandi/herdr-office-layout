@@ -1672,8 +1672,9 @@ export default class Office extends View {
     if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
     const thread = this.withPending(real);
     const h = this.messagesScroll;
-    const last = thread.messages.length - 1;
-    const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 1;
+    // The end spacer after the messages (draw.js messagesArea) is the target.
+    const last = thread.messages.length;
+    const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 0.5;
     if (atEnd && this.scrolledCount === thread.messages.length) {
       c.calm += 1;
       if (c.calm >= 3) this.chase = null;
@@ -1699,7 +1700,7 @@ export default class Office extends View {
     this.scrolledFor = thread.id;
     this.scrolledCount = count;
     if (go && count > 0) {
-      h.scroll_to_item(count - 1);
+      h.scroll_to_item(count);
       // A single request is lost when the row is not laid out yet: keep pressing
       // until the end is in view (chaseNewest), for incoming messages too.
       if (!this.chase || this.chase.id !== thread.id) this.chase = { id: thread.id, until: Date.now() + 4000, calm: 0 };

@@ -497,8 +497,12 @@ const deleteButton = (view, armed) => stop(div().id("thread-delete").px(6).h(22)
 
 const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
-const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i)))));
+// The bottom padding is a last child of its own, not padding on the box:
+// scroll_to_item reveals a child, so scrolling to this spacer reaches the
+// real end (the box's own padding and gap would be left out of view).
+const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i))))
+  .child(div().id("thread-end").flex_none().h(4)));
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;

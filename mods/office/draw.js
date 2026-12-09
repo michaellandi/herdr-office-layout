@@ -411,8 +411,10 @@ const headButton = (id, label, tip, action) => stop(div().id(id).px(6).cursor_po
 const iconButton = (id, icon, tip, action) => stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
   .child(svg(icon).size(16).text_color(C.dim)));
 
-const deleteButton = (view, armed) => stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
-  .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"));
+const deleteButton = (view, armed) => stop(div().id("thread-delete").px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer()
+  .tooltip(armed ? "Press again to delete for good" : "Delete thread")
+  .on_click((_e, cx) => view.deleteThread(cx))
+  .child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.dim)));
 
 const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 

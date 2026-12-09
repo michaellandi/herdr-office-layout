@@ -31,7 +31,7 @@ Each agent's permissions are labels on its terminal, written by the office when 
 | Label | Values | Meaning |
 | --- | --- | --- |
 | `office.hire` | `off` (default), `helpers` | may start helpers with `hc run` |
-| `office.hire_max` | number, default `2` | how many live helpers at once |
+| `office.hire_max` | number, default `3` | how many live helpers at once |
 | `office.talk` | `off` (default), `family`, `space`, `all` | who it may message: nobody, its parent and helpers, agents in its space, anyone |
 
 Labels are the right store because the agent itself can read them, every Herdr client sees the same values, and helpers inherit nothing by accident: a helper starts with no labels, so it can neither hire nor talk beyond reporting to its parent until someone allows it. Reporting back to the parent with `hc send` is always allowed, since that is how a helper finishes its job; `family` widens that to its siblings.
@@ -42,7 +42,7 @@ When a switch changes, the agent needs to know. Two ways, and the plan uses both
 
 The standing rule goes in the agent's instructions (a user's `AGENTS.md`, or an hc template): before `hc run` or `hc send` to another agent, read your labels with `hc get $HC_TERMINAL_ID` and stay within `office.hire` and `office.talk`. The README ships this paragraph for people to copy, the same way it already suggests naming helpers.
 
-A one-off notice is sent into the agent's input when a switch is turned on, for example `<hc from="office">You may now start up to 2 helpers with hc run --bg --name … Report with hc send $HC_TERMINAL_ID.</hc>`. This only happens with the floor's `send` prop on, because it types into a real agent, and only on a change the person just made. Turning a switch off sends a notice too, so a running agent stops rather than finishing what it planned.
+A one-off notice is sent into the agent's input when a switch is turned on, for example `<hc from="office">You may now start up to 3 helpers with hc run --bg --name … Report with hc send $HC_TERMINAL_ID.</hc>`. This only happens with the floor's `send` prop on, because it types into a real agent, and only on a change the person just made. Turning a switch off sends a notice too, so a running agent stops rather than finishing what it planned.
 
 ### Layer 2: watch and react
 

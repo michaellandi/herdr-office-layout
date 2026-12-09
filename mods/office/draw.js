@@ -201,18 +201,22 @@ function windowButtons(os) {
   ]);
 }
 
+// Hire and Standup: plain buttons, or the frame's buttons in a framed theme.
+function railButton(id, label, opts, action) {
+  const sk = railSkin(opts);
+  const base = div().id(id).px(10).h(24).flex().items_center().text_size(ts("sm")).font_weight(opts.go ? 700 : 600).cursor_pointer().on_click(() => action());
+  if (!sk) return stop(base.rounded(6).bg(opts.go ? C.accent : C.chip).text_color(opts.go ? C.accentInk : C.ink).child(label));
+  return stop(sk.style(base).text_color(sk.ink).when(sk.mono, (el) => el.font_family(MONO)).child(label).when(!!sk.corner, (el) => el.child(sk.corner)));
+}
+
 export function drawRail(view) {
   const active = spaces().find((s) => s.active);
   const tab = active?.tabs?.find((t) => t.active);
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
     .child(div().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
     .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
-    .child(stop(div().id("hire-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.accent).text_size(ts("sm")).font_weight(700).text_color(C.accentInk).cursor_pointer()
-      .on_click(() => view.openHire(active?.id || null))
-      .child("+ Hire")))
-    .child(stop(div().id("standup-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(600).text_color(C.ink).cursor_pointer()
-      .on_click(() => view.openStandup())
-      .child("Standup")))
+    .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
+    .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
     .child(threadsButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
@@ -269,13 +273,16 @@ function threadsButton(view) {
   const list = threadsShared();
   const live = list.filter((t) => ["open", "waiting"].includes(threadState(t))).length;
   const on = threadsDock().on;
-  return stop(h_flex().id("threads-btn").h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-    .bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover))
+  const sk = railSkin({ on });
+  const ink = sk ? sk.ink : on ? C.ink : C.soft;
+  const base = h_flex().id("threads-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
     .tooltip(on ? "Hide Threads" : "Conversations between agents")
     .on_click(() => view.toggleThreads())
-    .child(svg("mods/office/threads.svg").size(13).text_color(on ? C.ink : C.soft))
-    .child(div().text_size(ts("sm")).text_color(on ? C.ink : C.soft).child("Threads"))
-    .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)))));
+    .child(svg("mods/office/threads.svg").size(13).text_color(ink))
+    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
+    .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 
 // Who wrote a message: a desk's own person when it is one of the floor's
@@ -644,6 +651,52 @@ const glitch = (text, color, size) => div().relative().flex_none()
 const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
   .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
 
+// The same frame pieces for the rest of the office (theme.json threads.frame
+// is the office's frame): the rail's buttons and the boxes the mod draws (the
+// lounge, the rooms, the agent card). Null without a frame, so plain themes
+// keep their look. The picture inside the boxes is left alone.
+// A rail button: { style(el), ink, mono, corner }. `go` is Hire.
+function railSkin({ on = false, go = false } = {}) {
+  const f = frameOf()?.frame;
+  if (f === "lcars") {
+    const bg = go ? C.accent : on ? bar(0) : bar(1);
+    return { style: (el) => el.rounded(12).bg(bg).hover((x) => x.bg(C.ink)), ink: go ? C.accentInk : C.bg, mono: false, corner: null };
+  }
+  if (f === "neon") {
+    const col = go ? C.accent : on ? bar(1) : bar(0);
+    return { style: (el) => el.relative().border(1).border_color(col).bg(alpha(col, on || go ? "33" : "14")).hover((x) => x.bg(alpha(col, "44"))), ink: col, mono: true, corner: cutCorner(col, C.header, 7) };
+  }
+  if (f === "crt") {
+    const amber = bar(0);
+    return { style: (el) => el.rounded(4).border(1).border_color(alpha(amber, on || go ? "ff" : "77")).bg(go ? C.accent : on ? alpha(amber, "33") : "#00000000").hover((x) => x.bg(alpha(amber, "44"))), ink: go ? C.accentInk : amber, mono: true, corner: null };
+  }
+  return null;
+}
+
+// Faint scanlines for a crt box, as an absolute layer behind its content.
+const scanlines = (n, color) => v_flex().absolute().top(0).left(0).size_full().gap(2).overflow_hidden()
+  .children(Array.from({ length: n }, (_, k) => div().flex_none().w_full().h(1).bg(alpha(color, "10"))));
+
+// A box the mod draws: frame look on an (absolute or relative) box. `n` picks
+// the bar colour, `under` is the colour behind the box (for a neon cut corner).
+// Returns the element, so a caller can keep chaining.
+function frameBox(el, n, under) {
+  const f = frameOf()?.frame;
+  if (f === "lcars") {
+    return el.rounded(10).rounded_tl(22).border(0).border_t(6).border_l(12).border_color(bar(n));
+  }
+  if (f === "neon") {
+    const col = bar(n);
+    return el.rounded(0).border(1).border_color(col)
+      .child(div().absolute().top(3).left(3).right(3).bottom(3).border(1).border_color(alpha(col, "33")))
+      .child(cutCorner(col, under, 14));
+  }
+  if (f === "crt") {
+    return el.rounded(6).border(1).border_color(alpha(bar(0), "99"));
+  }
+  return el;
+}
+
 const pill = (el, n) => el.h(22).px(10).flex().items_center().justify_center().rounded(11).bg(bar(n)).hover((x) => x.bg(C.ink));
 
 const headButton = (id, label, tip, action) => (neon()
@@ -899,9 +952,10 @@ function panelButtons() {
   if (!shown.length) return null;
   return h_flex().gap(4).items_center().children(shown.map((p) => {
     const on = !panel.hidden && body.active === p.id;
-    return stop(h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().rounded(6).cursor_pointer()
-      .bg(on ? C.pick : C.chip)
-      .hover((s) => s.bg(C.hover))
+    const sk = railSkin({ on });
+    const ink = sk ? sk.ink : on ? C.ink : C.soft;
+    const base = h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().cursor_pointer();
+    return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
       .tooltip(on ? `Hide ${p.label}` : `Show ${p.label}`)
       .on_click(() => {
         if (on) run("layout.hide", { id: "panel" });
@@ -910,8 +964,9 @@ function panelButtons() {
           run("layout.show", { id: "panel" });
         }
       })
-      .child(svg(p.icon).size(13).text_color(on ? C.ink : C.soft))
-      .child(div().text_size(ts("sm")).text_color(on ? C.ink : C.soft).child(p.label)));
+      .child(svg(p.icon).size(13).text_color(ink))
+      .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child(p.label))
+      .when(!!sk?.corner, (el) => el.child(sk.corner)));
   }));
 }
 
@@ -920,11 +975,16 @@ function panelButtons() {
 // label say which.
 function floorToggle(view) {
   const pos = typeof view.railPos === "function" ? view.railPos() : 1;
-  const arrow = (id, glyph, tip, dir, can) => stop(div().id(id).w(22).h(24).flex().items_center().justify_center().rounded(6)
-    .role("button").accessibility_label(tip).tooltip(tip)
-    .bg(C.chip)
-    .when(can, (el) => el.cursor_pointer().hover((s) => s.bg(C.hover)).on_click(() => view.moveRail(dir)))
-    .child(div().text_size(ts("xs")).text_color(can ? C.ink : C.dim).when(!can, (el) => el.opacity(0.5)).child(glyph)));
+  const arrow = (id, glyph, tip, dir, can) => {
+    const sk = railSkin({});
+    const base = div().id(id).w(22).h(24).flex().items_center().justify_center()
+      .role("button").accessibility_label(tip).tooltip(tip);
+    const styled = sk ? sk.style(base) : base.rounded(6).bg(C.chip);
+    return stop(styled
+      .when(can, (el) => el.cursor_pointer().when(!sk, (e2) => e2.hover((s) => s.bg(C.hover))).on_click(() => view.moveRail(dir)))
+      .child(div().text_size(ts("xs")).text_color(sk ? sk.ink : can ? C.ink : C.dim).when(!can, (el) => el.opacity(0.5)).child(glyph))
+      .when(!!sk?.corner, (el) => el.child(sk.corner)));
+  };
   return h_flex().gap(2).items_center()
     .child(arrow("rail-up", "▲", "More terminal", -1, pos > 0))
     .child(arrow("rail-down", "▼", "More office", 1, pos < 2));
@@ -1292,7 +1352,9 @@ function cardFrame(view, body) {
         .on_click((_e, cx) => cx.stop_propagation())
         .on_mouse_down_out((_e, cx) => view.clear(cx))
         .bg(C.card).border(1).border_color(C.line)
-        .child(body)));
+        .when(!!crt(), (el) => el.relative().overflow_hidden().child(scanlines(220, bar(0))))
+        .when(!!frameOf(), (el) => frameBox(el.relative(), 1, C.floor))
+        .child(div().relative().child(body))));
 }
 
 const helperBusy = (h) => h.status === "working" || (!!h.command && h.status !== "blocked" && h.status !== "done");
@@ -1589,7 +1651,7 @@ export function drawFloor(model, view) {
     .on_mouse_up("left", (_e, cx) => view.dropDesk(cx))
     .on_hover((on, cx) => { if (!on) view.cancelDeskDrag(cx); })
     .when(!!drag, (el) => el.cursor_grabbing())
-    .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge))
+    .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge).when(!!frameOf(), (el) => frameBox(el, 0, C.floor)))
     .child(div().absolute().left(scene.lounge.x + 12).top(scene.lounge.y + 8).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
     // The coffee machine stands on a small table.
     .child(div().absolute().left(scene.coffee.x - 6).top(scene.coffee.y + scene.coffee.h - 6).w(scene.coffee.w + 12).h(7).rounded(2).bg(C.desk))
@@ -1638,7 +1700,8 @@ export function drawFloor(model, view) {
     }
     world.child(div().absolute().left(rug.x).top(rug.y)
       .when(rug.last, (el) => el.right(12)).when(!rug.last, (el) => el.w(rug.w))
-      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge)));
+      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge))
+      .when(!!frameOf(), (el) => frameBox(el, (scene.rugs.indexOf(rug) + 1), C.floor)));
     // The back wall: one long panel across the room behind the back row, its ends
     // curving forward, built from thin slices along its outline. An odd number of
     // equal slices, so the panel and its seams mirror about the room's middle.

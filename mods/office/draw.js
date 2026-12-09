@@ -782,6 +782,23 @@ const deleteButton = (view, armed, thread) => skinKey(div().id("thread-delete").
   (sk) => [svg("mods/office/trash.svg").size(14).text_color(sk.ink)],
   (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
 
+// The shown thread's title, renamed in place: double-click it or press the
+// pencil; Enter or leaving the field saves, Esc cancels.
+function threadTitle(view, chosen) {
+  if (view.renaming === chosen.id && view.titleInput) {
+    return stop(div().flex_1().min_w(0)
+      .when(!!view.titleFocus, (el) => el.track_focus(view.titleFocus).on_key_down((e, cx) => view.titleKey(e, cx)))
+      .child(Input.new(view.titleInput).id("thread-title-edit").h(26).px(6).rounded(4).border(1).border_color(neon() ? bar(1) : crt() ? bar(0) : C.line).bg(C.input).text_size(ts("md")).font_weight(700).text_color(C.ink)));
+  }
+  const text = lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
+  return h_flex().flex_1().min_w(0).gap(4).items_center()
+    .child(stop(div().id("thread-title").min_w(0).truncate().cursor_text().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0)))
+      .tooltip("Double-click to rename")
+      .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
+      .child(text)))
+    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
+}
+
 const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
 // The bottom padding is a last child of its own, not padding on the box:
@@ -901,7 +918,7 @@ function threadsBody(view) {
     .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
       .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0))).child(lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic))
+          .child(threadTitle(view, chosen))
           .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
           .child(deleteButton(view, armed, chosen)))
         .child(threadMeta(chosen)))
@@ -928,7 +945,7 @@ export function drawThreadsDocked(view) {
   const look = threadLook(chosen);
   const armed = view.deleteArmed === chosen.id;
   const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
-  const topic = div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0))).child(lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic);
+  const topic = threadTitle(view, chosen);
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!lcars()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)

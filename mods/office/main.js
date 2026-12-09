@@ -10,7 +10,7 @@ import {
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -156,6 +156,14 @@ export default class Office extends View {
       this.scrolledFor = null;
       this.scrolledCount = 0;
       // Several lines, growing to five. Plain Enter sends, Shift+Enter adds a line.
+      // Renaming the shown thread in place: Enter or leaving the field saves,
+      // Esc cancels.
+      this.renaming = null;
+      this.renamedLocal = null;
+      this.titleInput = InputState.new({ placeholder: "thread title" });
+      this.titleFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.titleInput.on("submit", (_e, cx2) => this.finishRename(true, cx2));
+      this.titleInput.on("blur", (_e, cx2) => this.finishRename(true, cx2));
       this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
       this.threadInput.set_auto_grow(1, 5);
       // The new-thread form: topic, who it is with (@names), a first message.
@@ -1642,6 +1650,7 @@ export default class Office extends View {
   // The thread as drawn: the messages the person just sent are added locally
   // until the poll shows them, so the view never waits on the poll.
   withPending(thread) {
+    thread = this.withRename(thread);
     if (!thread || !this.pending.length) return thread;
     const now = Date.now();
     this.pending = this.pending.filter((p) => {
@@ -1652,6 +1661,69 @@ export default class Office extends View {
     const mine = this.pending.filter((p) => p.id === thread.id);
     if (!mine.length) return thread;
     return { ...thread, messages: [...thread.messages, ...mine.map((p) => p.msg)] };
+  }
+
+  // A rename shows at once; the poll catches up within a few seconds.
+  withRename(thread) {
+    const r = this.renamedLocal;
+    if (!thread || !r || r.id !== thread.id) return thread;
+    if (thread.topic === r.topic || Date.now() - r.at > 60000) {
+      this.renamedLocal = null;
+      return thread;
+    }
+    return { ...thread, topic: r.topic };
+  }
+
+  startRename(thread, cx) {
+    if (!thread) return;
+    this.renaming = thread.id;
+    this.renameFrom = thread.topic;
+    this.titleInput.set_value(String(thread.topic || ""));
+    this.titleInput.focus();
+    cx.notify();
+  }
+
+  titleKey(e, cx) {
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    this.finishRename(false, cx);
+  }
+
+  // Local first (the new title and the rename note show now), then office-say
+  // rename writes it and delivers the note. A failure puts the old title back.
+  finishRename(save, cx) {
+    const id = this.renaming;
+    if (!id) return;
+    this.renaming = null;
+    const text = String(this.titleInput.value() || "");
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    const thread = list.find((t) => t.id === id);
+    const next = save && thread ? renameThread(thread, text, "you") : null;
+    if (!next || next.topic === this.renameFrom) {
+      if (save && thread && !next) this.threadNote = "A thread needs a title.";
+      cx.notify();
+      return;
+    }
+    const note = next.messages[next.messages.length - 1];
+    this.renamedLocal = { id, topic: next.topic, at: Date.now() };
+    const entry = { id, base: thread.messages.length, at: Date.now(), msg: note };
+    this.pending.push(entry);
+    this.threadNote = "";
+    cx.notify();
+    const quiet = shared("office.allowSend") === true ? [] : ["--quiet"];
+    cx.spawn(async (cx2) => {
+      try {
+        await this.officeSay(["rename", id, next.topic, "--from", "you", ...quiet]);
+      } catch (e) {
+        this.renamedLocal = null;
+        this.pending = this.pending.filter((p) => p !== entry);
+        this.threadNote = `Rename failed: ${e.message}`;
+        cx2.notify();
+        return;
+      }
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
   }
 
   addPending(thread, kind, text) {

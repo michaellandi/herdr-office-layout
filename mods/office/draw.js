@@ -361,20 +361,73 @@ function linkPart(view, url, id) {
 
 // Message text as written: a line break is a line break, a blank line a gap,
 // "- " / "* " lines are bullets and "1." / "(1)" lines numbered items, indented.
-function messageText(view, text, mid) {
-  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
-  const row = (marker, body, n) => h_flex().w_full().gap(6).pl(10).items_start()
-    .child(div().flex_none().min_w(14).text_size(ts("sm")).line_height(1.45).text_color(C.dim).child(marker))
-    .child(div().flex_1().min_w(0).child(linkedText(view, body, `${mid}-${n}`)));
-  return v_flex().w_full().gap(1).children(lines.map((raw, n) => {
+// A message's lines, read once per text and kept (a thread is redrawn many
+// times a second while it animates, and long pastes made that too slow: Herdr
+// interrupted the render and kept showing the last frame).
+const PARSED = new Map();
+function parseLines(text) {
+  const key = String(text || "");
+  const hit = PARSED.get(key);
+  if (hit) return hit;
+  const out = [];
+  for (const raw of key.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.replace(/\s+$/, "");
-    if (!line.trim()) return div().h(8);
+    if (!line.trim()) {
+      if (out.length && out[out.length - 1].kind !== "gap") out.push({ kind: "gap" });
+      continue;
+    }
     let m = /^\s*[-*]\s+(.*)$/.exec(line);
-    if (m) return row("•", m[1], n);
+    if (m) { out.push({ kind: "item", marker: "•", body: m[1], links: splitLinks(m[1]).some((p) => p.url) }); continue; }
     m = /^\s*(\d+\.|\(\d+\))\s+(.*)$/.exec(line);
-    if (m) return row(m[1], m[2], n);
-    return linkedText(view, line, `${mid}-${n}`);
-  }));
+    if (m) { out.push({ kind: "item", marker: m[1], body: m[2], links: splitLinks(m[2]).some((p) => p.url) }); continue; }
+    const links = splitLinks(line).some((p) => p.url);
+    // Plain lines in a row without links share one text element.
+    const prev = out[out.length - 1];
+    if (!links && prev && prev.kind === "text" && !prev.links) prev.body += "\n" + line;
+    else out.push({ kind: "text", body: line, links });
+  }
+  if (PARSED.size > 400) PARSED.delete(PARSED.keys().next().value);
+  PARSED.set(key, out);
+  return out;
+}
+
+// How many lines of a message show before "Show all".
+const LINES_SHOWN = 24;
+
+function messageText(view, text, mid) {
+  const lines = parseLines(text);
+  const count = lines.reduce((n, l) => n + (l.kind === "text" ? l.body.split("\n").length : 1), 0);
+  const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
+  let shown = lines;
+  if (!open && count > LINES_SHOWN) {
+    shown = [];
+    let left = LINES_SHOWN;
+    for (const l of lines) {
+      if (left <= 0) break;
+      if (l.kind === "text") {
+        const parts = l.body.split("\n");
+        shown.push(parts.length > left ? { ...l, body: parts.slice(0, left).join("\n") } : l);
+        left -= Math.min(parts.length, left);
+      } else {
+        shown.push(l);
+        left -= 1;
+      }
+    }
+  }
+  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(l.body));
+  return v_flex().w_full().gap(1)
+    .children(shown.map((l, n) => {
+      if (l.kind === "gap") return div().h(8);
+      if (l.kind === "item") {
+        return h_flex().w_full().gap(6).pl(10).items_start()
+          .child(div().flex_none().min_w(14).text_size(ts("sm")).line_height(1.45).text_color(C.dim).child(l.marker))
+          .child(div().flex_1().min_w(0).child(body(l, n)));
+      }
+      return body(l, n);
+    }))
+    .when(count > LINES_SHOWN, (el) => el.child(stop(div().id(`more-${safeId(mid)}`).cursor_pointer().text_size(ts("xs")).font_weight(700).text_color(C.soft)
+      .on_click((_e, cx) => view.toggleLines(`${mid}:${String(text || "").length}`, cx))
+      .child(open ? "Show less" : `Show all ${count} lines`))));
 }
 
 function messageBubble(view, m, i, thread) {
@@ -735,9 +788,18 @@ const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child
 // The bottom padding is a last child of its own, not padding on the box:
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the
 // real end (the box's own padding and gap would be left out of view).
-const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-  .children(chosen.messages.map((m, i) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, i, chosen))))
-  .child(div().id("thread-end").flex_none().h(4)));
+// Only the newest messages are drawn (view.messageWindow), with a row that
+// shows older ones, so a long thread stays inside Herdr's render budget.
+const messagesArea = (view, chosen) => {
+  const { start } = view.messageWindow(chosen);
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+    .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
+      .hover((x) => x.bg(C.hover))
+      .on_click((_e, cx) => view.showOlder(chosen.id, cx))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 30)} older (${start} hidden)`)))))
+    .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .child(div().id("thread-end").flex_none().h(4)));
+};
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;

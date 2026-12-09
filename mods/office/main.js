@@ -1684,7 +1684,7 @@ export default class Office extends View {
     const thread = this.withPending(real);
     const h = this.messagesScroll;
     // The end spacer after the messages (draw.js messagesArea) is the target.
-    const last = thread.messages.length;
+    const last = this.messageWindow(thread).endIndex;
     const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 0.5;
     this.trace("chase", { id: c.id, count: thread.messages.length, atEnd, target: last });
     if (atEnd && this.scrolledCount === thread.messages.length) {
@@ -1755,6 +1755,28 @@ export default class Office extends View {
   }
   // ------------------------------------------------------------------------
 
+  // Which messages of a thread are drawn: the newest MESSAGES_SHOWN, more after
+  // each "Show older". The end spacer's index in the list is endIndex.
+  messageWindow(thread) {
+    const n = thread.messages.length;
+    const want = (this.olderShown && this.olderShown[thread.id]) || 30;
+    const start = Math.max(0, n - want);
+    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) };
+  }
+
+  showOlder(id, cx) {
+    this.olderShown = this.olderShown || {};
+    this.olderShown[id] = ((this.olderShown[id]) || 30) + 30;
+    cx.notify();
+  }
+
+  toggleLines(key, cx) {
+    this.expanded = this.expanded || new Set();
+    if (this.expanded.has(key)) this.expanded.delete(key);
+    else this.expanded.add(key);
+    cx.notify();
+  }
+
   followNewest(thread) {
     const h = this.messagesScroll;
     const count = thread.messages.length;
@@ -1772,7 +1794,7 @@ export default class Office extends View {
     this.scrolledFor = thread.id;
     this.scrolledCount = count;
     if (go && count > 0) {
-      h.scroll_to_item(count);
+      h.scroll_to_item(this.messageWindow(thread).endIndex);
       // A single request is lost when the row is not laid out yet: keep pressing
       // until the end is in view (chaseNewest), for incoming messages too.
       if (!this.chase || this.chase.id !== thread.id) this.chase = { id: thread.id, until: Date.now() + 4000, calm: 0 };

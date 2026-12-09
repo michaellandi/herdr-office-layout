@@ -2,7 +2,7 @@
 // office-say: conversations between agents, in Herdr Core's shared documents.
 //
 //   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
-//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--quiet]
+//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--wait] [--quiet]
 //                                                           (text "-" reads it from stdin: a heredoc for long
 //                                                           messages with line breaks)
 //   office-say show [<id>]                                  print one, or the list
@@ -18,13 +18,16 @@
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
 // "you" (--from overrides). A message is also delivered with `hc send` to
 // the members chosen by the channel rules, unless --quiet; the document is the
-// record, `hc send` is the delivery. There is no implicit broadcast: a message
+// record, `hc send` is the delivery. Each delivery runs as a detached child, so
+// the command returns at once and prints "delivering to t39, t3b"; --wait
+// waits for each `hc send` (it can take a minute behind a half-typed draft)
+// and reports each result. There is no implicit broadcast: a message
 // goes to the thread's owner (its creator, unless they sent it) plus the
 // members it @mentions, whoever sends it, the person ("you") included. @all in
 // the text, or --all, sends to every member; "all" is reserved, not a terminal.
 // The office's Conversations view (the rail's Threads button) shows every message.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
@@ -76,6 +79,7 @@ function args(argv) {
     else if (a === "--state") out.state = argv[++i];
     else if (a === "--quiet") out.quiet = true;
     else if (a === "--all") out.all = true;
+    else if (a === "--wait") out.wait = true;
     else out._.push(a);
   }
   return out;
@@ -99,13 +103,24 @@ function deliver(thread, msg, o, found) {
   const helpers = new Set();
   if (msg.from === "you" && !o.all) for (const m of thread.members) if (info(m)?.parent) helpers.add(m);
   const sent = [];
+  const started = [];
   for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
     if (!isTerminal(to)) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
     const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
-    const r = spawnSync(HC, ["send", to, `${head}: ${msg.text}\n${reply}`], { encoding: "utf8", timeout: 70000 });
-    sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
+    const text = `${head}: ${msg.text}\n${reply}`;
+    if (o.wait) {
+      const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });
+      sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
+    } else {
+      // hc send can wait a minute on a half-typed draft: run it on its own and move on.
+      const child = spawn(HC, ["send", to, text], { detached: true, stdio: "ignore" });
+      child.on("error", () => {});
+      child.unref();
+      started.push(to);
+    }
   }
+  if (started.length) sent.push(`delivering to ${started.join(", ")}`);
   return sent;
 }
 

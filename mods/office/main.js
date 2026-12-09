@@ -21,7 +21,7 @@ import { assignRooms } from "./rooms.js";
 import { briefText, briefTarget } from "./brief.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
-import { exitPlan } from "./exit.js";
+import { exitCommit, exitPlan } from "./exit.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
 import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
@@ -142,6 +142,10 @@ export default class Office extends View {
     this.title = "";
     this.reading = false;
     this.trust = null;
+    this.exiting = null;
+    // The plan the Exit confirm is showing. The second press may not do more
+    // than this (exit.js); cleared with `exiting`.
+    this.exitShown = null;
     this.model = null;
 
     if (this.role === "floor" || this.role === "standup") {
@@ -776,7 +780,7 @@ export default class Office extends View {
   pin(address, cx) {
     if (this.selected === address) return;
     this.selected = address;
-    this.exiting = null;
+    this.disarmExit();
     this.note = null;
     cx.notify();
   }
@@ -865,31 +869,55 @@ export default class Office extends View {
     });
   }
 
+  // Drop the Exit confirm and the plan its text was built from. The two go
+  // together: a later press must not act on a warning the card has put away.
+  disarmExit() {
+    this.exiting = null;
+    this.exitShown = null;
+  }
+
   // Exit an agent at a desk: close its pane, which ends its terminal. Two
   // presses, as with a helper's End; the card says first what will happen,
-  // including when the space closes too (exit.js has the cases).
+  // including when the space closes too (exit.js has the cases). The plan
+  // shown on the first press is remembered. The second press looks the agent
+  // up again, and if that fresh plan would close a space the confirm did not
+  // name, the card asks again instead of closing it.
   exitAgent(person, cx) {
     if (!person) return;
     if (this.exiting !== person.address) {
       this.exiting = person.address;
+      this.exitShown = exitPlan(person, spaces());
       this.note = null;
       if (cx) cx.notify();
       return;
     }
-    this.exiting = null;
+    const shown = this.exitShown;
+    this.disarmExit();
     if (demoOn()) {
       this.note = "Demo: nobody exits.";
       if (cx) cx.notify();
       return;
     }
     // Looked up again by address: the card may have been drawn before its
-    // pane moved or closed.
+    // pane moved or closed. The shown plan still bounds what this press may do.
     const now = this.personOf(person.address);
     if (!now) {
       this.clear(cx);
       return;
     }
-    const plan = exitPlan(now, spaces());
+    const decision = exitCommit(shown, exitPlan(now, spaces()));
+    if (decision.action === "rearm") {
+      this.exiting = person.address;
+      this.exitShown = decision.plan;
+      this.note = "That would close the whole space. Press again to confirm.";
+      if (cx) cx.notify();
+      return;
+    }
+    if (decision.action !== "run") {
+      this.clear(cx);
+      return;
+    }
+    const plan = decision.plan;
     if (plan.kind === "pane") run("pane.close", { pane: plan.pane });
     if (plan.kind === "space") run("space.close", { id: plan.id, confirmed: true });
     if (plan.kind !== "terminal") {
@@ -919,7 +947,8 @@ export default class Office extends View {
   }
 
   cancelExit(cx) {
-    this.exiting = null;
+    this.disarmExit();
+    this.note = null;
     if (cx) cx.notify();
   }
 
@@ -989,7 +1018,7 @@ export default class Office extends View {
     const who0 = this.personOf(address);
     const open = card || !!this.selected || (who0 && who0.status === "blocked");
     this.selected = open ? address : null;
-    this.exiting = null;
+    this.disarmExit();
     this.drill = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then
@@ -1007,7 +1036,7 @@ export default class Office extends View {
 
   clear(cx) {
     this.selected = null;
-    this.exiting = null;
+    this.disarmExit();
     this.drill = null;
     this.replyFor = null;
     this.note = null;
@@ -1462,7 +1491,7 @@ export default class Office extends View {
 
   answer(address, kind, cx) {
     this.selected = address;
-    this.exiting = null;
+    this.disarmExit();
     if (kind === "s") {
       this.replyFor = address;
       this.note = null;
@@ -1529,7 +1558,7 @@ export default class Office extends View {
   armTrust(address, cx) {
     const person = this.personOf(address);
     this.selected = address;
-    this.exiting = null;
+    this.disarmExit();
     if (!person || person.status !== "blocked" || !person.choice?.always) {
       this.note = "Their prompt does not offer a \"don't ask again\".";
     } else {

@@ -246,17 +246,6 @@
                   "content": {
                     "mod": "changes"
                   }
-                },
-                {
-                  "id": "threads",
-                  "type": "block",
-                  "content": {
-                    "mod": "office",
-                    "props": {
-                      "role": "threads",
-                      "docked": true
-                    }
-                  }
                 }
               ]
             }

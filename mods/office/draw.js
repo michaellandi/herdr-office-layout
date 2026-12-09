@@ -405,26 +405,41 @@ function kindPill(m) {
   return div().flex_none().px(8).h(16).flex().items_center().rounded(8).bg(color).text_size(9).font_weight(strong ? 900 : 800).text_color(C.bg).child(word);
 }
 
+const LCARS_BLACK = "#000000";
+
 function consoleRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
   const who = speaker(m.from);
-  const name = div().h(22).w_full().px(8).flex().items_center().bg(col)
+  const term = mine ? null : terminals().find((t) => t && t.address === m.from);
+  const helper = !!(term && term.parent);
+  // The name bar: the plain name in uppercase, a small "helper" tag after it.
+  const name = h_flex().flex_none().max_w(160).h(22).px(8).gap(5).items_center().bg(col)
     .when(!mine, (el) => el.rounded_tl(12))
-    .when(mine, (el) => el.rounded_tr(12).justify_end())
-    .child(div().min_w(0).truncate().text_size(10).font_weight(900).text_color(C.bg).child(truncate(who.label, 18).toUpperCase()));
-  const arm = div().flex_1().min_h(8).w(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
-  const elbow = v_flex().w(96).flex_none().when(mine, (el) => el.items_end()).child(name).child(arm);
-  const rule = h_flex().h(22).items_start().gap(6)
-    .when(mine, (el) => el.child(kindPill(m)).child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
-    .child(div().flex_1().h(4).bg(col))
-    .when(!mine, (el) => el.child(div().text_size(10).text_color(C.dim).child(ago(m.at))).child(kindPill(m)));
-  const body = v_flex().gap(4).px(10).py(8).bg(C.screen).when(!mine, (el) => el.rounded_br(10)).when(mine, (el) => el.rounded_bl(10))
+    .when(mine, (el) => el.rounded_tr(12))
+    .child(div().min_w(0).truncate().text_size(10).font_weight(900).text_color(LCARS_BLACK).child(String(who.plain || who.label).toUpperCase()))
+    .when(helper, (el) => el.child(div().flex_none().text_size(8).font_weight(700).text_color(LCARS_BLACK).opacity(0.6).child("helper")));
+  // The inner corner where the name bar meets the rule: the bar's colour with a
+  // black quarter circle cut out of it below the rule, so the two read as one.
+  const joint = div().flex_none().w(10).h(22).bg(col)
+    .child(div().w(10).h(18).mt(4).bg(LCARS_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+  const time = div().flex_none().text_size(10).text_color(C.dim).child(ago(m.at));
+  const top = h_flex().w_full().h(22).items_start().gap(0)
+    .when(!mine, (el) => el.child(name).child(joint).child(div().flex_1().min_w(8).h(4).bg(col)).child(h_flex().pl(6).gap(6).items_center().child(time).child(kindPill(m))))
+    .when(mine, (el) => el.child(h_flex().pr(6).gap(6).items_center().child(kindPill(m)).child(time)).child(div().flex_1().min_w(8).h(4).bg(col)).child(joint).child(name));
+  // Below it: the arm, a second inner corner where the arm meets the name bar,
+  // and the text straight on black about 8 px from the arm.
+  const corner = div().absolute().top(0).w(10).h(10).bg(col).when(!mine, (el) => el.left(14)).when(mine, (el) => el.right(14))
+    .child(div().size_full().bg(LCARS_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+  const arm = div().flex_none().w(14).min_h(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
+  const text = v_flex().flex_1().min_w(0).gap(4).py(6).when(!mine, (el) => el.pl(10)).when(mine, (el) => el.pr(10))
     .child(messageText(view, m.text, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(11).text_color(C.soft).truncate().child(l)))));
-  const panel = v_flex().flex_1().min_w(0).child(rule).child(body);
-  const row = h_flex().id(`msg-${i}`).w_full().gap(6).items_stretch();
-  return mine ? row.child(panel).child(elbow) : row.child(elbow).child(panel);
+  const below = h_flex().relative().w_full().items_stretch()
+    .when(!mine, (el) => el.child(arm).child(text))
+    .when(mine, (el) => el.child(text).child(arm))
+    .child(corner);
+  return v_flex().id(`msg-${i}`).w_full().child(top).child(below);
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
@@ -609,7 +624,7 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
         .child(div().flex_1().min_h(10).bg(bar(0)))
         .child(div().h(46).flex_none().bg(bar(2)))
         .child(div().h(70).flex_none().rounded_bl(20).bg(bar(3))))
-      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(C.card)
+      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(LCARS_BLACK)
         .child(body)));
 }
 

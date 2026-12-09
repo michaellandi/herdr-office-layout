@@ -53,6 +53,22 @@ export function renameThread(thread, topic, by, at) {
   return { ...thread, topic: name, messages: [...(thread.messages || []), note] };
 }
 
+// The thread with a new owner (who gets every message from the others). The
+// owner is made a member, and a note tells everyone. null if no owner is given.
+export function setOwner(thread, owner, by, at) {
+  const who = clean(owner, 64).trim();
+  if (!thread || !who) return null;
+  const by2 = clean(by || "you", 64);
+  const note = makeMessage({ from: by2, kind: "note", text: `${by2} made ${who} the owner of the thread`, at });
+  const members = [...new Set([...(thread.members || []), who])];
+  return { ...thread, from: who, members, messages: [...(thread.messages || []), note] };
+}
+
+// Who owns a thread that a message has to recreate: the sender's parent when
+// the sender is a helper, so a helper's reply does not make the helper the
+// owner; otherwise the sender.
+export const recreatedOwner = (sender, parent) => (parent && parent !== sender ? parent : sender);
+
 // Where a thread stands: the last result decides, otherwise it is open, and
 // "waiting" when its last message is a question nobody has answered yet.
 export function threadState(thread) {

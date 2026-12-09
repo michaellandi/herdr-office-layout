@@ -8,6 +8,9 @@
 //   office-say rename <id> "<new topic>" [--from you] [--quiet]
 //                                                           new topic (1-80 characters); a note in the thread
 //                                                           says so and is delivered to every member (like --all)
+//   office-say owner <id> <terminal> [--from you] [--quiet]
+//                                                           make a terminal the thread's owner (it is added as a
+//                                                           member if needed); everyone gets a note saying so
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -34,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -199,7 +202,8 @@ function cmdSay(o) {
   let thread = null;
   update(threadDoc(id), (v) => {
     // A deleted thread comes back on its next message, named after its id.
-    thread = readThread(v) || makeThread({ id, topic: id, from: msg.from });
+    // A helper does not become its owner: its parent does (the person never has one).
+    thread = readThread(v) || makeThread({ id, topic: id, from: recreatedOwner(msg.from, msg.from === "you" ? null : (info(msg.from)?.parent || null)), members: [msg.from] });
     // Older threads may name a member both ways; settle them on addresses.
     thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
     thread.messages.push(msg);
@@ -227,6 +231,23 @@ function cmdRename(o) {
   // The index holds ids only, so the thread stays listed; add it back if it was missing.
   update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
   console.log(`${id} is now "${thread.topic}"`);
+  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
+}
+
+function cmdOwner(o) {
+  const [, id, who] = o._;
+  if (!validId(id) || !who) throw new Error("usage: office-say owner <id> <terminal>");
+  const owner = resolve(who);
+  const by = me(o);
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    const t = readThread(v);
+    if (!t) throw new Error(`no thread ${id}`);
+    thread = setOwner(t, owner, by);
+    if (!thread.members.includes(by)) thread.members.push(by);
+    return thread;
+  });
+  console.log(`${id} is now owned by ${owner}`);
   for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
 }
 
@@ -301,11 +322,11 @@ function cmdDemoClear() {
 }
 
 const o = args(process.argv.slice(2));
-const commands = { new: cmdNew, say: cmdSay, rename: cmdRename, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
+const commands = { new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|show|demo|demo-clear (see the top of this file)");
+    console.log("usage: office-say new|say|rename|owner|show|demo|demo-clear (see the top of this file)");
     process.exit(o._[0] ? 2 : 0);
   }
   run(o);

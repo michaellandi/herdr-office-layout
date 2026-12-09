@@ -903,11 +903,14 @@ console.log("themes ok");
   const dt = (from, text, men, all) => T.deliveryTargets(ch, { from, text }, men, all).sort();
   assert.deepEqual(dt("t7", "done with the card", []), ["t6"], "a helper's plain message goes to the owner only");
   assert.deepEqual(dt("t7", "@t8 can you review?", ["t8"]), ["t6", "t8"], "mentioned plus owner");
-  assert.deepEqual(dt("t6", "stand up everyone", []), ["t7", "t8", "t9"], "owner announcement to all members");
-  assert.deepEqual(dt("you", "stand up", []), ["t6", "t7", "t8", "t9"], "the person's announcement reaches everyone");
+  assert.deepEqual(dt("t6", "stand up everyone", []), [], "an owner's plain note reaches no one: no implicit broadcast");
+  assert.deepEqual(dt("you", "stand up", []), ["t6"], "the person's plain note reaches only the owner");
   assert.deepEqual(dt("t6", "@t9 please look", ["t9"]), ["t9"], "owner with a mention goes to the mentioned only");
-  assert.deepEqual(dt("t6", "@nobody hi", []), [], "an unresolved mention is still a mention");
-  assert.deepEqual(dt("t7", "heads up", [], true), ["t6", "t8", "t9"], "--all reaches every member except the sender");
   assert.deepEqual(dt("you", "@t7 hi", ["t7"]), ["t6", "t7"], "the person with a mention: mentioned plus owner");
+  assert.deepEqual(dt("t6", "@nobody hi", []), [], "an unresolved mention reaches no one");
+  assert.deepEqual(dt("t7", "heads up", [], true), ["t6", "t8", "t9"], "--all reaches every member except the sender");
+  assert.deepEqual(dt("you", "@all stand up", []), ["t6", "t7", "t8", "t9"], "@all in the text reaches every member");
+  assert.deepEqual(dt("t6", "@all stand up", []), ["t7", "t8", "t9"], "the owner's @all skips the owner");
+  assert.deepEqual(dt("t7", "@alligator hi", ["t8"]), ["t6", "t8"], "@alligator is not @all");
   console.log("threads ok");
 }

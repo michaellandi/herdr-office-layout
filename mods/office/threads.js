@@ -107,18 +107,15 @@ export function mentionAllowed(talk, sender, target) {
 }
 
 // Who a message is delivered to (everyone still sees the thread in the view).
-// The sender never gets their own message, and "you" is never a target.
-//  1. the owner (thread.from) gets every message from anyone else;
-//  2. from the owner or "you", with no @mentions: every member (announcement);
-//  3. otherwise only the members it @mentions, plus the owner;
-//  4. `all` sends to every member.
+// There is no implicit broadcast. A message goes to the owner (thread.from,
+// unless they sent it) plus the members it @mentions. `@all` in the text, or
+// `all`, sends to every member; "all" is reserved, never a terminal name.
+// This holds for the owner and "you" alike. The sender never gets their own
+// message, and "you" is never a target.
 export function deliveryTargets(thread, msg, mentionedAddresses = [], all = false) {
   const members = thread?.members || [];
-  const owner = thread?.from;
   const mentioned = Array.isArray(mentionedAddresses) ? mentionedAddresses : [];
-  const mentions = mentioned.length > 0 || parseMentions(msg?.text).length > 0;
-  let to;
-  if (all || ((msg.from === owner || msg.from === "you") && !mentions)) to = members;
-  else to = [...mentioned, owner];
+  const everyone = all || parseMentions(msg?.text).includes("all");
+  const to = everyone ? members : [...mentioned, thread?.from];
   return [...new Set(to)].filter((m) => m && m !== msg.from && m !== "you");
 }

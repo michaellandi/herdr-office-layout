@@ -18,11 +18,11 @@
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
 // "you" (--from overrides). A message is also delivered with `hc send` to
 // the members chosen by the channel rules, unless --quiet; the document is the
-// record, `hc send` is the delivery. Rules: the thread's owner (its creator)
-// gets every message from anyone else; a message from the owner or "you"
-// with no @mentions goes to every member; any other message goes to the
-// members it @mentions plus the owner; --all sends to every member. The office's Conversations view
-// (the rail's Threads button) shows them all.
+// record, `hc send` is the delivery. There is no implicit broadcast: a message
+// goes to the thread's owner (its creator, unless they sent it) plus the
+// members it @mentions, whoever sends it, the person ("you") included. @all in
+// the text, or --all, sends to every member; "all" is reserved, not a terminal.
+// The office's Conversations view (the rail's Threads button) shows every message.
 
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -99,7 +99,7 @@ function deliver(thread, msg, o, found) {
   for (const to of deliveryTargets(thread, msg, found, !!o.all)) {
     if (!isTerminal(to)) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
-    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
+    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
     const r = spawnSync(HC, ["send", to, `${head}: ${msg.text}\n${reply}`], { encoding: "utf8", timeout: 70000 });
     sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
   }
@@ -144,6 +144,7 @@ function mentions(text, from) {
   const flags = [];
   const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
   for (const name of parseMentions(text)) {
+    if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
     const t = info(name);
     if (!t) {
       console.log(`no terminal @${name}`);

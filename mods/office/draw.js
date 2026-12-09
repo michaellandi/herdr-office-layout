@@ -360,8 +360,6 @@ function threadsBody(view) {
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
             .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
-            .child(stop(div().id("thread-close").px(8).h(22).flex().items_center().rounded(6).bg(C.chip).text_size(11).font_weight(600).text_color(C.ink).cursor_pointer()
-              .on_click((_e, cx) => view.closeThread(cx)).child("Close")))
             .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
               .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
           .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))

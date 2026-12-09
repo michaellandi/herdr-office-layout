@@ -1677,12 +1677,6 @@ export default class Office extends View {
     });
   }
 
-  closeThread(cx) {
-    const chosen = this.currentThread();
-    if (!chosen) return;
-    cx.spawn((cx2) => this.threadAction(cx2, ["say", chosen.id, "result", "Closed by you", "--state", "done", "--from", "you", ...(shared("office.allowSend") === true ? [] : ["--quiet"])]));
-  }
-
   deleteThread(cx) {
     const chosen = this.currentThread();
     if (!chosen) return;

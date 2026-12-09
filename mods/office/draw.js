@@ -457,7 +457,7 @@ function neonRow(view, m, i, thread) {
   const col = memberColor(thread, m.from);
   const who = speaker(m.from);
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
-  const inner = v_flex().relative().gap(4).px(10).py(8).border(1).border_color(col)
+  const inner = v_flex().relative().w_full().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
       .child(glitch(name, col, "md"))
       .child(div().flex_1())
@@ -466,11 +466,15 @@ function neonRow(view, m, i, thread) {
     .child(messageText(view, m.text, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
     .child(cutCorner(col, C.card, 10));
-  return div().id(`msg-${i}`).relative().w_full().p(2).border(2).border_color(alpha(col, "2e"))
-    .when(mine, (el) => el.ml(36))
-    .when(!mine, (el) => el.mr(36))
+  // The indent is a spacer beside the box, and the box takes the rest (flex_1,
+  // min_w(0)), so both edges stay inside the frame on either side.
+  const box = div().relative().flex_1().min_w(0).p(2).border(2).border_color(alpha(col, "2e"))
     .child(inner)
     .child(cutCorner(alpha(col, "2e"), C.card, 14));
+  const gap = div().flex_none().w(36);
+  return h_flex().id(`msg-${i}`).w_full().items_start()
+    .when(mine, (el) => el.child(gap).child(box))
+    .when(!mine, (el) => el.child(box).child(gap));
 }
 
 function consoleRow(view, m, i, thread) {
@@ -676,7 +680,7 @@ const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the
 // real end (the box's own padding and gap would be left out of view).
 const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i, chosen))))
+  .children(chosen.messages.map((m, i) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, i, chosen))))
   .child(div().id("thread-end").flex_none().h(4)));
 
 function replyBox(view) {

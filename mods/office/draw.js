@@ -399,15 +399,44 @@ export function mentionCandidates(thread) {
   return out;
 }
 
-function mentionMenu(view) {
+function mentionMenu(view, input) {
   const mt = view.mention;
-  if (!mt || !mt.items.length) return null;
+  if (!mt || !mt.items.length || (mt.input || view.threadInput) !== input) return null;
   return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
     .children(mt.items.map((it, i) => stop(h_flex().id(`mention-${i}`).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
       .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
       .on_click((_e, cx) => view.acceptMention(i, cx))
       .child(div().text_size(12).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
       .child(div().text_size(10).text_color(C.dim).child(it.address)))));
+}
+
+const plusButton = (view) => iconButton("threads-new", "mods/office/plus.svg", "New thread", (cx) => view.openNewThread(cx));
+
+const formLabel = (text) => div().text_size(10).font_weight(700).text_color(C.dim).child(text);
+const fieldLook = (el) => el.px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink);
+
+// A new conversation: a topic, who it is with (@names, the same list as the
+// reply box), and an optional first message.
+function newThreadForm(view) {
+  const f = view.newForm;
+  const key = (id, label, bg, ink, action) => stop(div().id(id).px(14).h(30).flex().items_center().rounded(6).bg(bg).text_size(12).font_weight(700).text_color(ink).cursor_pointer()
+    .on_click((_e, cx) => action(cx)).child(label));
+  return v_flex().flex_1().min_h(0).p(16).gap(8).overflow_y_scrollbar()
+    .child(div().text_size(14).font_weight(800).text_color(C.ink).child("New thread"))
+    .child(formLabel("Topic"))
+    .child(stop(div().child(fieldLook(Input.new(view.newTopic).id("new-topic").h(30)))))
+    .child(formLabel("With (optional)"))
+    .child(stop(div()
+      .when(!!view.withFocus, (e2) => e2.track_focus(view.withFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
+      .child(fieldLook(Input.new(view.newWith).id("new-with").h(30)))))
+    .when(!!view.mention && view.mention.items.length > 0 && view.mention.input === view.newWith, (el) => el.child(mentionMenu(view, view.newWith)))
+    .child(formLabel("First message (optional)"))
+    .child(stop(div().child(fieldLook(Textarea.new(view.newFirst).id("new-first").py(6)))))
+    .when(!!f.note, (el) => el.child(div().text_size(11).text_color(/^Failed|^Nobody|^Give/.test(f.note) ? C.bad : C.dim).child(f.note)))
+    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(10).text_color(C.dim).child("The send prop is off: the first message is saved, not typed into anyone.")))
+    .child(h_flex().gap(8)
+      .child(key("new-start", "Start", "#2f6d4f", "#e9fff3", (cx) => view.startNewThread(cx)))
+      .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));
 }
 
 const chosenThread = (view, list) => list.find((t) => t.id === view.chosenId()) || list[0] || null;
@@ -435,7 +464,7 @@ const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
-    .when(!!view.mention && view.mention.items.length > 0, (el) => el.child(mentionMenu(view)))
+    .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
     .child(h_flex().gap(8).items_center()
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
@@ -448,12 +477,13 @@ function replyBox(view) {
 
 function threadsBody(view) {
   const list = threadsShared();
-  const chosen = chosenThread(view, list);
+  const chosen = view.withPending(chosenThread(view, list));
   const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
-    .child(div().text_size(15).font_weight(800).child("Threads"))
+    .child(h_flex().gap(6).items_center().child(div().text_size(15).font_weight(800).child("Threads")).child(plusButton(view)))
     .child(h_flex().gap(4).items_center()
       .when(threadsDock().has, (el) => el.child(iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))))
       .child(headButton("threads-close", "×", "Close", () => view.closeHire())));
+  if (view.newForm) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(newThreadForm(view));
   if (!list.length) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(EMPTY_THREADS());
   const look = chosen ? threadLook(chosen) : null;
   if (chosen) view.followNewest(chosen);
@@ -477,12 +507,13 @@ function threadsBody(view) {
 // and a press opens that thread full width with a back arrow to the list.
 export function drawThreadsDocked(view) {
   const list = threadsShared();
-  const chosen = list.find((t) => t.id === shared("office.threadDockedOn")) || null;
+  const chosen = view.withPending(list.find((t) => t.id === shared("office.threadDockedOn")) || null);
   const root = () => v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink);
   if (!chosen) {
     const head = h_flex().justify_between().items_center().px(12).h(40).border_b(1).border_color(C.line)
       .child(div().text_size(14).font_weight(800).child("Threads"))
-      .child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads()));
+      .child(h_flex().gap(2).items_center().child(plusButton(view)).child(iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads())));
+    if (view.newForm) return root().child(head).child(newThreadForm(view));
     return root().child(head)
       .child(list.length
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()

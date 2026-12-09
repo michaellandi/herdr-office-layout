@@ -116,3 +116,7 @@ The Threads view is a Herdr window (key `office-threads`), so it can be dragged 
 
 In the Threads reply box, an `@` before the cursor opens a list above the box of the people you can mention: the thread's members first, then every other live terminal, each with its address dimmed. More letters filter it, up and down move, Enter, Tab or a click inserts `@name ` and Esc closes it. Message text keeps its line breaks and blank lines, and lines starting with `- ` or `* ` draw as bullets and `1.` or `(1)` as numbered items.
 The reply box is a multi-line text area that grows to five lines. Enter sends (or picks from the @ list when it is open) and Shift+Enter adds a new line.
+
+A **+** button at the top of the Threads view (window and docked) opens a form in place of the list: a topic, a "with" field that takes @names from the same list as the reply box, and an optional first message. **Start** runs `office-say new "<topic>" --from you --to <each picked>` and then, if there is a first message, `office-say say <id> ask "<message>" --from you` (with `--quiet` when `send` is off), then opens the new thread. An empty topic is refused. With nobody picked, only the person sees the thread until they @mention someone. The owner is "you", so replies are read in the view, not typed into a terminal.
+
+A message the person sends is shown at once, added locally until the four-second poll catches up, and the view scrolls to it: the scroll request is repeated every 150 ms until the last message is really in view.

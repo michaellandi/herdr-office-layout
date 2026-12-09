@@ -156,6 +156,23 @@ export default class Office extends View {
       // Several lines, growing to five. Plain Enter sends, Shift+Enter adds a line.
       this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
       this.threadInput.set_auto_grow(1, 5);
+      // The new-thread form: topic, who it is with (@names), a first message.
+      this.newForm = null;
+      this.newTopic = InputState.new({ placeholder: "what is it about?" });
+      this.newWith = InputState.new({ placeholder: "with: type @ to pick" });
+      this.newFirst = TextareaState.new({ placeholder: "first message (optional)", rows: 3 });
+      this.newFirst.set_auto_grow(3, 6);
+      this.withFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.newWith.on("change", (_e, cx2) => this.updateMention(cx2, this.newWith));
+      this.newWith.on("submit", (_e, cx2) => {
+        if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx2);
+      });
+      this.pending = [];
+      this.chase = null;
+      // While a sent message is being chased, press scroll_to_item again until the
+      // last row is really in view: a request is consumed once, after layout, and
+      // is lost if the row was not laid out yet.
+      cx.timer.every(150, (cx2) => this.chaseNewest(cx2));
       this.replyPrev = "";
       this.shiftDown = false;
       this.modsLive = false;
@@ -1615,6 +1632,52 @@ export default class Office extends View {
   // and again when a message arrives while the view was at the end (its values
   // are from the last layout, before the new message). A reader who scrolled up
   // is left where they are.
+  // The thread as drawn: the messages the person just sent are added locally
+  // until the poll shows them, so the view never waits on the poll.
+  withPending(thread) {
+    if (!thread || !this.pending.length) return thread;
+    const now = Date.now();
+    this.pending = this.pending.filter((p) => {
+      if (now - p.at > 60000) return false;
+      if (p.id !== thread.id) return true;
+      return !thread.messages.slice(p.base).some((m) => m.from === "you" && m.text === p.msg.text);
+    });
+    const mine = this.pending.filter((p) => p.id === thread.id);
+    if (!mine.length) return thread;
+    return { ...thread, messages: [...thread.messages, ...mine.map((p) => p.msg)] };
+  }
+
+  addPending(thread, kind, text) {
+    const entry = { id: thread.id, base: thread.messages.length, at: Date.now(), msg: { from: "you", kind, text, at: Date.now() } };
+    this.pending.push(entry);
+    this.chase = { id: thread.id, until: Date.now() + 5000, calm: 0 };
+    return entry;
+  }
+
+  chaseNewest(cx) {
+    const c = this.chase;
+    if (!c) return;
+    if (Date.now() > c.until) {
+      this.chase = null;
+      return;
+    }
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    const real = list.find((t) => t.id === c.id);
+    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
+    const thread = this.withPending(real);
+    const h = this.messagesScroll;
+    const last = thread.messages.length - 1;
+    const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 1;
+    if (atEnd && this.scrolledCount === thread.messages.length) {
+      c.calm += 1;
+      if (c.calm >= 3) this.chase = null;
+      return;
+    }
+    c.calm = 0;
+    if (last >= 0) h.scroll_to_item(last);
+    cx.notify();
+  }
+
   followNewest(thread) {
     const h = this.messagesScroll;
     const count = thread.messages.length;
@@ -1774,9 +1837,9 @@ export default class Office extends View {
   }
 
   // An @ just before the cursor, with the letters typed since, opens the list.
-  updateMention(cx) {
-    const text = String(this.threadInput.value() || "");
-    const cursor = this.threadInput.selected_range().end;
+  updateMention(cx, input = this.threadInput) {
+    const text = String(input.value() || "");
+    const cursor = input.selected_range().end;
     const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, cursor));
     if (!m) {
       this.mention = null;
@@ -1789,8 +1852,8 @@ export default class Office extends View {
         const items = mentionCandidates(this.currentThread())
           .filter((c) => !q || c.name.toLowerCase().includes(q) || c.address.toLowerCase().startsWith(q))
           .slice(0, 8);
-        const sel = this.mention && this.mention.start === start ? Math.min(this.mention.sel, Math.max(0, items.length - 1)) : 0;
-        this.mention = { start, cursor, items, sel };
+        const sel = this.mention && this.mention.start === start && this.mention.input === input ? Math.min(this.mention.sel, Math.max(0, items.length - 1)) : 0;
+        this.mention = { start, cursor, items, sel, input };
       }
     }
     if (cx) cx.notify();
@@ -1826,15 +1889,81 @@ export default class Office extends View {
     const mt = this.mention;
     const it = mt && mt.items[i];
     if (!it) return;
-    const text = String(this.threadInput.value() || "");
+    const input = mt.input || this.threadInput;
+    const text = String(input.value() || "");
     const insert = `@${it.name} `;
     const next = text.slice(0, mt.start) + insert + text.slice(mt.cursor);
     const at = mt.start + insert.length;
     this.mention = null;
-    this.threadInput.set_value(next);
-    this.threadInput.set_selected_range({ start: at, end: at });
-    this.threadInput.focus();
+    input.set_value(next);
+    input.set_selected_range({ start: at, end: at });
+    input.focus();
     cx.notify();
+  }
+
+  openNewThread(cx) {
+    this.newForm = { note: "" };
+    this.mention = null;
+    this.newTopic.set_value("");
+    this.newWith.set_value("");
+    this.newFirst.set_value("");
+    cx.notify();
+  }
+
+  cancelNewThread(cx) {
+    this.newForm = null;
+    this.mention = null;
+    cx.notify();
+  }
+
+  // office-say new "<topic>" --from you --to <each picked>, then the first
+  // message as an ask. The owner is "you", so replies are read in the view.
+  startNewThread(cx) {
+    if (this.threadBusy || !this.newForm) return;
+    const topic = String(this.newTopic.value() || "").replace(/\s+/g, " ").trim();
+    if (!topic) {
+      this.newForm.note = "Give the thread a topic.";
+      cx.notify();
+      return;
+    }
+    const known = mentionCandidates(null);
+    const to = [];
+    const unknown = [];
+    for (const m of String(this.newWith.value() || "").matchAll(/@([^\s@]+)/g)) {
+      const q = m[1].toLowerCase();
+      const hit = known.find((c) => c.name.toLowerCase() === q || c.address.toLowerCase() === q);
+      if (!hit) unknown.push(m[1]);
+      else if (!to.includes(hit.address)) to.push(hit.address);
+    }
+    if (unknown.length) {
+      this.newForm.note = `Nobody called @${unknown[0]}. Pick from the list.`;
+      cx.notify();
+      return;
+    }
+    const first = String(this.newFirst.value() || "").trim();
+    const live = shared("office.allowSend") === true;
+    this.threadBusy = true;
+    this.newForm.note = "";
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      try {
+        const made = await this.officeSay(["new", topic, "--from", "you", ...to.flatMap((a) => ["--to", a])]);
+        const id = String(made.stdout || "").trim().split("\n").pop().trim();
+        if (!/^th-/.test(id)) throw new Error("no thread id came back");
+        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", ...(live ? [] : ["--quiet"])]);
+        this.newForm = null;
+        this.mention = null;
+        this.sentIn = id;
+        this.chase = { id, until: Date.now() + 8000, calm: 0 };
+        this.pickThread(id, null);
+        this.threadNote = "";
+      } catch (e) {
+        if (this.newForm) this.newForm.note = `Failed: ${e.message}`;
+      }
+      this.threadBusy = false;
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
   }
 
   sayInThread(cx) {
@@ -1847,8 +1976,15 @@ export default class Office extends View {
     cx.spawn(async (cx2) => {
       // Remembered until the poll shows the thread has grown (see followNewest).
       this.sentIn = chosen.id;
+      const entry = this.addPending(chosen, kind, text);
+      cx2.notify();
       const sent = await this.threadAction(cx2, args, live ? "" : "Saved, not delivered (the send prop is off).");
-      if (!sent) this.sentIn = null;
+      if (!sent) {
+        this.sentIn = null;
+        this.chase = null;
+        this.pending = this.pending.filter((p) => p !== entry);
+        cx2.notify();
+      }
       if (sent) {
         this.threadInput.set_value("");
         cx2.notify();

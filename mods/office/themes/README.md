@@ -59,9 +59,9 @@ By default a theme only recolors the stock art. To replace pictures, put SVGs in
 - `backdrop`: a picture behind each room (each workspace), drawn on a 1600 by 900 canvas and scaled to cover the room, centered and cropped to it. The lounge is not a workspace and keeps its plain color. Add `"scene": { "rugAlpha": 0.5 }` to `theme.json` so the room panels let it show through (1 is solid, the default), and an 8-digit color such as `"lounge": "#181238cc"` makes the lounge see-through too
 - `viewscreen`: a wide picture (about 5.5 to 1). In the `grid` and `arc` layouts it is centered over the work area, in a band the office leaves above the rooms. In the `bridge` layout every room gets its own at the front of the room.
 
-`"scene": { "arrange": "bridge" }` lays each room out like a starship bridge, with the viewscreen at the front of the room (the bottom edge) and the crew facing it. From the front back: the viewscreen (a `viewscreen` asset per room), the two front stations with the command chair (the `chair` asset, 68 by 66) in the gap between them, the tactical station behind the chair, and the rest of the stations behind that, along the back wall. `"arcDepth"` (0 to 120) says how far forward the ends of the back wall swing.
+`"scene": { "arrange": "bridge" }` lays each room out like a starship bridge, with the viewscreen at the front of the room (the bottom edge) and the crew facing it. From the front back: the viewscreen (a `viewscreen` asset per room), the two front stations with the command chair (the `chair` asset, 68 by 66) in the gap between them, the tactical station behind the chair, and the rest of the stations behind that, in a straight row along the back wall. The row is centered on the room, so an odd number puts one station right behind tactical, and stations that do not fit in one row make a second row in front of it. `"arcDepth"` (0 to 120) says how far forward the ends of the back wall curve.
 
-Each desk in a bridge room has a role, in the order people are listed: `helm` and `ops` at the front, `tactical` behind the chair, then `science`, `engineering` and `comms` along the back wall, left to right. A theme can give each its own console: `desk-helm`, `desk-science`, `monitor-tactical` and so on. Any role without its own picture uses the plain `desk` or `monitor`, and list `"desk-*"` and `"monitor-*"` in `assets` to turn the variants on. A `tactical-bank` picture (268 by 96) is drawn behind the tactical desk. Starship uses it for the long curved wood rail with brass trim and paneled wood sides, with one display set into the middle of the rail (the office puts the live status line there).
+Each desk in a bridge room has a role, in the order people are listed: `helm` and `ops` at the front, `tactical` behind the chair, then `science`, `engineering` and `comms` along the back row, left to right. A theme can give each its own console: `desk-helm`, `desk-science`, `monitor-tactical` and so on. Any role without its own picture uses the plain `desk` or `monitor`, and list `"desk-*"` and `"monitor-*"` in `assets` to turn the variants on. A `tactical-bank` picture (268 by 96) is drawn behind the tactical desk. Starship uses it for the long curved wood rail with brass trim and paneled wood sides, with one display set into the middle of the rail (the office puts the live status line there).
 
 `"scene": { "props": false }` clears the desk clutter (mugs, plants, the duck), which a bridge does not need.
 
@@ -86,9 +86,9 @@ The Starship theme's people and starfield are generated from the stock ones by `
 
 The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto these keys, so the office follows light and dark in the app.
 
-## Joined back wall and room names
+## Back wall and room names
 
-`"scene": { "aft": true }` joins the stations along a bridge's back wall with one long curved panel, in the colors `aft` (the panel), `aftTrim` (its top edge) and `aftGlow` (a thin light strip along it). The panel passes behind every back-wall station and over the tactical station, like the aft wall of a bridge.
+`"scene": { "aft": true }` draws a bridge's back wall: one long panel across the room behind the back row, in the colors `aft` (the panel), `aftTrim` (its top edge) and `aftGlow` (a thin light strip along it). It is straight behind the stations, and both ends curve forward the same way, so it looks the same on both sides whatever the number of stations.
 
 `"labels": { "lounge": "Ready Room" }` renames the lounge in a theme (Starship's is the Ready Room, Cyberpunk's the Noodle Bar). It is plain text, up to 20 characters.
 

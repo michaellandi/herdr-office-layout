@@ -7,7 +7,7 @@ import { Clocks } from "../mods/office/punch.js";
 import { assignCasts, CAST } from "../mods/office/identity.js";
 import { assignSeats } from "../mods/office/seats.js";
 import { assignRooms } from "../mods/office/rooms.js";
-import { layoutFloor } from "../mods/office/place.js";
+import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/place.js";
 import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/send.js";
 import { dirBase } from "../mods/office/text.js";
 import { matches } from "../mods/office/filter.js";
@@ -719,10 +719,35 @@ import("../mods/office/people.js").then(({ withShells }) => {
     for (const desk of d) assert.ok(desk.x >= rug.x && desk.x + 196 <= rug.x + rug.w, "every desk stays in its room");
     // Bank clearance: the wall stations never sit on the tactical console's wings.
     for (const wall of d.slice(3)) assert.ok(Math.abs(cardMid(wall) - cardMid(d[2])) >= 134 + 82 || wall.y + 128 <= d[2].y + 20, "the wall clears the tactical bank");
-    // The back wall is one joined curve whenever it has two or more stations.
+    // The back wall runs across the room whenever there is a back row.
     assert.ok(rug.aft && rug.aft.x1 - rug.aft.x0 > 300 && rug.aft.top === d[3].y + rug.y + 40 - d[3].y, "the back wall has a joined panel");
-    assert.equal(bridge(six.slice(0, 4)).aft, null, "one wall station is not joined to anything");
-    assert.ok(bridge(six.slice(0, 5)).aft, "two wall stations are joined");
+    assert.ok(bridge(six.slice(0, 4)).aft, "one back station still has the wall behind it");
+    assert.equal(bridge(six.slice(0, 3)).aft, null, "no back row, no back wall");
+    // Odd or even, the back row is level and centered on the room, its stations
+    // never touch, and the wall's two ends mirror each other.
+    for (const roomW of [740, 900, 1134]) {
+      for (let n = 4; n <= 9; n += 1) {
+        const b = bridgeLayout(n, roomW, 84);
+        const back = b.desks.slice(3);
+        const rows = new Map();
+        for (const desk of back) rows.set(desk.y, [...(rows.get(desk.y) || []), desk]);
+        for (const row of rows.values()) {
+          const mids = row.map((desk) => desk.x + 86).sort((p, q) => p - q);
+          mids.forEach((m, i) => assert.ok(Math.abs(m + mids[mids.length - 1 - i] - roomW) <= 1, `${n} at ${roomW}: the back row is centered`));
+          for (let i = 1; i < mids.length; i += 1) assert.ok(mids[i] - mids[i - 1] >= 164, `${n} at ${roomW}: back stations do not overlap`);
+        }
+        for (const desk of back) assert.ok(desk.y + 128 <= b.desks[2].y, `${n} at ${roomW}: the back row clears tactical`);
+        const pts = b.wall.points;
+        pts.forEach(([x, y], i) => {
+          const [mx, my] = pts[pts.length - 1 - i];
+          assert.ok(x + mx === roomW && y === my, `${n} at ${roomW}: the wall's ends mirror`);
+        });
+        for (const desk of back) {
+          for (const x of [desk.x + 4, desk.x + 168]) assert.equal(wallDrop(pts, x), wallDrop(pts, roomW - x), "the wall is the same height on both sides");
+        }
+        assert.ok(pts[0][1] > 0 && pts[Math.floor(pts.length / 2)][1] === 0, "the ends curve forward, the middle is straight");
+      }
+    }
     assert.equal(bridge(six.slice(0, 3)).desks.length, 3);
     assert.equal(bridge(six.slice(0, 2)).chair, null);
     assert.equal(bridge(six.slice(0, 1)).chair, null);

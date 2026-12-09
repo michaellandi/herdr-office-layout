@@ -3,6 +3,8 @@
 //
 //   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
 //   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--quiet]
+//                                                           (text "-" reads it from stdin: a heredoc for long
+//                                                           messages with line breaks)
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -23,6 +25,7 @@
 // (the rail's Threads button) shows them all.
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
@@ -96,7 +99,7 @@ function deliver(thread, msg, o, found) {
   for (const to of deliveryTargets(thread, msg, found, !!o.all)) {
     if (!isTerminal(to)) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
-    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."`;
+    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
     const r = spawnSync(HC, ["send", to, `${head}: ${msg.text}\n${reply}`], { encoding: "utf8", timeout: 70000 });
     sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
   }
@@ -166,7 +169,9 @@ function cmdSay(o) {
   const [, id, kind, ...words] = o._;
   if (!validId(id) || !KINDS.includes(kind) || !words.length) throw new Error(`usage: office-say say <id> <${KINDS.join("|")}> "<text>"`);
   if (o.state && !RESULT_STATES.includes(o.state)) throw new Error(`--state is one of ${RESULT_STATES.join(", ")}`);
-  const text = words.join(" ");
+  // "-" as the text reads it from stdin, so long, multi-line messages can come from a heredoc.
+  const text = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\r\n?/g, "\n").trim() : words.join(" ");
+  if (!text) throw new Error("empty message");
   const { found, flags } = mentions(text, me(o));
   const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags });
   let thread = null;

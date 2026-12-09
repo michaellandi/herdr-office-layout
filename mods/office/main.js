@@ -26,7 +26,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -154,7 +154,15 @@ export default class Office extends View {
       this.scrolledFor = null;
       this.scrolledCount = 0;
       this.threadInput = InputState.new({ placeholder: "reply to this thread" });
-      this.threadInput.on("submit", (_e, cx2) => this.sayInThread(cx2));
+      this.mention = null;
+      this.mentionOff = -1;
+      this.mentionFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+      this.threadInput.on("change", (_e, cx2) => this.updateMention(cx2));
+      // Enter picks from the @ list when it is open, else sends.
+      this.threadInput.on("submit", (_e, cx2) => {
+        if (this.mention && this.mention.items.length) this.acceptMention(this.mention.sel, cx2);
+        else this.sayInThread(cx2);
+      });
     }
     if (this.role === "hire") {
       this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
@@ -1725,6 +1733,63 @@ export default class Office extends View {
     this.pollThreads(cx);
     cx.notify();
     return good;
+  }
+
+  // An @ just before the cursor, with the letters typed since, opens the list.
+  updateMention(cx) {
+    const text = String(this.threadInput.value() || "");
+    const cursor = this.threadInput.selected_range().end;
+    const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, cursor));
+    if (!m) {
+      this.mention = null;
+    } else {
+      const start = cursor - m[2].length - 1;
+      if (start === this.mentionOff) {
+        this.mention = null;
+      } else {
+        const q = m[2].toLowerCase();
+        const items = mentionCandidates(this.currentThread())
+          .filter((c) => !q || c.name.toLowerCase().includes(q) || c.address.toLowerCase().startsWith(q))
+          .slice(0, 8);
+        const sel = this.mention && this.mention.start === start ? Math.min(this.mention.sel, Math.max(0, items.length - 1)) : 0;
+        this.mention = { start, cursor, items, sel };
+      }
+    }
+    if (cx) cx.notify();
+  }
+
+  mentionKey(e, cx) {
+    const mt = this.mention;
+    if (!mt || !mt.items.length) return;
+    const k = e.key;
+    if (k === "down" || k === "up") {
+      mt.sel = (mt.sel + (k === "down" ? 1 : mt.items.length - 1)) % mt.items.length;
+      cx.stop_propagation();
+      cx.notify();
+    } else if (k === "escape") {
+      this.mentionOff = mt.start;
+      this.mention = null;
+      cx.stop_propagation();
+      cx.notify();
+    } else if (k === "tab") {
+      cx.stop_propagation();
+      this.acceptMention(mt.sel, cx);
+    }
+  }
+
+  acceptMention(i, cx) {
+    const mt = this.mention;
+    const it = mt && mt.items[i];
+    if (!it) return;
+    const text = String(this.threadInput.value() || "");
+    const insert = `@${it.name} `;
+    const next = text.slice(0, mt.start) + insert + text.slice(mt.cursor);
+    const at = mt.start + insert.length;
+    this.mention = null;
+    this.threadInput.set_value(next);
+    this.threadInput.set_selected_range({ start: at, end: at });
+    this.threadInput.focus();
+    cx.notify();
   }
 
   sayInThread(cx) {

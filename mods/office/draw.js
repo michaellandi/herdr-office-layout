@@ -18,6 +18,7 @@ import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState } from "./threads.js";
+import { splitLinks, openableUrl } from "./links.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -320,25 +321,45 @@ const KIND_COLOR = {
   result: () => statusOf("working").fg,
 };
 
+// Text with its http(s) links drawn as links: accent colour, underlined while
+// hovered, the full URL as the tooltip, a click opens it.
+function linkedText(view, text, id) {
+  const parts = splitLinks(text);
+  if (!parts.some((p) => p.url)) return div().w_full().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(String(text));
+  return h_flex().w_full().flex_wrap().items_start()
+    .children(parts.map((p, i) => (p.url ? linkPart(view, p.url, `${id}-${i}`) : div().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(p.text))));
+}
+
+function linkPart(view, url, id) {
+  const key = `link-${safeId(id)}`;
+  const hot = view.hoverLink === key;
+  return stop(div().id(key).cursor_pointer().text_size(12).line_height(1.45).text_color(statusOf("done").fg)
+    .when(hot, (el) => el.underline())
+    .tooltip(url)
+    .on_hover((on, cx) => view.setHoverLink(on ? key : null, cx))
+    .on_click((_e, cx) => view.openLink(url, cx))
+    .child(url));
+}
+
 // Message text as written: a line break is a line break, a blank line a gap,
 // "- " / "* " lines are bullets and "1." / "(1)" lines numbered items, indented.
-function messageText(text) {
+function messageText(view, text, mid) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
-  const row = (marker, body) => h_flex().w_full().gap(6).pl(10).items_start()
+  const row = (marker, body, n) => h_flex().w_full().gap(6).pl(10).items_start()
     .child(div().flex_none().min_w(14).text_size(12).line_height(1.45).text_color(C.dim).child(marker))
-    .child(div().flex_1().min_w(0).text_size(12).line_height(1.45).text_color(C.bubbleInk).child(body));
-  return v_flex().w_full().gap(1).children(lines.map((raw) => {
+    .child(div().flex_1().min_w(0).child(linkedText(view, body, `${mid}-${n}`)));
+  return v_flex().w_full().gap(1).children(lines.map((raw, n) => {
     const line = raw.replace(/\s+$/, "");
     if (!line.trim()) return div().h(8);
     let m = /^\s*[-*]\s+(.*)$/.exec(line);
-    if (m) return row("•", m[1]);
+    if (m) return row("•", m[1], n);
     m = /^\s*(\d+\.|\(\d+\))\s+(.*)$/.exec(line);
-    if (m) return row(m[1], m[2]);
-    return div().w_full().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(line);
+    if (m) return row(m[1], m[2], n);
+    return linkedText(view, line, `${mid}-${n}`);
   }));
 }
 
-function messageBubble(m, i) {
+function messageBubble(view, m, i) {
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
@@ -356,8 +377,8 @@ function messageBubble(m, i) {
         .when(isResult, (el) => el.child(div().text_size(9).font_weight(800).text_color(resultColor).child(String(m.state || "done").toUpperCase())))
         .child(div().flex_1())
         .child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
-      .child(messageText(m.text))
-      .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l) => div().text_size(11).text_color(C.soft).truncate().child(l)))));
+      .child(messageText(view, m.text, `m${i}`))
+      .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(11).text_color(C.soft).truncate().child(l))))));
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
@@ -477,7 +498,7 @@ const deleteButton = (view, armed) => stop(div().id("thread-delete").px(6).h(22)
 const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
 const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(m, i)))));
+  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(view, m, i)))));
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;

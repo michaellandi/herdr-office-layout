@@ -944,5 +944,19 @@ console.log("themes ok");
   assert.deepEqual(dt("you", "@all stand up", []), ["t6", "t7", "t8", "t9"], "@all in the text reaches every member");
   assert.deepEqual(dt("t6", "@all stand up", []), ["t7", "t8", "t9"], "the owner's @all skips the owner");
   assert.deepEqual(dt("t7", "@alligator hi", ["t8"]), ["t6", "t8"], "@alligator is not @all");
+  {
+    const { splitLinks, openableUrl, openCommand } = await import("../mods/office/links.js");
+    const urls = (t) => splitLinks(t).filter((p) => p.url).map((p) => p.url);
+    assert.deepEqual(urls("see https://example.com/a, then http://x.org/b."), ["https://example.com/a", "http://x.org/b"], "trailing . , are left out");
+    assert.deepEqual(urls("(https://example.com/x) and https://en.wikipedia.org/wiki/Foo_(bar);"), ["https://example.com/x", "https://en.wikipedia.org/wiki/Foo_(bar)"], "an unbalanced ) is left out, a balanced one stays");
+    assert.deepEqual(urls("no links, ftp://x.org and javascript:alert(1)"), [], "only http and https");
+    assert.equal(splitLinks("a https://x.org b").map((p) => p.text).join(""), "a https://x.org b", "the parts cover the text");
+    assert.equal(openableUrl("https://x.org/p?q=1"), "https://x.org/p?q=1");
+    assert.equal(openableUrl("file:///etc/passwd"), null);
+    assert.equal(openableUrl("https://x.org; rm -rf"), null, "whitespace is refused");
+    assert.deepEqual(openCommand("https://x.org", "macos"), ["open", ["https://x.org"]]);
+    assert.deepEqual(openCommand("https://x.org", "linux"), ["xdg-open", ["https://x.org"]]);
+    assert.equal(openCommand("javascript:alert(1)", "macos"), null);
+  }
   console.log("threads ok");
 }

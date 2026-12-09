@@ -7,6 +7,7 @@ import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
+import { openCommand } from "./links.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
@@ -1778,6 +1779,22 @@ export default class Office extends View {
     const r = await exec("sh", ["-c", script, "office-say", `${appHome()}/mods/office/office-say.mjs`, ...args], { timeout: 15000 });
     if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
     return r;
+  }
+
+  setHoverLink(key, cx) {
+    if (this.hoverLink === key) return;
+    this.hoverLink = key;
+    cx.notify();
+  }
+
+  // Opens an http(s) link with the OS (open, xdg-open, or rundll32 on Windows).
+  openLink(url, cx) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (!cmd) return;
+    exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {
+      this.threadNote = "Could not open the link.";
+      cx.notify();
+    });
   }
 
   // The thread the dialog is showing (the same pick drawThreads makes).

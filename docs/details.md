@@ -121,3 +121,4 @@ A **+** button at the top of the Threads view (window and docked) opens a form i
 
 A message the person sends is shown at once, added locally until the four-second poll catches up, and the view scrolls to it: the scroll request is repeated every 150 ms until the last message is really in view.
 Sending is immediate: the box clears, the message appears and is scrolled to in the same frame, and office-say runs behind it. If it fails the message stays, marked NOT SENT, and its text goes back into the box.
+http and https links in a message (its text and its links field) are drawn as links: the done colour, underlined while hovered, the full URL as the tooltip. A click opens the link with `open` (macOS), `xdg-open` (Linux) or `rundll32 url.dll,FileProtocolHandler` (Windows). Only http and https are ever opened, and trailing punctuation (. , ; : ! ? and an unmatched closing bracket) is left out of the link. The logic is in `mods/office/links.js`.

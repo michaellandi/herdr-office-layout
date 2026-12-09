@@ -26,7 +26,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, setPart } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -1617,18 +1617,18 @@ export default class Office extends View {
     if (go && count > 0) h.scroll_to_item(count - 1);
   }
 
-  // The rail's Threads button: the Threads part of the panel column when the layout
-  // has one (shown, or hidden if it is already showing), else the window.
+  // The rail's Threads button: the left Threads column when the layout has one
+  // (shown, or hidden if it is already showing), else the window.
   toggleThreads() {
     const dock = threadsDock();
     if (!dock.has) return this.openThreads();
-    setPart("threads", !dock.on);
+    run(dock.on ? "layout.hide" : "layout.show", { id: "threads-dock" });
   }
 
   popOutThreads() {
     const chosen = this.currentThread();
     if (chosen) setShared("office.threadChosen", chosen.id);
-    setPart("threads", false);
+    run("layout.hide", { id: "threads-dock" });
     this.openThreads();
   }
 
@@ -1640,7 +1640,7 @@ export default class Office extends View {
       setShared("office.threadDockedOn", chosen.id);
     }
     this.closeHire();
-    setPart("threads", true);
+    run("layout.show", { id: "threads-dock" });
   }
 
   backToThreads(cx) {

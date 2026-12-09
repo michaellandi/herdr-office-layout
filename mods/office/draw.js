@@ -237,42 +237,18 @@ const THREAD_LOOK = {
 };
 const threadLook = (t) => THREAD_LOOK[threadState(t)] || THREAD_LOOK.open;
 
-// The panel column holds two parts, stacked: "panel-body" (Files and Changes,
-// one at a time) on top and the "threads" block below, each shown or hidden on
-// its own, and the whole column hidden when neither is. A layout without the
-// "threads" block has only the first part, and Threads is the floating window.
-export function panelParts() {
+// Threads lives in its own column at the left of the main row, "threads-dock",
+// independent of the right-hand Files/Changes panel. A layout without that
+// column has only the floating window.
+export function threadsDock() {
   let root = null;
   try {
     root = layout();
   } catch {
     root = null;
   }
-  const panel = findNode(root, "panel");
-  const body = findNode(root, "panel-body");
-  const threads = findNode(root, "threads");
-  const shown = (node) => !!node && !!panel && !panel.hidden && !node.hidden;
-  return { panel, body, threads, bodyOn: shown(body), threadsOn: shown(threads) };
-}
-
-// Shows or hides one part, leaving the other as it is on screen (when the
-// column was hidden, the other part is put away so a press opens only what it
-// names), then shows the column if either part is visible and hides it if not.
-// `select` picks the Files or Changes tab.
-export function setPart(name, on, select) {
-  const s = panelParts();
-  if (!s.panel) return;
-  const next = { body: s.bodyOn, threads: s.threadsOn };
-  next[name] = on;
-  if (on && select && name === "body") run("layout.select", { stack: "panel-body", child: select });
-  if (s.body) run(next.body ? "layout.show" : "layout.hide", { id: "panel-body" });
-  if (s.threads) run(next.threads ? "layout.show" : "layout.hide", { id: "threads" });
-  run(next.body || next.threads ? "layout.show" : "layout.hide", { id: "panel" });
-}
-
-export function threadsDock() {
-  const s = panelParts();
-  return { has: !!s.panel && !!s.threads, on: s.threadsOn };
+  const col = findNode(root, "threads-dock");
+  return { has: !!col, on: !!col && !col.hidden };
 }
 
 // The rail's way in: how many conversations are still going. Like Files and
@@ -535,14 +511,17 @@ function panelButtons() {
   const shown = PANELS.filter((p) => kids.has(p.id));
   if (!shown.length) return null;
   return h_flex().gap(4).items_center().children(shown.map((p) => {
-    const on = !panel.hidden && !body.hidden && body.active === p.id;
+    const on = !panel.hidden && body.active === p.id;
     return stop(h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().rounded(6).cursor_pointer()
       .bg(on ? C.pick : C.chip)
       .hover((s) => s.bg(C.hover))
       .tooltip(on ? `Hide ${p.label}` : `Show ${p.label}`)
       .on_click(() => {
-        if (on) setPart("body", false);
-        else setPart("body", true, p.id);
+        if (on) run("layout.hide", { id: "panel" });
+        else {
+          run("layout.select", { stack: "panel-body", child: p.id });
+          run("layout.show", { id: "panel" });
+        }
       })
       .child(svg(p.icon).size(13).text_color(on ? C.ink : C.soft))
       .child(div().text_size(12).text_color(on ? C.ink : C.soft).child(p.label)));

@@ -58,6 +58,42 @@
       },
       "children": [
         {
+          "id": "threads-dock",
+          "type": "column",
+          "hidden": true,
+          "size": {
+            "px": 320
+          },
+          "min": 260,
+          "max": 700,
+          "background": "#0e131a",
+          "padding": [
+            10,
+            10
+          ],
+          "children": [
+            {
+              "id": "threads",
+              "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "radius": 10,
+              "border": {
+                "width": 1,
+                "color": "#2c3548"
+              },
+              "content": {
+                "mod": "office",
+                "props": {
+                  "role": "threads",
+                  "docked": true
+                }
+              }
+            }
+          ]
+        },
+        {
           "id": "office-body",
           "type": "column",
           "resizable": true,
@@ -210,39 +246,21 @@
                   "content": {
                     "mod": "changes"
                   }
+                },
+                {
+                  "id": "threads",
+                  "type": "block",
+                  "content": {
+                    "mod": "office",
+                    "props": {
+                      "role": "threads",
+                      "docked": true
+                    }
+                  }
                 }
-              ],
-              "size": {
-                "weight": 1
-              }
-            },
-            {
-              "id": "threads",
-              "type": "block",
-              "hidden": true,
-              "size": {
-                "weight": 1
-              },
-              "radius": 10,
-              "border": {
-                "width": 1,
-                "color": "#2c3548"
-              },
-              "content": {
-                "mod": "office",
-                "props": {
-                  "role": "threads",
-                  "docked": true
-                }
-              }
+              ]
             }
-          ],
-          "resizable": true,
-          "divider": {
-            "width": 6,
-            "color": "#0e131a",
-            "hover": "#2c3548"
-          }
+          ]
         }
       ]
     }

@@ -691,7 +691,9 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(T.cleanTheme({}, "nt", null).threads, { frame: "plain", bars: [] }, "Threads frame defaults to plain");
   assert.deepEqual(T.cleanTheme({ threads: { frame: "lcars", bars: ["#ff9e3d", "x", "#9a86c8", "#1", "#cc6699", "#f2b866", "#ffffff"] } }, "lc", null).threads, { frame: "lcars", bars: ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] });
   assert.equal(T.cleanTheme({ threads: { frame: "lcars" } }, "lc2", null).threads.frame, "plain", "lcars needs at least one bar colour");
-  assert.equal(T.cleanTheme({ threads: { frame: "neon", bars: ["#ffffff"] } }, "lc3", null).threads.frame, "plain");
+  assert.equal(T.cleanTheme({ threads: { frame: "wobbly", bars: ["#ffffff"] } }, "lc3", null).threads.frame, "plain", "an unknown frame is plain");
+  assert.equal(T.cleanTheme({ threads: { frame: "neon", bars: ["#ff2e93", "#00e5ff"] } }, "ne", null).threads.frame, "neon");
+  assert.equal(T.cleanTheme({ threads: { frame: "crt", bars: ["#ffb000"] } }, "cr", null).threads.frame, "crt");
 
   const root = new URL("../mods/office/themes/", import.meta.url);
   const specs = [];

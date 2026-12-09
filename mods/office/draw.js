@@ -372,6 +372,7 @@ function messageText(view, text, mid) {
 
 function messageBubble(view, m, i, thread) {
   if (lcars()) return consoleRow(view, m, i, thread);
+  if (neon()) return neonRow(view, m, i, thread);
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
@@ -400,7 +401,7 @@ function messageBubble(view, m, i, thread) {
 // the members), so a reply never changes anyone's colour. The person ("you")
 // has a colour of their own and is mirrored to the right.
 function memberColor(thread, from) {
-  if (from === "you") return statusOf("done").fg;
+  if (from === "you") return neon() ? statusOf("blocked").fg : statusOf("done").fg;
   const order = [thread?.from, ...(thread?.members || [])].filter((a, n, all) => a && a !== "you" && all.indexOf(a) === n);
   const at = order.indexOf(from);
   return bar(at >= 0 ? at : fnv(String(from)));
@@ -417,6 +418,41 @@ function kindPill(m) {
 }
 
 const LCARS_BLACK = "#000000";
+
+// A kind as a bracket tag, [ASK], [RESULT · FAILED], in the kind's colour.
+function bracketTag(m) {
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const color = failed ? C.bad
+    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("working").fg)
+      : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 600).text_color(color).child(`[${word}]`);
+}
+
+// Cyberpunk's neon rows: a square box with one cut corner and a 1 px border in
+// the speaker's colour, a faint second border as its glow, the name in
+// monospace capitals after "//" with a glitch offset, and the kind in brackets.
+// The person's own messages sit to the right.
+function neonRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const col = memberColor(thread, m.from);
+  const who = speaker(m.from);
+  const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
+  const inner = v_flex().relative().gap(4).px(10).py(8).border(1).border_color(col)
+    .child(h_flex().gap(8).items_center().pr(8)
+      .child(glitch(name, col, "md"))
+      .child(div().flex_1())
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(C.dim).child(ago(m.at)))
+      .child(bracketTag(m)))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
+    .child(cutCorner(col, C.card, 10));
+  return div().id(`msg-${i}`).relative().w_full().p(2).border(2).border_color(alpha(col, "2e"))
+    .when(mine, (el) => el.ml(36))
+    .when(!mine, (el) => el.mr(36))
+    .child(inner)
+    .child(cutCorner(alpha(col, "2e"), C.card, 14));
+}
 
 function consoleRow(view, m, i, thread) {
   const mine = m.from === "you";
@@ -559,28 +595,61 @@ const EMPTY_THREADS = () => v_flex().p(20).gap(8)
 // The LCARS-style frame some themes give the Threads view (theme.json
 // "threads"): elbow bars, pill buttons, uppercase titles, speaker pills.
 // Message bodies stay plain.
-const lcars = () => threadsFrame();
+const frameOf = () => threadsFrame();
+const lcars = () => (frameOf()?.frame === "lcars" ? frameOf() : null);
+const neon = () => (frameOf()?.frame === "neon" ? frameOf() : null);
+const crt = () => (frameOf()?.frame === "crt" ? frameOf() : null);
+const MONO = "Geist Mono";
 const bar = (n) => {
-  const f = lcars();
+  const f = frameOf();
   const bars = f ? f.bars : [];
   return bars.length ? bars[n % bars.length] : C.chip;
 };
+// Neon pieces (Cyberpunk's "neon" frame). GPUI has no clipping or rotation, so
+// a cut corner is faked: a triangle in the background colour laid over the
+// box's corner, and a diagonal line in the neon colour across it. The glow is a
+// second, faint border around the first; the glitch is the same text twice
+// more, offset by a pixel in cyan and magenta, behind it.
+const alpha = (hex, a) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + a : hex);
+const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).w(size).h(size)
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-fill.svg").size(size).text_color(under)))
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-line.svg").size(size).text_color(color)));
+const glitch = (text, color, size) => div().relative().flex_none()
+  .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
+  .child(div().absolute().left(-1).top(0).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(1)).whitespace_nowrap().child(text))
+  .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
+const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
+  .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
+
 const pill = (el, n) => el.h(22).px(10).flex().items_center().justify_center().rounded(11).bg(bar(n)).hover((x) => x.bg(C.ink));
 
-const headButton = (id, label, tip, action) => (lcars()
+const headButton = (id, label, tip, action) => (neon()
+  ? stop(neonBox(div().id(id), bar(1), C.bg).cursor_pointer().font_family(MONO).text_size(ts("sm")).font_weight(700).text_color(bar(1)).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
+  : crt()
+    ? stop(div().id(id).h(22).px(8).flex().items_center().border(1).border_color(bar(0)).cursor_pointer().hover((x) => x.bg(alpha(bar(0), "33"))).font_family(MONO).text_size(ts("sm")).text_color(bar(0)).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
+    : lcars()
   ? stop(pill(div().id(id), 1).cursor_pointer().text_size(ts("sm")).font_weight(800).text_color(C.bg).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
   : stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label)));
 
 // Same footprint as the × beside it, with a drawn icon instead of a glyph.
-const iconButton = (id, icon, tip, action) => (lcars()
+const iconButton = (id, icon, tip, action) => (neon()
+  ? stop(neonBox(div().id(id), bar(1), C.bg).cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(bar(1))))
+  : crt()
+    ? stop(div().id(id).h(22).px(8).flex().items_center().border(1).border_color(bar(0)).cursor_pointer().hover((x) => x.bg(alpha(bar(0), "33"))).tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(bar(0))))
+    : lcars()
   ? stop(pill(div().id(id), 3).cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(C.bg)))
   : stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
     .child(svg(icon).size(16).text_color(C.dim))));
 
-const deleteButton = (view, armed) => stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed || lcars() ? C.bad : "#00000000").cursor_pointer()
+const deleteButton = (view, armed) => (neon() || crt()
+  ? stop((neon() ? neonBox(div(), C.bad, C.bg) : div().h(22).px(8).flex().items_center().border(1).border_color(C.bad)).id("thread-delete").when(armed, (el) => el.bg(C.bad)).cursor_pointer()
+    .tooltip(armed ? "Press again to delete for good" : "Delete thread")
+    .on_click((_e, cx) => view.deleteThread(cx))
+    .child(svg("mods/office/trash.svg").size(14).text_color(armed ? C.bg : C.bad)))
+  : stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed || lcars() ? C.bad : "#00000000").cursor_pointer()
   .tooltip(armed ? "Press again to delete for good" : "Delete thread")
   .on_click((_e, cx) => view.deleteThread(cx))
-  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.bad)));
+  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.bad))));
 
 const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
@@ -596,14 +665,18 @@ function replyBox(view) {
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
     .child(h_flex().gap(lcars() ? 0 : 8).when(lcars(), (el) => el.items_stretch()).when(!lcars(), (el) => el.items_center())
+      .when(!!neon(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(800).text_color(bar(1)).child(">_")))
       .when(lcars(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars(), (el) => el.rounded(6).border(1).border_color(C.line)).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars() && !neon(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
       .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
-      .when(!lcars(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
+      .when(!!neon(), (el) => el.child(stop(neonBox(div().id("thread-send"), C.accent, C.card).h(30).px(12).cursor_pointer()
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accent).child("SEND")))))
+      .when(!lcars() && !neon(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
@@ -615,6 +688,17 @@ function replyBox(view) {
 // top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
 // panel beside segmented side bars. `narrow` is the docked column.
 function threadsFrameView({ id, title, left = [], right = [], body, narrow = false }) {
+  if (neon()) {
+    return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
+      .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(bar(0), "66"))
+        .child(glitch(`// ${String(title).toUpperCase()}`, bar(1), "lg"))
+        .children(left)
+        .child(div().flex_1())
+        .child(h_flex().gap(4).items_center().children(right)))
+      .child(div().relative().flex_1().min_h(0).border(1).border_color(bar(0)).bg(C.card)
+        .child(v_flex().size_full().child(body))
+        .child(cutCorner(bar(0), C.bg, 14)));
+  }
   if (!lcars()) {
     return v_flex().id(id).size_full().bg(C.card).text_color(C.ink)
       .child(h_flex().justify_between().items_center().px(narrow ? 12 : 16).h(narrow ? 40 : 48).border_b(1).border_color(C.line)

@@ -15,6 +15,7 @@
     "working": "#39ff14", "blocked": "#fcee09", "idle": "#8a7bb0", "done": "#00e5ff", "unsure": "#ff2e93", "shell": "#7fd7ff"
   },
   "labels": { "lounge": "Noodle Bar" },
+  "threads": { "frame": "neon", "bars": ["#ff2e93", "#00e5ff"] },
   "scene": { "rugAlpha": 0.5, "roomMix": { "to": "#1a0633", "amount": 0.55 }, "props": false, "serves": "noodles" },
   "assets": ["backdrop", "desk", "monitor", "coffee", "shelf", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
 }

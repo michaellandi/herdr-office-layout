@@ -1623,7 +1623,9 @@ export default class Office extends View {
       go = true;
     } else if (count > this.scrolledCount) {
       const y = h.offset().y;
-      go = y + h.viewport_size().height >= h.content_size().height - 1;
+      // A message the person just sent is scrolled to wherever the view was.
+      go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 1;
+      if (this.sentIn === thread.id) this.sentIn = null;
     }
     this.scrolledFor = thread.id;
     this.scrolledCount = count;
@@ -1843,7 +1845,10 @@ export default class Office extends View {
     const live = shared("office.allowSend") === true;
     const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
     cx.spawn(async (cx2) => {
+      // Remembered until the poll shows the thread has grown (see followNewest).
+      this.sentIn = chosen.id;
       const sent = await this.threadAction(cx2, args, live ? "" : "Saved, not delivered (the send prop is off).");
+      if (!sent) this.sentIn = null;
       if (sent) {
         this.threadInput.set_value("");
         cx2.notify();

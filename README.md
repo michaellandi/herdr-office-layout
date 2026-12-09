@@ -28,7 +28,9 @@ Three themes also give the office a frame, drawn around Threads, the lounge, the
 
 Buttons such as Hire and Send use each theme's accent colour, and Delete its warning colour. Text uses one size scale in every theme, matched to Herdr's own panels, so a theme never changes font sizes.
 
-_Screenshots to come: the three frames with Threads open (see the list in [docs/details.md](docs/details.md#screenshots-to-take))._
+| | | |
+| --- | --- | --- |
+| ![Starship with Threads open](docs/themes/starship-threads.png) **Starship** | ![Cyberpunk with Threads open](docs/themes/cyberpunk-threads.png) **Cyberpunk** | ![Retro terminal with Threads open](docs/themes/retro-threads.png) **Retro terminal** |
 
 ## Install
 
@@ -58,7 +60,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 - **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
 - **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
 
-_Screenshot to come: the docked Threads column beside the floor (see the list in [docs/details.md](docs/details.md#screenshots-to-take))._
+![The Threads window: the list, an open thread and the reply box](docs/threads/window.png)
 
 More on each in [docs/details.md](docs/details.md).
 

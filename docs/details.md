@@ -151,16 +151,11 @@ A theme's `threads.frame` (see the [theme guide](../mods/office/themes/README.md
 
 Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and its `bad` colour for Delete. All of the office's own text uses one scale (11, 13, 14 and 16 px, the 13 matching Herdr's Files and Changes panels), the same in every theme; text inside the office picture keeps its own sizes and zooms with it.
 
-## Screenshots to take
+## Screenshots still to take
 
-New images for the README and this page. Use the demo floor (`office-demo`) and a made-up thread, such as `office-say demo`, so no real conversation is in the shot.
+Taken so far: `docs/threads/window.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, the retaken `docs/themes/dark.png` and `docs/rail-arrows.png`. These need a click or typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
 
 1. `docs/threads/docked.png`, Dark: the docked Threads column open on a demo thread beside the floor, with a few messages, one with a link and one with a bullet list.
-2. `docs/threads/window.png`, Dark: the floating Threads window with the list and a thread side by side, and the resize grip visible.
-3. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
-4. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
-5. `docs/themes/starship-threads.png`, Starship: the docked column with the elbow frame, speaker pills and kind pills, and the framed rooms behind it.
-6. `docs/themes/cyberpunk-threads.png`, Cyberpunk: the neon frame, with two members in magenta and cyan and one of your own messages on the right.
-7. `docs/themes/retro-threads.png`, Retro terminal: the amber CRT frame with scanlines, and the amber Hire button in the rail.
-8. `docs/themes/dark.png` (retake), Dark: the floor with the new woven backdrop.
-9. `docs/rail-arrows.png`, any theme: the rail's right end with Files, Changes and the ▲ ▼ arrows, one of them greyed at an end position.
+2. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+3. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
+4. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.

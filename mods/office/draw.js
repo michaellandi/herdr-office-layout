@@ -34,18 +34,17 @@ function iconOf(program, size) {
 
 // The look and the desks list, at the right of the header.
 function themeButton(view) {
-  return stop(h_flex().id("theme-switch").px(8).h(24).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .tooltip("Change the look")
-    .on_click((_e, cx) => view.openThemes(cx))
-    .child(div().text_size(ts("xs")).text_color(C.soft).child(`◐ ${themeLabel(view.themeId())} ▾`)));
+  const label = `◐ ${themeLabel(view.themeId())} ▾`;
+  return skinKey(h_flex().id("theme-switch").tooltip("Change the look").on_click((_e, cx) => view.openThemes(cx)), {},
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
 function desksButton(view) {
-  return stop(h_flex().id("desks-switch").px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .on_click(() => view.openDesks())
-    .child(div().text_size(ts("xs")).text_color(C.soft).child(`${withShells(agents(), panes(), spaces()).length} desks ▾`)));
+  const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
+  return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
 export function drawHeader(view) {
@@ -64,11 +63,13 @@ export function drawHeader(view) {
 // One button, the shown space, opening a list of every space.
 function spaceButton(view) {
   const active = spaces().find((s) => s.active);
-  return stop(h_flex().id("space-switch").px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip)
-    .cursor_pointer().hover((s) => s.bg(C.hover))
-    .on_click(() => view.openSpaces())
-    .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(truncate(active?.name || "space", 20)))
-    .child(div().text_size(ts("xs")).text_color(C.dim).child(((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length))));
+  const name = truncate(active?.name || "space", 20);
+  const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
+  return skinKey(h_flex().id("space-switch").on_click(() => view.openSpaces()), { on: true, px: 10 },
+    (sk) => [skinText(sk, name, "xs", 700), skinText(sk, more, "xs", 500)],
+    (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(more)));
 }
 
 export function drawSpaces(view) {
@@ -116,10 +117,9 @@ export function drawSpaces(view) {
 
 // A small text button inside a picker row; the row's own click is stopped.
 function smallKey(id, label, color, action) {
-  return stop(div().id(id).px(5).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(color).cursor_pointer()
-    .hover((s) => s.bg(C.hover))
-    .on_click((_e, cx) => { cx.stop_propagation(); action(); })
-    .child(label));
+  return skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(); }), { color, under: C.card, h: 18, px: 5 },
+    (sk) => [skinText(sk, label, "xs", 600)],
+    (el) => el.px(5).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(color).cursor_pointer().hover((s) => s.bg(C.hover)).child(label));
 }
 
 export function drawThemes(view) {
@@ -596,8 +596,9 @@ const fieldLook = (el) => el.px(8).rounded(6).border(1).border_color(C.line).bg(
 // reply box), and an optional first message.
 function newThreadForm(view) {
   const f = view.newForm;
-  const key = (id, label, bg, ink, action) => stop(div().id(id).px(14).h(30).flex().items_center().rounded(6).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer()
-    .on_click((_e, cx) => action(cx)).child(label));
+  const key = (id, label, bg, ink, action) => skinKey(div().id(id).on_click((_e, cx) => action(cx)), { go: bg === C.accent, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, label, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer().child(label));
   return v_flex().flex_1().min_h(0).p(16).gap(8).overflow_y_scrollbar()
     .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child("New thread"))
     .child(formLabel("Topic"))
@@ -656,22 +657,38 @@ const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_cen
 // lounge, the rooms, the agent card). Null without a frame, so plain themes
 // keep their look. The picture inside the boxes is left alone.
 // A rail button: { style(el), ink, mono, corner }. `go` is Hire.
-function railSkin({ on = false, go = false } = {}) {
+function railSkin({ on = false, go = false, color = null, fill = null, under = C.header } = {}) {
   const f = frameOf()?.frame;
   if (f === "lcars") {
-    const bg = go ? C.accent : on ? bar(0) : bar(1);
-    return { style: (el) => el.rounded(12).bg(bg).hover((x) => x.bg(C.ink)), ink: go ? C.accentInk : C.bg, mono: false, corner: null };
+    const bg = fill || (go ? C.accent : color || (on ? bar(0) : bar(1)));
+    return { style: (el) => el.rounded(12).bg(bg).hover((x) => x.bg(C.ink)), ink: go && !fill ? C.accentInk : C.bg, mono: false, corner: null };
   }
   if (f === "neon") {
-    const col = go ? C.accent : on ? bar(1) : bar(0);
-    return { style: (el) => el.relative().border(1).border_color(col).bg(alpha(col, on || go ? "33" : "14")).hover((x) => x.bg(alpha(col, "44"))), ink: col, mono: true, corner: cutCorner(col, C.header, 7) };
+    const col = go ? C.accent : color || (on ? bar(1) : bar(0));
+    return { style: (el) => el.relative().border(1).border_color(col).bg(fill || alpha(col, on || go ? "33" : "14")).hover((x) => x.bg(alpha(col, "44"))), ink: fill ? C.bg : col, mono: true, corner: cutCorner(col, under, 7) };
   }
   if (f === "crt") {
     const amber = bar(0);
-    return { style: (el) => el.rounded(4).border(1).border_color(alpha(amber, on || go ? "ff" : "77")).bg(go ? C.accent : on ? alpha(amber, "33") : "#00000000").hover((x) => x.bg(alpha(amber, "44"))), ink: go ? C.accentInk : amber, mono: true, corner: null };
+    const col = color || amber;
+    return { style: (el) => el.rounded(4).border(1).border_color(alpha(col, on || go || color ? "ff" : "77")).bg(fill || (go ? C.accent : on ? alpha(col, "33") : "#00000000")).hover((x) => x.bg(alpha(col, "44"))), ink: fill ? C.bg : go ? C.accentInk : col, mono: true, corner: null };
   }
   return null;
 }
+
+// Any button the mod draws, in the frame's style when the theme has one, else
+// `plain(base)`. `content(sk)` gives the children, drawn in sk.ink (and the
+// frame's monospace when it has one). opts: railSkin's, plus h and px.
+function skinKey(base, opts, content, plain) {
+  const sk = railSkin(opts);
+  if (!sk) return stop(plain(base));
+  let el = sk.style(base.h(opts.h || 22).px(opts.px ?? 8).flex().flex_none().items_center().justify_center().gap(5)).cursor_pointer();
+  for (const c of content(sk)) el = el.child(c);
+  if (sk.corner) el = el.child(sk.corner);
+  return stop(el);
+}
+
+// A label in a skinned key.
+const skinText = (sk, text, size = "sm", weight = 700) => div().text_size(ts(size)).font_weight(weight).text_color(sk.ink).when(sk.mono, (el) => el.font_family(MONO)).child(text);
 
 // Faint scanlines for a crt box, as an absolute layer behind its content.
 const scanlines = (n, color) => v_flex().absolute().top(0).left(0).size_full().gap(2).overflow_hidden()
@@ -699,33 +716,19 @@ function frameBox(el, n, under) {
 
 const pill = (el, n) => el.h(22).px(10).flex().items_center().justify_center().rounded(11).bg(bar(n)).hover((x) => x.bg(C.ink));
 
-const headButton = (id, label, tip, action) => (neon()
-  ? stop(neonBox(div().id(id), bar(1), C.bg).cursor_pointer().font_family(MONO).text_size(ts("sm")).font_weight(700).text_color(bar(1)).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
-  : crt()
-    ? stop(div().id(id).h(22).px(8).flex().items_center().border(1).border_color(bar(0)).cursor_pointer().hover((x) => x.bg(alpha(bar(0), "33"))).font_family(MONO).text_size(ts("sm")).text_color(bar(0)).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
-    : lcars()
-  ? stop(pill(div().id(id), 1).cursor_pointer().text_size(ts("sm")).font_weight(800).text_color(C.bg).tooltip(tip).on_click((_e, cx) => action(cx)).child(label.toUpperCase()))
-  : stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label)));
+const headButton = (id, label, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
+  (sk) => [skinText(sk, label.toUpperCase(), "sm", 800)],
+  (el) => el.px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).child(label));
 
 // Same footprint as the × beside it, with a drawn icon instead of a glyph.
-const iconButton = (id, icon, tip, action) => (neon()
-  ? stop(neonBox(div().id(id), bar(1), C.bg).cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(bar(1))))
-  : crt()
-    ? stop(div().id(id).h(22).px(8).flex().items_center().border(1).border_color(bar(0)).cursor_pointer().hover((x) => x.bg(alpha(bar(0), "33"))).tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(bar(0))))
-    : lcars()
-  ? stop(pill(div().id(id), 3).cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx)).child(svg(icon).size(14).text_color(C.bg)))
-  : stop(div().id(id).px(6).h(22).flex().items_center().cursor_pointer().tooltip(tip).on_click((_e, cx) => action(cx))
-    .child(svg(icon).size(16).text_color(C.dim))));
+const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
+  (sk) => [svg(icon).size(14).text_color(sk.ink)],
+  (el) => el.px(6).h(22).flex().items_center().cursor_pointer().child(svg(icon).size(16).text_color(C.dim)));
 
-const deleteButton = (view, armed) => (neon() || crt()
-  ? stop((neon() ? neonBox(div(), C.bad, C.bg) : div().h(22).px(8).flex().items_center().border(1).border_color(C.bad)).id("thread-delete").when(armed, (el) => el.bg(C.bad)).cursor_pointer()
-    .tooltip(armed ? "Press again to delete for good" : "Delete thread")
-    .on_click((_e, cx) => view.deleteThread(cx))
-    .child(svg("mods/office/trash.svg").size(14).text_color(armed ? C.bg : C.bad)))
-  : stop((lcars() ? pill(div(), 2) : div().px(6).h(22).flex().items_center().rounded(6)).id("thread-delete").bg(armed || lcars() ? C.bad : "#00000000").cursor_pointer()
-  .tooltip(armed ? "Press again to delete for good" : "Delete thread")
-  .on_click((_e, cx) => view.deleteThread(cx))
-  .child(svg("mods/office/trash.svg").size(lcars() ? 14 : 16).text_color(armed || lcars() ? C.bg : C.bad))));
+const deleteButton = (view, armed) => skinKey(div().id("thread-delete").tooltip(armed ? "Press again to delete for good" : "Delete thread").on_click((_e, cx) => view.deleteThread(cx)),
+  { color: C.bad, fill: armed ? C.bad : null, under: C.bg },
+  (sk) => [svg("mods/office/trash.svg").size(14).text_color(sk.ink)],
+  (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
 
 const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
@@ -904,15 +907,15 @@ export function drawAccess(view) {
   const step = (n, text) => h_flex().gap(10).items_start()
     .child(div().flex_none().w(20).h(20).flex().items_center().justify_center().rounded(10).bg(C.chip).text_size(ts("xs")).font_weight(700).text_color(C.ink).child(String(n)))
     .child(div().flex_1().min_w(0).text_size(ts("sm")).line_height(1.45).text_color(C.ink).child(text));
-  const key = (id, label, bg, ink, action) => stop(div().id(id).px(12).h(30).flex().items_center().rounded(8).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer()
-    .on_click((_e, cx) => action(cx))
-    .child(label));
+  const key = (id, label, bg, ink, action) => skinKey(div().id(id).on_click((_e, cx) => action(cx)), { go: bg === C.accent, under: C.card, h: 30, px: 12 },
+    (sk) => [skinText(sk, label, "sm", 700)],
+    (el) => el.px(12).h(30).flex().items_center().rounded(8).bg(bg).text_size(ts("sm")).font_weight(700).text_color(ink).cursor_pointer().child(label));
   return v_flex().id("office-access").size_full().p(18).gap(12).bg(C.card).text_color(C.ink)
     .child(h_flex().justify_between().items_center()
       .child(h_flex().gap(8).items_center()
         .child(div().text_size(ts("lg")).font_weight(800).text_color(color).child("⚠"))
         .child(div().text_size(ts("lg")).font_weight(800).child(`Herdr can't read ${truncate(folder, 22)}`)))
-      .child(stop(div().id("access-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
+      .child(skinKey(div().id("access-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
     .child(div().text_size(ts("sm")).line_height(1.45).text_color(C.soft).child("macOS is keeping the Herdr app out of this folder, so the Files and Changes panels can only show it as empty. Your terminals and agents are not affected: they run in Herdr Core, which has its own access."))
     .child(v_flex().gap(10)
       .child(step(1, "Open System Settings, then Privacy & Security, then Full Disk Access."))
@@ -1344,6 +1347,14 @@ function cardShell() {
 // when the card is taller than the floor. Built like the floor's own scroll:
 // a box with a fixed size (top to bottom of the floor) holding a full-size
 // scroller, so the card inside keeps its natural height.
+// The card's ×. In a neon frame the card's cut corner is drawn under the
+// card's content, so it never covers the button.
+function cardClose(view) {
+  return skinKey(div().id("detail-close").tooltip("Close").on_click((_e, cx) => view.clear(cx)), { under: C.card, px: 7 },
+    (sk) => [skinText(sk, "×", "md", 700)],
+    (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
+}
+
 function cardFrame(view, body) {
   return div().absolute().right(12).top(12).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
@@ -1384,12 +1395,14 @@ function helperCard(parent, h, model, view) {
   const id = safeId(h.address);
   return cardShell()
     .child(h_flex().items_center().gap(8)
-      .child(stop(div().id("detail-back").px(4).cursor_pointer().text_color(C.soft).on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }).child("←")))
+      .child(skinKey(div().id("detail-back").on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }), { under: C.card, px: 6 },
+        (sk) => [skinText(sk, "←", "sm", 700)],
+        (el) => el.px(4).cursor_pointer().text_color(C.soft).child("←")))
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
       .child(v_flex().flex_1().gap(1)
         .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
         .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
-      .child(stop(div().id("detail-close").px(6).cursor_pointer().text_color(C.dim).on_click((_e, cx) => view.clear(cx)).child("×"))))
+      .child(cardClose(view)))
     .child(line("helper of", parent.name))
     .child(line("status", `${helperWord(h)} for ${formatDuration(h.statusMs) || "0s"}`))
     .child(line("program", h.programName || "—"))
@@ -1428,7 +1441,7 @@ function detailCard(model, view) {
       .child(v_flex().flex_1().gap(1)
         .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(`${truncate(person.name, 20)}  ${person.programName}`))
         .child(div().text_size(ts("xs")).font_weight(700).text_color(st.fg).child(st.label)))
-      .child(stop(div().id("detail-close").px(6).cursor_pointer().text_color(C.dim).on_click((_e, cx) => view.clear(cx)).child("×"))))
+      .child(cardClose(view)))
     .child(renameRow("name", person.name === person.castName ? person.name : `${person.name} (${person.castName})`, `rename-agent-${id}`,
       () => view.renameAgent(person.address)))
     .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
@@ -1582,10 +1595,9 @@ function renameRow(k, v, id, action) {
   return h_flex().gap(8).items_center()
     .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child(k))
     .child(div().flex_1().text_size(ts("xs")).text_color(C.ink).child(truncate(String(v ?? "—"), 22)))
-    .child(stop(div().id(id).px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
-      .hover((s) => s.bg(C.hover))
-      .on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); })
-      .child("Rename")));
+    .child(skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); }), { under: C.card, h: 18, px: 6 },
+      (sk) => [skinText(sk, "Rename", "xs", 600)],
+      (el) => el.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.bg(C.hover)).child("Rename")));
 }
 
 // Keys in a fixed-width column so every value starts at the same x.
@@ -1596,10 +1608,10 @@ function line(k, v) {
 }
 
 function wideKey(id, label, color, action) {
-  return stop(div().id(id).px(6).h(20).flex().items_center().rounded(4).bg("#241e12").border(1).border_color(color)
-    .text_size(ts("xs")).font_weight(700).text_color(color).cursor_pointer()
-    .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
-    .child(label));
+  return skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(cx); }), { color, under: C.card, h: 20, px: 6 },
+    (sk) => [skinText(sk, label, "xs", 700)],
+    (el) => el.px(6).h(20).flex().items_center().rounded(4).bg("#241e12").border(1).border_color(color)
+      .text_size(ts("xs")).font_weight(700).text_color(color).cursor_pointer().child(label));
 }
 
 // The backdrop pictures are drawn on this canvas (see make-starship-art.mjs).
@@ -1841,7 +1853,7 @@ export function drawHire(view) {
   return v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
-      .child(stop(div().id("hire-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
+      .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
     .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
     .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
@@ -1887,14 +1899,15 @@ export function drawStandup(view) {
   return v_flex().id("office-standup").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(h_flex().justify_between().items_center()
       .child(div().text_size(ts("lg")).font_weight(800).child("Standup"))
-      .child(stop(div().id("standup-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
+      .child(skinKey(div().id("standup-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
     .child(div().text_size(ts("sm")).text_color(C.soft).child(idle.length ? `Idle: ${names.join(", ")}` : "Nobody is idle."))
     .child(div().text_size(ts("sm")).text_color(send ? C.bubbleInk : C.dim).child(send
       ? "This types the same line into each idle terminal."
       : "Sending is off. Set the floor prop send to true after you have checked it. Nothing is typed."))
     .when(!!view.replyInput, (el) => el.child(Input.new(view.replyInput).h(34).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .child(stop(div().id("standup-send").px(12).h(32).flex().items_center().rounded(8).bg(send ? C.accent : C.chip).text_color(send ? C.accentInk : C.dim).font_weight(700).cursor_pointer()
-      .on_click((_e, cx) => view.sendStandup(cx))
-      .child(send ? `Send to ${idle.length}` : "Sending is off")))
+    .child(skinKey(div().id("standup-send").on_click((_e, cx) => view.sendStandup(cx)), { go: send, color: send ? null : C.dim, under: C.card, h: 32, px: 12 },
+      (sk) => [skinText(sk, send ? `Send to ${idle.length}` : "Sending is off", "sm", 700)],
+      (el) => el.px(12).h(32).flex().items_center().rounded(8).bg(send ? C.accent : C.chip).text_color(send ? C.accentInk : C.dim).font_weight(700).cursor_pointer()
+        .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
 }

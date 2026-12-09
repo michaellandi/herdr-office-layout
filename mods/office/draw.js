@@ -373,6 +373,7 @@ function messageText(view, text, mid) {
 function messageBubble(view, m, i, thread) {
   if (lcars()) return consoleRow(view, m, i, thread);
   if (neon()) return neonRow(view, m, i, thread);
+  if (crt()) return crtRow(view, m, i, thread);
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
@@ -427,6 +428,24 @@ function bracketTag(m) {
       : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
   const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
   return div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 600).text_color(color).child(`[${word}]`);
+}
+
+// Retro's CRT rows: the name, time and kind in amber monospace on the glass,
+// a faint amber rule down the left, and the text below in the normal font.
+function crtRow(view, m, i, thread) {
+  const mine = m.from === "you";
+  const amber = bar(0);
+  const who = speaker(m.from);
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
+  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(10).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
+    .child(h_flex().gap(8).items_center()
+      .child(div().min_w(0).truncate().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(amber).child(`${mine ? "<" : ">"} ${String(who.plain || who.label).toUpperCase()}`))
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 500).text_color(failed ? C.bad : amber).child(`[${word}]`))
+      .child(div().flex_1())
+      .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(alpha(amber, "99")).child(ago(m.at))))
+    .child(messageText(view, m.text, `m${i}`))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
 }
 
 // Cyberpunk's neon rows: a square box with one cut corner and a 1 px border in
@@ -666,17 +685,21 @@ function replyBox(view) {
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
     .child(h_flex().gap(lcars() ? 0 : 8).when(lcars(), (el) => el.items_stretch()).when(!lcars(), (el) => el.items_center())
       .when(!!neon(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(800).text_color(bar(1)).child(">_")))
+      .when(!!crt(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(bar(0)).child(">")))
       .when(lcars(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars() && !neon(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
       .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
       .when(!!neon(), (el) => el.child(stop(neonBox(div().id("thread-send"), C.accent, C.card).h(30).px(12).cursor_pointer()
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accent).child("SEND")))))
-      .when(!lcars() && !neon(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
+      .when(!!crt(), (el) => el.child(stop(div().id("thread-send").h(30).px(12).flex().items_center().rounded(4).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
+        .tooltip("Send (Enter)")
+        .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accentInk).child("SEND")))))
+      .when(!lcars() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
@@ -688,6 +711,21 @@ function replyBox(view) {
 // top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
 // panel beside segmented side bars. `narrow` is the docked column.
 function threadsFrameView({ id, title, left = [], right = [], body, narrow = false }) {
+  if (crt()) {
+    const amber = bar(0);
+    // Faint scanlines on the dark glass, behind everything in the body.
+    const lines = v_flex().absolute().top(0).left(0).size_full().gap(2).overflow_hidden()
+      .children(Array.from({ length: 360 }, (_, n) => div().id(`scan-${n}`).flex_none().w_full().h(1).bg(alpha(amber, "10"))));
+    return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
+      .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(amber, "55"))
+        .child(div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`))
+        .children(left)
+        .child(div().flex_1())
+        .child(h_flex().gap(4).items_center().children(right)))
+      .child(div().relative().flex_1().min_h(0).rounded(10).border(1).border_color(alpha(amber, "55")).bg("#0c0903").overflow_hidden()
+        .child(lines)
+        .child(v_flex().relative().size_full().child(body)));
+  }
   if (neon()) {
     return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
       .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(bar(0), "66"))
@@ -742,7 +780,7 @@ function threadsBody(view) {
     .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
       .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
         .child(h_flex().gap(8).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).child(lcars() ? String(chosen.topic).toUpperCase() : chosen.topic))
+          .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0))).child(lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic))
           .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
           .child(deleteButton(view, armed)))
         .child(threadMeta(chosen)))
@@ -769,7 +807,7 @@ export function drawThreadsDocked(view) {
   const look = threadLook(chosen);
   const armed = view.deleteArmed === chosen.id;
   const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
-  const topic = div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).child(lcars() ? String(chosen.topic).toUpperCase() : chosen.topic);
+  const topic = div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0))).child(lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic);
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!lcars()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)

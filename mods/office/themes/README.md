@@ -98,6 +98,8 @@ The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto
 
 `"frame": "neon"` draws each message as a square box with one cut corner, a 1 px border in the speaker's colour and a faint second border as its glow. Names are in monospace capitals after `//`, with a one-pixel offset copy in the first two bar colours for a glitch look, and kinds are bracket tags such as `[ASK]`. Members take the bar colours in turn; your own messages use the theme's `blocked` status colour and sit to the right. The reply box gets a `>_` prompt, and buttons are cut-corner neon boxes. Cyberpunk uses it with magenta and cyan bars.
 
+`"frame": "crt"` puts the view on dark glass with faint scanlines in the first bar colour. Titles, names, kind tags and buttons are in that colour in monospace capitals; each message has a faint rule down its left (stronger for your own), and the text stays in the normal font. Retro uses it in amber, with an amber accent.
+
 `"scene": { "serves": "noodles" }` makes the lounge's machine a noodle bar: anyone who would have a coffee in the lounge eats a bowl of ramen instead, lifting noodles with chopsticks. Cyberpunk's Noodle Bar does this. `"serves": "cocoa"` hands out hot cocoa with marshmallows instead, as at the Holiday theme's North Pole. Leave it out for coffee.
 
 `"swatch": ["#120826", "#ff2e93", "#00e5ff", "#fcee09"]` sets the four colour chips shown next to the theme in the **◐** menu. Use it when the theme's look comes mostly from its pictures, so the menu shows the colours people actually see. Without it, the menu shows the floor, desk, text and "needs you" colours.

@@ -41,6 +41,41 @@ export function spanOf(node) {
   return null;
 }
 
+// The other end: the terminal pinned to a thin strip (the 24px drag minimum),
+// so the floor and Threads take the body.
+export const WORK_PX = 24;
+export const WORK_COLLAPSED_MAX = WORK_PX + 8;
+
+export function terminalCollapsed(root) {
+  const span = spanOf(findNode(root, WORK_ID));
+  return !!span && typeof span.px === "number" && span.px <= WORK_COLLAPSED_MAX;
+}
+
+// Where the split is: 0 the floor collapsed (all terminal), 1 both, 2 the
+// terminal collapsed (all floor and Threads).
+export function railPosition(root) {
+  if (floorCollapsed(root)) return 0;
+  return terminalCollapsed(root) ? 2 : 1;
+}
+
+// The rail's two arrows: dir -1 (up, more terminal) or +1 (down, more office)
+// moves one position. Returns null at the end, else { save, resizes }: the open
+// split to remember (when leaving the middle) and the layout.resize args. Going
+// back to the middle puts back the remembered split.
+export function movePlan(root, dir, saved) {
+  const from = railPosition(root);
+  const to = from + (dir < 0 ? -1 : 1);
+  if (to < 0 || to > 2) return null;
+  if (to === 1) {
+    const top = openTop(saved?.top) || OPEN_TOP;
+    const workSaved = spanOf({ size: saved?.work });
+    const work = workSaved && !(typeof workSaved.px === "number" && workSaved.px <= WORK_COLLAPSED_MAX) ? workSaved : OPEN_WORK;
+    return { save: null, resizes: [{ id: TOP_ID, ...top }, { id: WORK_ID, ...work }] };
+  }
+  const save = rememberSplit(root);
+  return { save, resizes: [to === 0 ? collapseArgs() : { id: WORK_ID, px: WORK_PX }] };
+}
+
 export function floorCollapsed(root) {
   const span = spanOf(findNode(root, TOP_ID));
   return !!span && typeof span.px === "number" && span.px <= COLLAPSED_MAX;
@@ -49,7 +84,7 @@ export function floorCollapsed(root) {
 // The open split, to put back later. Null when the tree has no top band, or
 // when it is already collapsed (that height must not replace the open one).
 export function rememberSplit(root) {
-  if (floorCollapsed(root)) return null;
+  if (floorCollapsed(root) || terminalCollapsed(root)) return null;
   const top = spanOf(findNode(root, TOP_ID));
   if (!top) return null;
   const work = spanOf(findNode(root, WORK_ID));

@@ -27,7 +27,7 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
-import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
+import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
 const SINCE_STORE = "office.since.v1";
@@ -2047,6 +2047,32 @@ export default class Office extends View {
     } catch {
       return false;
     }
+  }
+
+  // 0: the floor collapsed, 1: both, 2: the terminal collapsed.
+  railPos() {
+    try {
+      return railPosition(layout());
+    } catch {
+      return 1;
+    }
+  }
+
+  // The rail's arrows. dir -1 (up) gives the terminal more room, +1 (down) the
+  // office. The open split is remembered when leaving the middle.
+  moveRail(dir) {
+    if (checking()) return;
+    let root = null;
+    try {
+      root = layout();
+    } catch {
+      return;
+    }
+    if (!findNode(root, TOP_ID)) return;
+    const plan = movePlan(root, dir, readJson(FLOOR_STORE));
+    if (!plan) return;
+    if (plan.save) writeJson(FLOOR_STORE, plan.save);
+    for (const args of plan.resizes) run("layout.resize", args);
   }
 
   // Collapse pins office-top to the rail. Expand puts back the split that was

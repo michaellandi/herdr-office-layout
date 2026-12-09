@@ -268,6 +268,32 @@ import("../mods/office/people.js").then(({ withShells }) => {
   };
   assert.deepEqual(rememberSplit(dragged), { top: { weight: 0.35 }, work: { weight: 1.55 } });
   assert.equal(rememberSplit({ id: "other" }), null);
+  // The rail's arrows: three positions, one step at a time.
+  {
+    const { railPosition, movePlan, terminalCollapsed, WORK_PX } = await import("../mods/office/collapse.js");
+    const mk = (top, work) => ({ id: "office-body", children: [{ id: "office-top", size: top }, { id: "office-work-frame", size: work }] });
+    const open = mk({ weight: 0.9 }, { weight: 1 });
+    assert.equal(railPosition(open), 1);
+    assert.equal(railPosition(mk({ px: RAIL_PX }, { weight: 1 })), 0);
+    assert.equal(railPosition(mk({ weight: 0.9 }, { px: WORK_PX })), 2);
+    assert.equal(terminalCollapsed(mk({ weight: 0.9 }, { weight: 0.01 })), false, "a weight is not collapsed");
+    assert.equal(movePlan(mk({ px: RAIL_PX }, { weight: 1 }), -1), null, "up at the top end does nothing");
+    assert.equal(movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), 1), null, "down at the bottom end does nothing");
+    const up = movePlan(open, -1);
+    assert.deepEqual(up.save, { top: { weight: 0.9 }, work: { weight: 1 } });
+    assert.deepEqual(up.resizes, [{ id: "office-top", px: RAIL_PX }]);
+    const down = movePlan(open, 1);
+    assert.deepEqual(down.save, up.save);
+    assert.deepEqual(down.resizes, [{ id: "office-work-frame", px: WORK_PX }]);
+    const dragged2 = mk({ weight: 0.35 }, { weight: 1.55 });
+    assert.deepEqual(movePlan(dragged2, 1).save, { top: { weight: 0.35 }, work: { weight: 1.55 } });
+    const back = movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), -1, down.save);
+    assert.equal(back.save, null);
+    assert.deepEqual(back.resizes, [{ id: "office-top", weight: 0.9 }, { id: "office-work-frame", weight: 1 }]);
+    assert.deepEqual(movePlan(mk({ px: RAIL_PX }, { weight: 1 }), 1, { top: { weight: 0.4 }, work: { weight: 2 } }).resizes, [{ id: "office-top", weight: 0.4 }, { id: "office-work-frame", weight: 2 }]);
+    assert.deepEqual(movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), -1, null).resizes, [{ id: "office-top", weight: 0.9 }, { id: "office-work-frame", weight: 1 }], "no memory: the layout's weights");
+    assert.equal(rememberSplit(mk({ weight: 0.9 }, { px: WORK_PX })), null, "a collapsed terminal is never saved as the open split");
+  }
   assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/chevron-up.svg" });
   assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/chevron-down.svg" });
 }

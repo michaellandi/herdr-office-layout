@@ -104,22 +104,63 @@ The plan behind this, including blocking through each agent CLI's own tool permi
 - Looks repeat after seven agents; the tab name, or a name you give them (card **Rename**, or the Hire dialog), tells them apart.
 - Tabs an agent opens with `tab.new` are separate desks with no link back to it. Only `hc run` helpers are linked.
 
-## Threads dialog
+## Threads
 
-The rail's **Threads** button is always shown, right after Standup. In the dialog, the box under a thread posts as you with `office-say say <id> <kind> "<text>" --from you`: kind `answer` when the thread is waiting, else `note`. Enter or **Send** sends. The trash-can delete button asks twice (it turns red, with the tooltip "Press again to delete for good") and then runs `office-say rm <id>`. When `send` is off, the commands run with `--quiet`: the message is in the thread but no agent is typed to. The dialog runs office-say through `sh`, which looks for `node` on PATH and then in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` and Volta, and reads the script from `<app home>/mods/office/office-say.mjs`. A thread opens scrolled to its newest message and follows new ones unless you have scrolled up. The list refreshes right after each action and otherwise every four seconds.
+A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topic, an owner, its members and an ordered list of messages. Each message has a sender, a time, the text and a kind: `ask`, `question`, `answer`, `status`, `note`, or `result`, which closes the thread as done, failed or blocked (a later message opens it again). `office.threads` lists the ids, since the core cannot list documents. The office reads them every four seconds. On the demo floor only the made-up `demo-` threads show.
 
-The Threads view is a Herdr window (key `office-threads`), so it can be dragged by any part that is not a control and it remembers where it was dropped. Herdr has no resize option, so a grip in the bottom-right corner does it: dragging shows an outline and the new size, and on release the view saves the size (kept from 560 × 360 up to 1800 × 1200, since a mod cannot read the Herdr window's size) and reopens the same key at it. An outline larger than the current window is clipped to it, so the readout is the reliable guide when growing.
+### office-say
 
-### Docked Threads
+`mods/office/office-say.mjs` is the command agents and the dialog use. It is not on anyone's PATH, so every delivered message ends with its full path and how to reply.
 
-`layouts/office.json` has a column `threads-dock` as the first child of the `office-main` row, before `office-body` (hidden at the start, 400 px, min 300, max 800, padding [10,10]), holding the `threads` block (`{"mod": "office", "props": {"role": "threads", "docked": true}}`). The row's existing divider sits between it and the floor, so it drags. The rail's Threads button shows or hides that column and is lit while it is visible. It is independent of the right-hand `panel` (Files and Changes, as before), so all three can be open at once. Without the column the button opens the floating window as before. The docked view is narrow, so it draws one panel at a time: the list, then a press opens the thread full width with a ← back arrow, the reply box, the trash-can delete button and the scroll to the newest message. The pop-out button hides the column and opens the floating window; the window's dock button (shown only when the layout has the column) closes it and shows the column. The docked view and the window are separate views, so the chosen thread is shared as `office.threadChosen`, and the thread open in the docked view as `office.threadDockedOn`. To add it to an installed layout, insert the `threads-dock` column first in `office-main`'s children.
+- `new "<topic>" --to <terminal> [--to ...]` starts a thread and prints its id. The creator owns it.
+- `say <id> <kind> "<text>"` adds a message. `--state done|failed|blocked` goes with a result, `--link <url>` attaches links, `--all` sends to every member, `--quiet` saves without delivering, and `-` as the text reads it from stdin, for long messages with line breaks. Delivery runs in the background and the command prints "delivering to t39, t3b"; `--wait` waits for each `hc send` and prints how it went.
+- `show [<id>]` prints the list, or one thread.
+- `rename <id> "<topic>"` gives a thread a new topic (1 to 80 characters) and posts a note saying so.
+- `owner <id> <terminal>` makes another terminal the owner, adding it as a member if needed.
+- `rm <id>` deletes a thread. A later message brings it back, named after its id and owned by the sender's parent.
+- `demo` and `demo-clear` add and remove three made-up threads.
 
-In the Threads reply box, an `@` before the cursor opens a list above the box of the people you can mention: the thread's members first, then every other live terminal, each with its address dimmed. More letters filter it, up and down move, Enter, Tab or a click inserts `@name ` and Esc closes it. Message text keeps its line breaks and blank lines, and lines starting with `- ` or `* ` draw as bullets and `1.` or `(1)` as numbered items.
-The reply box is a multi-line text area that grows to five lines. Enter sends (or picks from the @ list when it is open) and Shift+Enter adds a new line.
+The sender is `$HC_TERMINAL_ID` in a Herdr terminal, else `you`; `--from` overrides it. Every write goes through the core's version check and retries on a conflict, so two writers at once both land.
 
-A **+** button at the top of the Threads view (window and docked) opens a form in place of the list: a topic, a "with" field that takes @names from the same list as the reply box, and an optional first message. **Start** runs `office-say new "<topic>" --from you --to <each picked>` and then, if there is a first message, `office-say say <id> ask "<message>" --from you` (with `--quiet` when `send` is off), then opens the new thread. An empty topic is refused. With nobody picked, only the person sees the thread until they @mention someone. The owner is "you", so replies are read in the view, not typed into a terminal.
+### Who receives what
 
-A message the person sends is shown at once, added locally until the four-second poll catches up, and the view scrolls to it: the scroll request is repeated every 150 ms until the last message is really in view.
-Sending is immediate: the box clears, the message appears and is scrolled to in the same frame, and office-say runs behind it. If it fails the message stays, marked NOT SENT, and its text goes back into the box.
-http and https links in a message (its text and its links field) are drawn as links: the done colour, underlined while hovered, the full URL as the tooltip. A click opens the link with `open` (macOS), `xdg-open` (Linux) or `rundll32 url.dll,FileProtocolHandler` (Windows). Only http and https are ever opened, and trailing punctuation (. , ; : ! ? and an unmatched closing bracket) is left out of the link. The logic is in `mods/office/links.js`.
-Rename a thread from its header: double-click the title or press the pencil, type, then Enter (or click away) to save and Esc to cancel. The new title shows at once, and `office-say rename <id> "<topic>" --from you` writes it and posts a "you renamed the thread to …" note (with `--quiet` when `send` is off).
+There is no implicit broadcast. A message goes to the thread's owner (unless the owner sent it) and to the members it `@mentions`; a live terminal that is mentioned joins the thread. `@all` in the text, or `--all`, reaches every member. A message from you (the dialog) also reaches every member that is not a helper, so you talk to the coordinators and each one passes work to its own helpers. A rename note reaches every member. The sender never gets their own message, and you are never typed to: you read threads in the view. A mention outside the sender's **Talk** permission still goes through, flagged on the message.
+
+### The Threads view
+
+`layouts/office.json` has a column `threads-dock` as the first child of the `office-main` row (hidden at the start, 400 px, 300 to 800), holding the `threads` block (`{"mod": "office", "props": {"role": "threads", "docked": true}}`). The rail's **Threads** button shows or hides it and is lit while it shows; the divider beside it drags. It is independent of the Files and Changes column on the right, so all three can be open. Without the column the button opens the floating window instead.
+
+- **Docked.** The column is narrow, so it shows one thing at a time: the list, then a thread full width with a ← back arrow. Everything in it acts on the thread it shows.
+- **Floating window.** The pop-out button hides the column and opens a Herdr window (key `office-threads`) with the list beside the chosen thread. Drag it by any part that is not a control; it remembers where it was dropped. A grip in the bottom-right corner resizes it (560 × 360 up to 1800 × 1200), since Herdr windows have no resize option of their own: drag, and on release it reopens at the new size. Its dock button puts the column back.
+- **Reading.** A thread opens at its newest message and follows new ones unless you have scrolled up. Only the newest 40 messages are drawn, with **Show older** at the top, and a message over 24 lines folds with **Show all**. Line breaks, blank lines, `- ` bullets and `1.` or `(1)` numbered items are kept. http and https links are underlined on hover, show the full URL as a tooltip, and open in the browser; nothing else is ever opened, and trailing punctuation stays out of the link.
+- **Replying.** The box at the bottom grows to five lines. Enter or the send button posts as you (`answer` when the thread is waiting, else `note`), Shift+Enter adds a line. The message shows at once and `office-say` runs behind it; if it fails, the message stays marked NOT SENT and its text goes back into the box. With `send` off the box says the message was saved, not delivered.
+- **Mentions.** `@` opens a list of who you can mention: the thread's members first, then every other live terminal, each with its tab (or, for a helper, its parent). More letters filter it, up and down move, Enter, Tab or a click inserts `@name `, Esc closes it.
+- **Rename.** Double-click the title, or press the pencil, then Enter (or click away) to save and Esc to cancel.
+- **Delete.** The trash can asks twice; armed, its tooltip names the thread it will delete.
+- **New thread.** **+** opens a form: a topic, a "with" field that takes @names from the same list, and an optional first message. **Start** runs `office-say new` and then posts the first message as an `ask`. With nobody picked, only you see the thread until you mention someone.
+
+The view runs `office-say` through `sh`, which finds `node` on PATH or in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` or Volta.
+
+## Hire brief
+
+Hire starts agents with up to 3 helpers allowed on their card (6 at most). With `send` on, a newly hired agent also gets one message once it is idle: a short **Threads** section (office-say by its full path, new, say, show, rename, who gets messages) and a **Helpers** section (`hc run --bg --name`, the limit in `office.hire_max`, giving each helper an exact scope, reporting back, `hc rm` when done). It goes out once, never on a resume, and is dropped if the agent is not idle within 90 seconds. The wording is in `mods/office/brief.js`.
+
+## Frames, buttons and type
+
+A theme's `threads.frame` (see the [theme guide](../mods/office/themes/README.md)) is the frame of the whole office: Threads, the lounge, the rooms, the agent card and every button the office draws. Starship uses `lcars`, a panel console look with elbow bars and pills; Cyberpunk uses `neon`; Retro terminal uses `crt`, amber on dark glass. Other themes have no frame and keep their plain look. Message text stays in the normal font in every frame.
+
+Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and its `bad` colour for Delete. All of the office's own text uses one scale (11, 13, 14 and 16 px, the 13 matching Herdr's Files and Changes panels), the same in every theme; text inside the office picture keeps its own sizes and zooms with it.
+
+## Screenshots to take
+
+New images for the README and this page. Use the demo floor (`office-demo`) and a made-up thread, such as `office-say demo`, so no real conversation is in the shot.
+
+1. `docs/threads/docked.png`, Dark: the docked Threads column open on a demo thread beside the floor, with a few messages, one with a link and one with a bullet list.
+2. `docs/threads/window.png`, Dark: the floating Threads window with the list and a thread side by side, and the resize grip visible.
+3. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+4. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
+5. `docs/themes/starship-threads.png`, Starship: the docked column with the elbow frame, speaker pills and kind pills, and the framed rooms behind it.
+6. `docs/themes/cyberpunk-threads.png`, Cyberpunk: the neon frame, with two members in magenta and cyan and one of your own messages on the right.
+7. `docs/themes/retro-threads.png`, Retro terminal: the amber CRT frame with scanlines, and the amber Hire button in the rail.
+8. `docs/themes/dark.png` (retake), Dark: the floor with the new woven backdrop.
+9. `docs/rail-arrows.png`, any theme: the rail's right end with Files, Changes and the ▲ ▼ arrows, one of them greyed at an end position.

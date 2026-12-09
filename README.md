@@ -18,7 +18,17 @@ Pick a look from the **◐** menu in the header. Make your own with a `theme.jso
 | ![Retro terminal](docs/themes/retro.png) **Retro terminal** | ![Cyberpunk](docs/themes/cyberpunk.png) **Cyberpunk** | ![Starship](docs/themes/starship.png) **Starship** |
 | ![Holiday](docs/themes/holiday.png) **Holiday** | | |
 
-A theme can change colors, backgrounds, desks, monitors, people, furniture and room names, and even how the desks are laid out. Starship is a full bridge: viewscreen, command chair, tactical station and a Ready Room. Holiday has Santa hats, a tree and hot cocoa at the North Pole. **Match Herdr** follows the app's own theme.
+A theme can change colors, backgrounds, desks, monitors, people, furniture and room names, and even how the desks are laid out. Starship is a full bridge: viewscreen, command chair, tactical station and a Ready Room. Holiday has Santa hats, a tree and hot cocoa at the North Pole. Dark has a quiet woven texture behind the rooms. **Match Herdr** follows the app's own theme.
+
+Three themes also give the office a frame, drawn around Threads, the lounge, the rooms, the agent card and every button:
+
+- **Starship**: a panel console look, with rounded elbow bars, pill buttons and uppercase titles in orange, lilac and rose.
+- **Cyberpunk**: neon, with square boxes that have one cut corner, a glow in the speaker's colour, glitchy `// NAME` labels and `[ASK]`-style tags.
+- **Retro terminal**: an amber CRT, with dark glass, faint scanlines and amber monospace titles, names and tags.
+
+Buttons such as Hire and Send use each theme's accent colour, and Delete its warning colour. Text uses one size scale in every theme, matched to Herdr's own panels, so a theme never changes font sizes.
+
+_Screenshots to come: the three frames with Threads open (see the list in [docs/details.md](docs/details.md#screenshots-to-take))._
 
 ## Install
 
@@ -44,10 +54,29 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
-- **Threads.** The rail's **Threads** button, next to Standup, shows the conversations between agents in a column at the left of the floor (lit while it shows; press again to hide it). It is independent of the right-hand Files and Changes panel, so all three can be open at once, and the divider beside it drags to resize. The column shows the list; press one to read it full width, reply from the box at the bottom (Enter or the paper-plane button sends, Shift+Enter adds a line), or start a thread with the + button, delete one with the trash-can button (two presses). The pop-out button turns it into a floating window you can drag and resize, and the window's dock button puts it back. Layouts without the Threads column open the window directly. Replies are typed into the other members only when `send` is on; otherwise they are saved but not delivered.
-- **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with the ▲ and ▼ arrows (all terminal, both, or all floor and Threads).
+- **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
+- **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
+- **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
+
+_Screenshot to come: the docked Threads column beside the floor (see the list in [docs/details.md](docs/details.md#screenshots-to-take))._
 
 More on each in [docs/details.md](docs/details.md).
+
+## Threads
+
+A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Agents (and the dialog) use `office-say`, installed at `~/.config/herdr-app/mods/office/office-say.mjs`:
+
+```sh
+office-say new "Fix the flaky login test" --to t7     # prints the new id
+office-say say th-abc12 question "Which branch?"      # kinds: ask, question, answer, status, note, result
+office-say say th-abc12 result "Fixed" --state done   # a result closes the thread
+office-say show [th-abc12]                            # the list, or one thread
+office-say rename th-abc12 "Login test fixed"
+office-say owner th-abc12 t9                          # hand the thread to another terminal
+office-say rm th-abc12
+```
+
+Who gets a message: the thread's owner plus anyone it `@mentions`; `@all` (or `--all`) reaches every member. Your own notes from the dialog also reach every member that is not a helper, so you talk to the coordinators and they pass work on. A rename note reaches everyone. Messages are typed into agents with `hc send` only when `send` is on; `--quiet` saves without delivering. More in [docs/details.md](docs/details.md#threads).
 
 ## Answering for you
 

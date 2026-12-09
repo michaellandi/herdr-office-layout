@@ -16,6 +16,7 @@ import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, them
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
+import { briefText, briefTarget } from "./brief.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitPlan } from "./exit.js";
@@ -439,6 +440,7 @@ export default class Office extends View {
     this.ticks += 1;
     this.sweepArchive();
     this.nameHires();
+    this.sendBriefs();
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
     this.readBlocked(cx);
@@ -1147,15 +1149,37 @@ export default class Office extends View {
   // typed. tab.new does not say which pane it made, so the space's tabs are
   // noted first and the new one is found after. If it is not there yet, the
   // floor copy (which keeps ticking after this dialog closes) finishes it.
-  hire(args, space) {
+  hire(args, space, brief) {
     const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);
     run("tab.new", args);
+    if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
+      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
+    }
     if (!name || !space?.id || demoOn()) return;
     const pending = { space: space.id, tabs, name, at: Date.now() };
     const pane = newHirePane(spaces(), panes(), pending);
     if (pane) run("pane.rename", { pane, name });
     else setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
+  }
+
+  // Floor copy, every tick: once a hired agent is up and idle, send it the
+  // Threads and helpers brief (brief.js), one time. Typing into an agent needs
+  // the floor's `send` prop, so without it nothing is queued.
+  sendBriefs() {
+    const list = shared("office.hireBriefs");
+    if (!Array.isArray(list) || !list.length) return;
+    const now = Date.now();
+    const left = [];
+    for (const pending of list) {
+      const pane = newHirePane(spaces(), panes(), pending);
+      const terminal = pane ? (panes().find((p) => p.pane === pane) || {}).terminal : null;
+      const agent = terminal ? agents().find((a) => a.address === terminal) : null;
+      const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
+      if (target === "wait") left.push(pending);
+      else if (target) deliver((a) => hc(a), target, briefText(`${appHome()}/mods/office/office-say.mjs`) + "\n", true);
+    }
+    setShared("office.hireBriefs", left);
   }
 
   // Floor copy, every tick: name the hires that have shown up since; give up
@@ -1379,7 +1403,7 @@ export default class Office extends View {
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
     if (space?.folder) args.folder = space.folder;
-    this.hire(args, space);
+    this.hire(args, space, true);
     this.closeHire();
   }
 

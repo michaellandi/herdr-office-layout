@@ -201,6 +201,21 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(newHirePane(after, panes, { ...pending, space: "nope" }), null);
 }
 
+// The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
+{
+  const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");
+  const text = briefText("/x/office-say.mjs");
+  assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
+  assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
+  assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 6, "the sections stay short");
+  assert.ok(/office\.hire_max/.test(text) && /hc rm/.test(text) && /@all/.test(text));
+  const p0 = { at: 1000 };
+  assert.equal(briefTarget(p0, 2000, null), "wait", "no pane yet");
+  assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");
+  assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
+  assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
+}
+
 // Floor collapse: the top band pinned to the rail is collapsed; the open
 // split is remembered and restored, and a collapsed height is never saved
 // as the height to restore. Weights (a manual drag) are not "collapsed":

@@ -16,7 +16,7 @@
     "working": "#7be0c0", "blocked": "#ff9e3d", "idle": "#8f86b8", "done": "#6ac4ff", "unsure": "#e08aff", "shell": "#a8b4e8"
   },
   "labels": { "lounge": "Ready Room" },
-  "threads": { "frame": "lcars", "bars": ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] },
+  "threads": { "frame": "console", "bars": ["#ff9e3d", "#9a86c8", "#cc6699", "#f2b866"] },
   "scene": { "rugAlpha": 0.45, "arrange": "bridge", "arcDepth": 84, "props": false, "aft": true, "flat": ["helm", "ops", "tactical"] },
   "assets": ["backdrop", "viewscreen", "chair", "desk", "monitor", "desk-*", "monitor-*", "tactical-bank", "coffee", "shelf", "*-sit", "*-type", "*-wave", "*-hand", "*-doze"]
 }

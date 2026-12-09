@@ -431,7 +431,7 @@ function messageText(view, text, mid) {
 }
 
 function messageBubble(view, m, i, thread) {
-  if (lcars()) return consoleRow(view, m, i, thread);
+  if (consoleFrame()) return consoleRow(view, m, i, thread);
   if (neon()) return neonRow(view, m, i, thread);
   if (crt()) return crtRow(view, m, i, thread);
   const who = speaker(m.from);
@@ -444,7 +444,7 @@ function messageBubble(view, m, i, thread) {
     .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
       .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
       .child(h_flex().gap(8).items_center()
-        .child(lcars()
+        .child(consoleFrame()
           ? div().px(8).h(16).flex().items_center().rounded(8).bg(bar(fnv(String(m.from)) % 4)).text_size(ts("xs")).font_weight(900).text_color(C.bg).child(truncate(who.label, 24).toUpperCase())
           : div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
         .child(div().px(5).h(18).flex().items_center().rounded(4).border(1).border_color((KIND_COLOR[m.kind] || KIND_COLOR.note)())
@@ -457,7 +457,7 @@ function messageBubble(view, m, i, thread) {
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
 }
 
-// LCARS-style message rows (a theme's threads.frame "lcars"). Each member keeps
+// Console-style message rows (a theme's threads.frame "console"). Each member keeps
 // one bar colour for the whole thread, picked by member order (the owner, then
 // the members), so a reply never changes anyone's colour. The person ("you")
 // has a colour of their own and is mirrored to the right.
@@ -478,7 +478,7 @@ function kindPill(m) {
   return div().flex_none().px(8).h(18).flex().items_center().rounded(9).bg(color).text_size(ts("xs")).font_weight(strong ? 900 : 800).text_color(C.bg).child(word);
 }
 
-const LCARS_BLACK = "#000000";
+const CONSOLE_BLACK = "#000000";
 
 // A kind as a bracket tag, [ASK], [RESULT · FAILED], in the kind's colour.
 function bracketTag(m) {
@@ -546,12 +546,12 @@ function consoleRow(view, m, i, thread) {
   const name = h_flex().flex_none().max_w(180).h(22).px(8).gap(5).items_center().bg(col)
     .when(!mine, (el) => el.rounded_tl(12))
     .when(mine, (el) => el.rounded_tr(12))
-    .child(div().min_w(0).truncate().text_size(ts("md")).font_weight(900).text_color(LCARS_BLACK).child(String(who.plain || who.label).toUpperCase()))
-    .when(helper, (el) => el.child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(LCARS_BLACK).opacity(0.6).child("helper")));
+    .child(div().min_w(0).truncate().text_size(ts("md")).font_weight(900).text_color(CONSOLE_BLACK).child(String(who.plain || who.label).toUpperCase()))
+    .when(helper, (el) => el.child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(CONSOLE_BLACK).opacity(0.6).child("helper")));
   // The inner corner where the name bar meets the rule: the bar's colour with a
   // black quarter circle cut out of it below the rule, so the two read as one.
   const joint = div().flex_none().w(10).h(22).bg(col)
-    .child(div().w(10).h(18).mt(4).bg(LCARS_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+    .child(div().w(10).h(18).mt(4).bg(CONSOLE_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
   const time = div().flex_none().text_size(ts("xs")).text_color(C.dim).child(ago(m.at));
   const top = h_flex().w_full().h(22).items_start().gap(0)
     .when(!mine, (el) => el.child(name).child(joint).child(div().flex_1().min_w(8).h(4).bg(col)).child(h_flex().pl(6).gap(6).items_center().child(time).child(kindPill(m))))
@@ -559,7 +559,7 @@ function consoleRow(view, m, i, thread) {
   // Below it: the arm, a second inner corner where the arm meets the name bar,
   // and the text straight on black about 8 px from the arm.
   const corner = div().absolute().top(0).w(10).h(10).bg(col).when(!mine, (el) => el.left(14)).when(mine, (el) => el.right(14))
-    .child(div().size_full().bg(LCARS_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
+    .child(div().size_full().bg(CONSOLE_BLACK).when(!mine, (el) => el.rounded_tl(10)).when(mine, (el) => el.rounded_tr(10)));
   const arm = div().flex_none().w(14).min_h(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
   const text = v_flex().flex_1().min_w(0).gap(4).py(6).when(!mine, (el) => el.pl(10)).when(mine, (el) => el.pr(10))
     .child(messageText(view, m.text, `m${i}`))
@@ -578,7 +578,7 @@ function consoleRow(view, m, i, thread) {
 // Herdr has no live resize, and an outline larger than the window is clipped).
 export function drawThreads(view) {
   const to = view.sizing?.to;
-  return div().id("office-threads-root").relative().size_full().rounded(10).border(lcars() ? 0 : 1).border_color(C.line).overflow_hidden()
+  return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
     .child(threadsBody(view))
@@ -675,11 +675,11 @@ const EMPTY_THREADS = () => v_flex().p(20).gap(8)
   .child(div().text_size(ts("sm")).text_color(C.soft).child("No conversations yet."))
   .child(div().text_size(ts("sm")).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo."));
 
-// The LCARS-style frame some themes give the Threads view (theme.json
+// The console-style frame some themes give the Threads view (theme.json
 // "threads"): elbow bars, pill buttons, uppercase titles, speaker pills.
 // Message bodies stay plain.
 const frameOf = () => threadsFrame();
-const lcars = () => (frameOf()?.frame === "lcars" ? frameOf() : null);
+const consoleFrame = () => (frameOf()?.frame === "console" ? frameOf() : null);
 const neon = () => (frameOf()?.frame === "neon" ? frameOf() : null);
 const crt = () => (frameOf()?.frame === "crt" ? frameOf() : null);
 const MONO = "Geist Mono";
@@ -710,7 +710,7 @@ const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_cen
 // A rail button: { style(el), ink, mono, corner }. `go` is Hire.
 function railSkin({ on = false, go = false, color = null, fill = null, under = C.header } = {}) {
   const f = frameOf()?.frame;
-  if (f === "lcars") {
+  if (f === "console") {
     const bg = fill || (go ? C.accent : color || (on ? bar(0) : bar(1)));
     return { style: (el) => el.rounded(12).bg(bg).hover((x) => x.bg(C.ink)), ink: go && !fill ? C.accentInk : C.bg, mono: false, corner: null };
   }
@@ -750,7 +750,7 @@ const scanlines = (n, color) => v_flex().absolute().top(0).left(0).size_full().g
 // Returns the element, so a caller can keep chaining.
 function frameBox(el, n, under) {
   const f = frameOf()?.frame;
-  if (f === "lcars") {
+  if (f === "console") {
     return el.rounded(10).rounded_tl(22).border(0).border_t(6).border_l(12).border_color(bar(n));
   }
   if (f === "neon") {
@@ -790,7 +790,7 @@ function threadTitle(view, chosen) {
       .when(!!view.titleFocus, (el) => el.track_focus(view.titleFocus).on_key_down((e, cx) => view.titleKey(e, cx)))
       .child(Input.new(view.titleInput).id("thread-title-edit").h(26).px(6).rounded(4).border(1).border_color(neon() ? bar(1) : crt() ? bar(0) : C.line).bg(C.input).text_size(ts("md")).font_weight(700).text_color(C.ink)));
   }
-  const text = lcars() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
+  const text = consoleFrame() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
   return h_flex().flex_1().min_w(0).gap(4).items_center()
     .child(stop(div().id("thread-title").min_w(0).truncate().cursor_text().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0)))
       .tooltip("Double-click to rename")
@@ -821,14 +821,14 @@ function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
-    .child(h_flex().gap(lcars() ? 0 : 8).when(lcars(), (el) => el.items_stretch()).when(!lcars(), (el) => el.items_center())
+    .child(h_flex().gap(consoleFrame() ? 0 : 8).when(consoleFrame(), (el) => el.items_stretch()).when(!consoleFrame(), (el) => el.items_center())
       .when(!!neon(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(800).text_color(bar(1)).child(">_")))
       .when(!!crt(), (el) => el.child(div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(bar(0)).child(">")))
-      .when(lcars(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
+      .when(consoleFrame(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!lcars() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(lcars(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
-      .when(lcars(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
+        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      .when(consoleFrame(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
       .when(!!neon(), (el) => el.child(stop(neonBox(div().id("thread-send"), C.accent, C.card).h(30).px(12).cursor_pointer()
@@ -837,14 +837,14 @@ function replyBox(view) {
       .when(!!crt(), (el) => el.child(stop(div().id("thread-send").h(30).px(12).flex().items_center().rounded(4).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accentInk).child("SEND")))))
-      .when(!lcars() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
+      .when(!consoleFrame() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
 
-// The frame around a Threads view. Plain: a title bar over the body. LCARS: an
+// The frame around a Threads view. Plain: a title bar over the body. Console: an
 // elbow (a cap on the top bar running down into the side bar), a title in the
 // top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
 // panel beside segmented side bars. `narrow` is the docked column.
@@ -875,7 +875,7 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
         .child(v_flex().size_full().child(body))
         .child(cutCorner(bar(0), C.bg, 14)));
   }
-  if (!lcars()) {
+  if (!consoleFrame()) {
     return v_flex().id(id).size_full().bg(C.card).text_color(C.ink)
       .child(h_flex().justify_between().items_center().px(narrow ? 12 : 16).h(narrow ? 40 : 48).border_b(1).border_color(C.line)
         .child(h_flex().gap(6).items_center().min_w(0).child(div().text_size(ts("lg")).font_weight(800).child(title)).children(left))
@@ -895,7 +895,7 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
         .child(div().flex_1().min_h(10).bg(bar(0)))
         .child(div().h(46).flex_none().bg(bar(2)))
         .child(div().h(70).flex_none().rounded_bl(20).bg(bar(3))))
-      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(LCARS_BLACK)
+      .child(v_flex().flex_1().min_w(0).h_full().mt(4).rounded(12).overflow_hidden().bg(CONSOLE_BLACK)
         .child(body)));
 }
 
@@ -947,7 +947,7 @@ export function drawThreadsDocked(view) {
   const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
   const topic = threadTitle(view, chosen);
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
-  if (!lcars()) {
+  if (!consoleFrame()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
       .child(threadMeta(chosen));
@@ -1742,7 +1742,7 @@ export function drawFloor(model, view) {
     .on_hover((on, cx) => { if (!on) view.cancelDeskDrag(cx); })
     .when(!!drag, (el) => el.cursor_grabbing())
     .child(div().absolute().left(scene.lounge.x).top(scene.lounge.y).w(scene.lounge.w).when(scene.fits, (el) => el.bottom(12 + (scene.lift || 0))).when(!scene.fits, (el) => el.h(scene.lounge.h)).rounded(16).bg(C.lounge).border(1).border_color(C.loungeEdge).when(!!frameOf(), (el) => frameBox(el, 0, C.floor)))
-    .child(div().absolute().left(scene.lounge.x + (lcars() ? 24 : 12)).top(scene.lounge.y + (lcars() ? 10 : 8)).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
+    .child(div().absolute().left(scene.lounge.x + (consoleFrame() ? 24 : 12)).top(scene.lounge.y + (consoleFrame() ? 10 : 8)).text_size(10).font_weight(700).text_color(C.dim).child(labelFor("lounge", "Lounge").toUpperCase()))
     // The coffee machine stands on a small table.
     .child(div().absolute().left(scene.coffee.x - 6).top(scene.coffee.y + scene.coffee.h - 6).w(scene.coffee.w + 12).h(7).rounded(2).bg(C.desk))
     .child(div().absolute().left(scene.coffee.x - 2).top(scene.coffee.y + scene.coffee.h + 1).w(5).h(26).bg(C.deskFront))
@@ -1817,7 +1817,7 @@ export function drawFloor(model, view) {
         world.child(div().absolute().left(x).top(top + 14).w(slice + 1).h(1.6 + step).bg(C.aftGlow).opacity(0.55));
       }
     }
-    world.child(div().absolute().left(rug.x + (lcars() ? 24 : 12)).top(rug.y + (lcars() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    world.child(div().absolute().left(rug.x + (consoleFrame() ? 24 : 12)).top(rug.y + (consoleFrame() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
     // A bridge room has its own viewscreen at the front of the room.
     if (rug.screen && hasArt("viewscreen")) {
       world.child(image(art("viewscreen")).absolute().left(rug.screen.x).top(rug.screen.y).w(rug.screen.w).h(rug.screen.h));

@@ -1822,6 +1822,18 @@ export default class Office extends View {
     const prev = this.replyPrev;
     const cursor = this.threadInput.selected_range().end;
     const added = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\n" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
+    // A textarea may type the Tab itself before the key handler sees it: with the
+    // @ list open, take the tab character back and insert the entry instead.
+    const tabbed = text.length === prev.length + 1 && cursor >= 1 && text[cursor - 1] === "\t" && text.slice(0, cursor - 1) + text.slice(cursor) === prev;
+    if (tabbed && this.mention && this.mention.items.length && this.mention.input === this.threadInput) {
+      this.restoring = true;
+      this.threadInput.set_value(prev);
+      this.threadInput.set_selected_range({ start: cursor - 1, end: cursor - 1 });
+      this.restoring = false;
+      this.replyPrev = prev;
+      this.acceptMention(this.mention.sel, cx);
+      return;
+    }
     if (added && this.modsLive && !this.shiftDown) {
       this.restoring = true;
       this.threadInput.set_value(prev);

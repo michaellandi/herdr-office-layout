@@ -237,16 +237,34 @@ const THREAD_LOOK = {
 };
 const threadLook = (t) => THREAD_LOOK[threadState(t)] || THREAD_LOOK.open;
 
-// The rail's way in: how many conversations are still going.
+// Is Threads a tab of the panel column (a layout with a "threads" block in
+// "panel-body"), and is it the tab showing? Without the block Threads is the
+// floating window.
+export function threadsDock() {
+  let root = null;
+  try {
+    root = layout();
+  } catch {
+    root = null;
+  }
+  const panel = findNode(root, "panel");
+  const body = findNode(root, "panel-body");
+  const has = !!panel && !!body && (body.children || []).some((c) => c && c.id === "threads");
+  return { has, on: has && !panel.hidden && body.active === "threads" };
+}
+
+// The rail's way in: how many conversations are still going. Like Files and
+// Changes it shows or hides its tab when the layout has one.
 function threadsButton(view) {
   const list = threadsShared();
   const live = list.filter((t) => ["open", "waiting"].includes(threadState(t))).length;
+  const on = threadsDock().on;
   return stop(h_flex().id("threads-btn").h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
-    .bg(C.chip).hover((s) => s.bg(C.hover))
-    .tooltip("Conversations between agents")
-    .on_click(() => view.openThreads())
-    .child(svg("mods/office/threads.svg").size(13).text_color(C.soft))
-    .child(div().text_size(12).text_color(C.soft).child("Threads"))
+    .bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover))
+    .tooltip(on ? "Hide Threads" : "Conversations between agents")
+    .on_click(() => view.toggleThreads())
+    .child(svg("mods/office/threads.svg").size(13).text_color(on ? C.ink : C.soft))
+    .child(div().text_size(12).text_color(on ? C.ink : C.soft).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(10).font_weight(800).text_color(C.bg).child(String(live)))));
 }
 
@@ -337,22 +355,45 @@ export function drawThreads(view) {
       .child(div().pr(5).pb(2).text_size(12).text_color(C.dim).child("◢")));
 }
 
+const chosenThread = (view, list) => list.find((t) => t.id === view.chosenId()) || list[0] || null;
+
+const EMPTY_THREADS = () => v_flex().p(20).gap(8)
+  .child(div().text_size(13).text_color(C.soft).child("No conversations yet."))
+  .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo."));
+
+const headButton = (id, label, tip, action) => stop(div().id(id).px(6).cursor_pointer().text_size(label.length > 1 ? 11 : 16).text_color(C.dim).tooltip(tip).on_click((_e, cx) => action(cx)).child(label));
+
+const deleteButton = (view, armed) => stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
+  .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"));
+
+const threadMeta = (chosen) => div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
+
+const messagesArea = (view, chosen) => stop(v_flex().id("thread-messages").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(m, i)))));
+
+function replyBox(view) {
+  const sendOn = shared("office.allowSend") === true;
+  return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
+    .child(h_flex().gap(8).items_center()
+      .child(stop(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
+      .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
+        .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
+    .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
+      .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
+}
+
 function threadsBody(view) {
   const list = threadsShared();
-  const chosen = list.find((t) => t.id === view.threadId) || list[0] || null;
+  const chosen = chosenThread(view, list);
   const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
     .child(div().text_size(15).font_weight(800).child("Threads"))
-    .child(stop(div().id("threads-close").px(6).cursor_pointer().text_size(18).text_color(C.dim).tooltip("Close").on_click(() => view.closeHire()).child("×")));
-  if (!list.length) {
-    return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
-      .child(v_flex().p(20).gap(8)
-        .child(div().text_size(13).text_color(C.soft).child("No conversations yet."))
-        .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo.")));
-  }
+    .child(h_flex().gap(4).items_center()
+      .when(threadsDock().has, (el) => el.child(headButton("threads-dock", "Dock", "Dock", (cx) => view.dockThreads(cx))))
+      .child(headButton("threads-close", "×", "Close", () => view.closeHire())));
+  if (!list.length) return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head).child(EMPTY_THREADS());
   const look = chosen ? threadLook(chosen) : null;
   if (chosen) view.followNewest(chosen);
   const armed = !!chosen && view.deleteArmed === chosen.id;
-  const sendOn = shared("office.allowSend") === true;
   return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
     .child(h_flex().flex_1().min_h(0)
       .child(stop(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
@@ -362,18 +403,40 @@ function threadsBody(view) {
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
             .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
-            .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
-              .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
-          .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))
-        .child(stop(v_flex().id("thread-messages").flex_1().min_h(0).p(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-          .children(chosen.messages.map((m, i) => div().flex_none().child(messageBubble(m, i))))))
-        .child(v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
-          .child(h_flex().gap(8).items_center()
-            .child(stop(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
-            .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
-              .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
-          .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
-            .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")))))));
+            .child(deleteButton(view, armed)))
+          .child(threadMeta(chosen)))
+        .child(messagesArea(view, chosen))
+        .child(replyBox(view)))));
+}
+
+// The Threads tab of the panel column: narrow, so one panel at a time. The list,
+// and a press opens that thread full width with a back arrow to the list.
+export function drawThreadsDocked(view) {
+  const list = threadsShared();
+  const chosen = list.find((t) => t.id === shared("office.threadDockedOn")) || null;
+  const root = () => v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink);
+  if (!chosen) {
+    const head = h_flex().justify_between().items_center().px(12).h(40).border_b(1).border_color(C.line)
+      .child(div().text_size(14).font_weight(800).child("Threads"))
+      .child(headButton("threads-popout", "Pop out", "Pop out into a floating window", () => view.popOutThreads()));
+    return root().child(head)
+      .child(list.length
+        ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
+        : EMPTY_THREADS());
+  }
+  view.followNewest(chosen);
+  const look = threadLook(chosen);
+  const armed = view.deleteArmed === chosen.id;
+  const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
+    .child(h_flex().gap(8).items_center()
+      .child(headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx)))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_weight(800).child(chosen.topic))
+      .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
+      .child(deleteButton(view, armed))
+      .child(headButton("threads-popout", "Pop out", "Pop out into a floating window", () => view.popOutThreads())))
+    .child(threadMeta(chosen));
+  return root().child(head).child(messagesArea(view, chosen)).child(replyBox(view));
 }
 
 // ----------------------------------------------------------------------------

@@ -26,7 +26,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -97,6 +97,7 @@ export default class Office extends View {
   init(initial, cx) {
     const given = initial || props() || {};
     this.role = given.role || "floor";
+    this.docked = given.docked === true;
     // The Threads view: which conversation to open on (screenshots, links).
     this.threadId = typeof given.thread === "string" ? given.thread : null;
     this.paneId = given.pane || null;
@@ -1616,6 +1617,42 @@ export default class Office extends View {
     if (go && count > 0) h.scroll_to_item(count - 1);
   }
 
+  // The rail's Threads button: the tab in the panel column when the layout has
+  // one (shown, or hidden if it is already the one showing), else the window.
+  toggleThreads() {
+    const dock = threadsDock();
+    if (!dock.has) return this.openThreads();
+    if (dock.on) return run("layout.hide", { id: "panel" });
+    run("layout.select", { stack: "panel-body", child: "threads" });
+    run("layout.show", { id: "panel" });
+  }
+
+  popOutThreads() {
+    const chosen = this.currentThread();
+    if (chosen) setShared("office.threadChosen", chosen.id);
+    run("layout.hide", { id: "panel" });
+    this.openThreads();
+  }
+
+  dockThreads() {
+    if (!threadsDock().has) return;
+    const chosen = this.currentThread();
+    if (chosen) {
+      setShared("office.threadChosen", chosen.id);
+      setShared("office.threadDockedOn", chosen.id);
+    }
+    this.closeHire();
+    run("layout.select", { stack: "panel-body", child: "threads" });
+    run("layout.show", { id: "panel" });
+  }
+
+  backToThreads(cx) {
+    setShared("office.threadDockedOn", null);
+    this.scrolledFor = null;
+    this.deleteArmed = null;
+    if (cx) cx.notify();
+  }
+
   startSizing(e, cx) {
     this.sizing = { x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, to: { ...this.winSize } };
     cx.notify();
@@ -1637,8 +1674,17 @@ export default class Office extends View {
     this.openThreads(s.to);
   }
 
+  // The chosen thread is shared, so the docked tab and the floating window
+  // (separate views) open on the same one.
+  chosenId() {
+    return shared("office.threadChosen") || this.threadId;
+  }
+
   pickThread(id, cx) {
     this.threadId = id;
+    setShared("office.threadChosen", id);
+    if (this.docked) setShared("office.threadDockedOn", id);
+    this.scrolledFor = null;
     this.threadNote = "";
     this.deleteArmed = null;
     if (cx) cx.notify();
@@ -1662,7 +1708,7 @@ export default class Office extends View {
   // The thread the dialog is showing (the same pick drawThreads makes).
   currentThread() {
     const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
-    return list.find((t) => t.id === this.threadId) || list[0] || null;
+    return list.find((t) => t.id === this.chosenId()) || list[0] || null;
   }
 
   async threadAction(cx, args, ok) {
@@ -1710,6 +1756,8 @@ export default class Office extends View {
     }
     this.deleteArmed = null;
     this.threadId = null;
+    setShared("office.threadChosen", null);
+    setShared("office.threadDockedOn", null);
     cx.spawn((cx2) => this.threadAction(cx2, ["rm", chosen.id]));
   }
 
@@ -1781,7 +1829,7 @@ export default class Office extends View {
     if (this.role === "hire") return drawHire(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
-    if (this.role === "threads") return drawThreads(this);
+    if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);

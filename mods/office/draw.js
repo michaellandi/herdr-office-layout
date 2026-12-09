@@ -352,6 +352,7 @@ function messageBubble(m, i) {
         .child(div().text_size(12).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
         .child(div().px(5).h(15).flex().items_center().rounded(4).border(1).border_color((KIND_COLOR[m.kind] || KIND_COLOR.note)())
           .text_size(9).font_weight(800).text_color((KIND_COLOR[m.kind] || KIND_COLOR.note)()).child(m.kind.toUpperCase()))
+        .when(m.failed === true, (el) => el.child(div().text_size(9).font_weight(800).text_color(C.bad).child("NOT SENT")))
         .when(isResult, (el) => el.child(div().text_size(9).font_weight(800).text_color(resultColor).child(String(m.state || "done").toUpperCase())))
         .child(div().flex_1())
         .child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
@@ -486,8 +487,9 @@ function replyBox(view) {
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
         .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink))))
-      .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
-        .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
+      .child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg("#2f6d4f").cursor_pointer()
+              .tooltip("Send (Enter)")
+              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color("#e9fff3")))))
     .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }

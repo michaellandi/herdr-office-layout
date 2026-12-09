@@ -8,6 +8,7 @@ import {
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -25,7 +26,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -88,6 +89,8 @@ export default class Office extends View {
   init(initial, cx) {
     const given = initial || props() || {};
     this.role = given.role || "floor";
+    // The Threads view: which conversation to open on (screenshots, links).
+    this.threadId = typeof given.thread === "string" ? given.thread : null;
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
     this.width = 1200;
@@ -152,6 +155,9 @@ export default class Office extends View {
       // Can Herdr read the folder its Files and Changes panels show (access.js)?
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
+      // Conversations between agents (threads.js), for the Threads view.
+      this.pollThreads(cx);
+      cx.timer.every(4000, (cx2) => this.pollThreads(cx2));
       cx.spawn(async (cx2) => {
         for (;;) {
           let command = "";
@@ -1510,6 +1516,57 @@ export default class Office extends View {
     }
   }
 
+  // Reads the conversations from Herdr Core's shared documents (threads.js) and
+  // shares them as office.threads for the Threads view. The core has no list of
+  // documents, so this reads the index first, then every thread in it, one
+  // `hc connect` each. On the demo floor only the made-up demo threads show,
+  // so a screenshot cannot carry a real conversation.
+  pollThreads(cx) {
+    if (this.threadsBusy) return;
+    this.threadsBusy = true;
+    const ask = async (names) => {
+      const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
+      const out = new Map();
+      for (const line of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(line);
+          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], msg.result.value);
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return out;
+    };
+    cx.spawn(async (cx2) => {
+      try {
+        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC));
+        if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
+        const docs = ids.length ? await ask(ids.map(threadDoc)) : new Map();
+        const threads = sortThreads(ids.map((id) => readThread(docs.get(threadDoc(id)))).filter(Boolean));
+        const next = JSON.stringify(threads);
+        if (next !== this.threadsSeen) {
+          this.threadsSeen = next;
+          setShared("office.threads", threads);
+          cx2.notify();
+        }
+      } catch {
+        /* the core is busy or gone; try again next time */
+      } finally {
+        this.threadsBusy = false;
+      }
+    });
+  }
+
+  openThreads() {
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "dialog", width: 860, height: 580, frame: "none" });
+  }
+
+  pickThread(id, cx) {
+    this.threadId = id;
+    if (cx) cx.notify();
+  }
+
   // The dialog that says what to do when macOS blocks the folder.
   openAccessHelp() {
     openOverlay({
@@ -1578,6 +1635,7 @@ export default class Office extends View {
     if (this.role === "hire") return drawHire(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
+    if (this.role === "threads") return drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);

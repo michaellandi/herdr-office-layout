@@ -17,6 +17,7 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
+import { threadState } from "./threads.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -216,8 +217,134 @@ export function drawRail(view) {
     // it as empty: their buttons give way to the warning (and its dialog).
     .when(view.access?.verdict === "blocked", (el) => el.child(accessWarning(view)))
     .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
+    .when(threadsShared().length > 0, (el) => el.child(threadsButton(view)))
     .child(floorToggle(view));
 }
+
+// ---- Conversations between agents (threads.js) ------------------------------
+
+const threadsShared = () => {
+  const list = shared("office.threads");
+  return Array.isArray(list) ? list : [];
+};
+
+const THREAD_LOOK = {
+  open: { label: "OPEN", color: () => statusOf("working").fg },
+  waiting: { label: "WAITING", color: () => statusOf("blocked").fg },
+  done: { label: "DONE", color: () => statusOf("done").fg },
+  blocked: { label: "BLOCKED", color: () => statusOf("blocked").fg },
+  failed: { label: "FAILED", color: () => C.bad },
+};
+const threadLook = (t) => THREAD_LOOK[threadState(t)] || THREAD_LOOK.open;
+
+// The rail's way in: how many conversations are still going.
+function threadsButton(view) {
+  const list = threadsShared();
+  const live = list.filter((t) => ["open", "waiting"].includes(threadState(t))).length;
+  return stop(h_flex().id("threads-btn").h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+    .bg(C.chip).hover((s) => s.bg(C.hover))
+    .tooltip("Conversations between agents")
+    .on_click(() => view.openThreads())
+    .child(div().text_size(12).text_color(C.soft).child("Threads"))
+    .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(10).font_weight(800).text_color(C.bg).child(String(live)))));
+}
+
+// Who wrote a message: a desk's own person when it is one of the floor's
+// terminals, otherwise a stable pick from the cast, so a name always has the
+// same face. "you" is the person.
+function speaker(name) {
+  if (name === "you") return { label: "you", art: null };
+  const casts = shared("office.cast") || {};
+  const known = agents().find((a) => a.address === name);
+  const cast = known ? castByIndex(casts[name]) : CAST[fnv(String(name)) % CAST.length];
+  const label = known ? personName(known, panes().find((p) => p.terminal === name), cast) : name;
+  return { label, art: `${cast.id}-sit` };
+}
+
+function ago(at) {
+  const mins = Math.floor((Date.now() - (Number(at) || 0)) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+function threadRow(t, on, view) {
+  const look = threadLook(t);
+  const last = t.messages[t.messages.length - 1];
+  return stop(v_flex().id(`thread-${safeId(t.id)}`).w_full().p(8).gap(3).rounded(8).cursor_pointer()
+    .bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
+    .on_click((_e, cx) => view.pickThread(t.id, cx))
+    .child(h_flex().gap(6).items_center()
+      .child(div().size(7).flex_none().rounded(4).bg(look.color()))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_weight(700).text_color(C.ink).child(t.topic)))
+    .child(div().pl(13).truncate().text_size(10).text_color(C.dim).child(t.members.map((m) => speaker(m).label).join(", ")))
+    .child(h_flex().pl(13).gap(6)
+      .child(div().text_size(9).font_weight(800).text_color(look.color()).child(look.label))
+      .child(div().text_size(9).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
+}
+
+const KIND_COLOR = {
+  ask: () => C.soft,
+  question: () => statusOf("blocked").fg,
+  answer: () => statusOf("done").fg,
+  status: () => C.dim,
+  note: () => C.dim,
+  result: () => statusOf("working").fg,
+};
+
+function messageBubble(m, i) {
+  const who = speaker(m.from);
+  const isResult = m.kind === "result";
+  const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
+  return h_flex().id(`msg-${i}`).w_full().gap(10).items_start()
+    .child(div().flex_none().size(30).rounded(15).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
+      .when(!!who.art, (el) => el.child(image(art(who.art)).w(26).h(30)))
+      .when(!who.art, (el) => el.child(div().text_size(10).font_weight(700).text_color(C.ink).child("you"))))
+    .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
+      .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
+      .child(h_flex().gap(8).items_center()
+        .child(div().text_size(12).font_weight(800).text_color(C.ink).child(truncate(who.label, 24)))
+        .child(div().px(5).h(15).flex().items_center().rounded(4).border(1).border_color((KIND_COLOR[m.kind] || KIND_COLOR.note)())
+          .text_size(9).font_weight(800).text_color((KIND_COLOR[m.kind] || KIND_COLOR.note)()).child(m.kind.toUpperCase()))
+        .when(isResult, (el) => el.child(div().text_size(9).font_weight(800).text_color(resultColor).child(String(m.state || "done").toUpperCase())))
+        .child(div().flex_1())
+        .child(div().text_size(10).text_color(C.dim).child(ago(m.at))))
+      .child(div().text_size(12).line_height(1.45).text_color(C.bubbleInk).child(m.text))
+      .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l) => div().text_size(11).text_color(C.soft).truncate().child(l)))));
+}
+
+// The Threads dialog: every conversation on the left, the chosen one on the right.
+export function drawThreads(view) {
+  const list = threadsShared();
+  const chosen = list.find((t) => t.id === view.threadId) || list[0] || null;
+  const head = h_flex().justify_between().items_center().px(16).h(48).border_b(1).border_color(C.line)
+    .child(div().text_size(15).font_weight(800).child("Threads"))
+    .child(stop(div().id("threads-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close")));
+  if (!list.length) {
+    return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
+      .child(v_flex().p(20).gap(8)
+        .child(div().text_size(13).text_color(C.soft).child("No conversations yet."))
+        .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo.")));
+  }
+  const look = chosen ? threadLook(chosen) : null;
+  return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
+    .child(h_flex().flex_1().min_h(0)
+      .child(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
+        .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, chosen && t.id === chosen.id, view)))))
+      .when(!!chosen, (el) => el.child(v_flex().flex_1().min_w(0).h_full()
+        .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
+          .child(h_flex().gap(8).items_center()
+            .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
+            .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label)))
+          .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))
+        .child(div().id("thread-messages").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().p(14).gap(10).children(chosen.messages.map((m, i) => messageBubble(m, i)))))
+        .child(div().px(16).py(8).border_t(1).border_color(C.line).text_size(10).text_color(C.dim)
+          .child(`Reply from a terminal: office-say say ${chosen.id} answer "…"`)))));
+}
+
+// ----------------------------------------------------------------------------
 
 // Shown when macOS will not let Herdr read the focused terminal's folder
 // (access.js). A click opens the dialog with what to do.

@@ -1,0 +1,225 @@
+#!/usr/bin/env -S node --no-warnings
+// office-say: conversations between agents, in Herdr Core's shared documents.
+//
+//   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
+//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url]
+//   office-say show [<id>]                                  print one, or the list
+//   office-say rm <id>                                      delete one (a later say brings it back)
+//   office-say demo | demo-clear                            a made-up floor's worth
+//
+// Kinds: ask, question, answer, status, note, result (a result closes the
+// thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
+// "you" (--from overrides). A message is also delivered with `hc send` to
+// every other member that is a live terminal, unless --quiet; the document
+// is the record, `hc send` is the delivery. The office's Conversations view
+// (the rail's Threads button) shows them all.
+
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import {
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, threadState, readThread, readIndex, recipients,
+} from "./threads.js";
+
+const HC = process.env.HC_BIN || "hc";
+// How a recipient runs this script to reply: its full path, since it is not on PATH.
+const SELF = fileURLToPath(import.meta.url);
+
+function rpc(method, params) {
+  const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
+  if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
+  const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
+  if (!line) throw new Error(`no answer from ${HC} connect: ${String(r.stderr || "").trim()}`);
+  const msg = JSON.parse(line);
+  if (msg.error) {
+    const e = new Error(msg.error.message || "error");
+    e.kind = msg.error.data?.kind || msg.error.message;
+    throw e;
+  }
+  return msg.result;
+}
+
+const getDoc = (name) => rpc("doc.get", { name });
+
+// Read, change, write back if nobody else wrote in between; retry if they did.
+function update(name, change) {
+  for (let i = 0; i < 8; i += 1) {
+    const { value, version } = getDoc(name);
+    const next = change(value);
+    try {
+      rpc("doc.set", { name, value: next, version });
+      return next;
+    } catch (e) {
+      if (e.kind !== "conflict") throw e;
+    }
+  }
+  throw new Error(`${name}: too many people writing at once, try again`);
+}
+
+function args(argv) {
+  const out = { _: [], to: [], link: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === "--to") out.to.push(argv[++i]);
+    else if (a === "--link") out.link.push(argv[++i]);
+    else if (a === "--from") out.from = argv[++i];
+    else if (a === "--state") out.state = argv[++i];
+    else if (a === "--quiet") out.quiet = true;
+    else out._.push(a);
+  }
+  return out;
+}
+
+const me = (o) => o.from || process.env.HC_TERMINAL_ID || "you";
+
+function isTerminal(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return false;
+  try {
+    return JSON.parse(r.stdout).state === "live";
+  } catch {
+    return false;
+  }
+}
+
+function deliver(thread, msg, o) {
+  if (o.quiet) return [];
+  const sent = [];
+  for (const to of recipients(thread, msg.from)) {
+    if (!isTerminal(to)) continue;
+    const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
+    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."`;
+    const r = spawnSync(HC, ["send", to, `${head}: ${msg.text}\n${reply}`], { encoding: "utf8", timeout: 70000 });
+    sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
+  }
+  return sent;
+}
+
+function addToIndex(id) {
+  update(INDEX_DOC, (v) => ({ ids: [...readIndex(v).filter((x) => x !== id), id].slice(-200) }));
+}
+
+// Members are stored by address (t37), not name (theme-files), so one terminal
+// is one member however it was named; a name that is no live terminal stays.
+function resolve(name) {
+  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return name;
+  try {
+    const d = JSON.parse(r.stdout);
+    return d.state === "live" && d.address ? d.address : name;
+  } catch {
+    return name;
+  }
+}
+
+function cmdNew(o) {
+  const topic = o._[1];
+  if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
+  const id = newId();
+  const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
+  rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
+  addToIndex(id);
+  console.log(id);
+}
+
+function cmdSay(o) {
+  const [, id, kind, ...words] = o._;
+  if (!validId(id) || !KINDS.includes(kind) || !words.length) throw new Error(`usage: office-say say <id> <${KINDS.join("|")}> "<text>"`);
+  if (o.state && !RESULT_STATES.includes(o.state)) throw new Error(`--state is one of ${RESULT_STATES.join(", ")}`);
+  const msg = makeMessage({ from: me(o), kind, text: words.join(" "), state: o.state, links: o.link });
+  let thread = null;
+  update(threadDoc(id), (v) => {
+    // A deleted thread comes back on its next message, named after its id.
+    thread = readThread(v) || makeThread({ id, topic: id, from: msg.from });
+    // Older threads may name a member both ways; settle them on addresses.
+    thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
+    thread.messages.push(msg);
+    if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
+    return thread;
+  });
+  addToIndex(id);
+  for (const line of deliver(thread, msg, o)) console.log(line);
+}
+
+function cmdRm(o) {
+  const id = o._[1];
+  if (!validId(id)) throw new Error("usage: office-say rm <id>");
+  update(threadDoc(id), () => null);
+  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => x !== id) }));
+  console.log(`removed ${id}`);
+}
+
+function cmdShow(o) {
+  const id = o._[1];
+  const ids = id ? [id] : readIndex(getDoc(INDEX_DOC).value);
+  for (const tid of ids) {
+    const t = readThread(getDoc(threadDoc(tid)).value);
+    if (!t) continue;
+    console.log(`${t.id}  [${threadState(t)}]  ${t.topic}  (${t.members.join(", ")})`);
+    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}`);
+  }
+}
+
+// Three made-up conversations, so the view has something to show. Members
+// are invented names, not terminals, so nothing is delivered anywhere.
+const DEMO = [
+  {
+    id: "demo-flaky-login", topic: "Fix the flaky login test", from: "lead", members: ["fix-login"],
+    msgs: [
+      ["lead", "ask", "login.spec.ts fails about one run in five on CI. Find out why and fix it. Work in fix/flaky-login and report back."],
+      ["fix-login", "status", "Reproduced locally: 3 failures in 20 runs. The test clicks Submit before the CSRF token has loaded."],
+      ["fix-login", "question", "Should I wait for the token in the test, or make the form disable Submit until the token is there?"],
+      ["lead", "answer", "Fix the form. If a test can hit it, so can a slow user."],
+      ["fix-login", "result", "Submit stays disabled until the token loads; 50 runs, no failures.", "done", ["https://github.com/example/harbor/pull/412"]],
+    ],
+  },
+  {
+    id: "demo-rate-limits", topic: "Rate limits for the public API", from: "lead", members: ["api", "docs"],
+    msgs: [
+      ["lead", "ask", "Add per-key rate limits to /v1: 600 requests a minute, 429 with Retry-After past that."],
+      ["api", "status", "Token bucket in middleware, keyed by API key. Tests for the edge of the window are in."],
+      ["api", "note", "docs: the 429 body is {error: rate_limited, retry_after}. Can you add it to the API reference?"],
+      ["docs", "status", "On it, drafting the Limits page now."],
+    ],
+  },
+  {
+    id: "demo-ios-widgets", topic: "Home screen widgets", from: "lead", members: ["ios"],
+    msgs: [
+      ["lead", "ask", "Ship the small and medium widgets from the design file."],
+      ["ios", "result", "Blocked: the widget extension needs a new App Group, and that needs the Apple developer account owner.", "blocked"],
+    ],
+  },
+];
+
+function cmdDemo() {
+  let at = Date.now() - 50 * 60 * 1000;
+  for (const d of DEMO) {
+    const thread = makeThread({ id: d.id, topic: d.topic, from: d.from, members: d.members, at });
+    for (const [from, kind, text, state, links] of d.msgs) {
+      at += 3 * 60 * 1000;
+      thread.messages.push(makeMessage({ from, kind, text, state, links, at }));
+    }
+    update(threadDoc(d.id), () => thread);
+    addToIndex(d.id);
+  }
+  console.log(`wrote ${DEMO.length} demo threads; see them with: office-say show`);
+}
+
+function cmdDemoClear() {
+  for (const d of DEMO) update(threadDoc(d.id), () => null);
+  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => !DEMO.some((d) => d.id === x)) }));
+  console.log("demo threads removed");
+}
+
+const o = args(process.argv.slice(2));
+const commands = { new: cmdNew, say: cmdSay, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
+try {
+  const run = commands[o._[0]];
+  if (!run) {
+    console.log("usage: office-say new|say|show|demo|demo-clear (see the top of this file)");
+    process.exit(o._[0] ? 2 : 0);
+  }
+  run(o);
+} catch (e) {
+  console.error(`office-say: ${e.message}`);
+  process.exit(1);
+}

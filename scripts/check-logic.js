@@ -844,3 +844,30 @@ console.log("themes ok");
   assert.equal(readVerdict(null), "unreadable");
   console.log("access ok");
 }
+
+// Threads: conversations between agents kept in shared documents.
+{
+  const T = await import("../mods/office/threads.js");
+  const t = T.makeThread({ id: "th-1", topic: "Fix it", from: "lead", members: ["fix", "lead", ""], at: 1 });
+  assert.deepEqual(t.members, ["lead", "fix"], "members: sender first, no repeats or blanks");
+  assert.equal(T.threadState(t), "open");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "question", text: "Which one?", at: 2 }));
+  assert.equal(T.threadState(t), "waiting", "an unanswered question waits");
+  t.messages.push(T.makeMessage({ from: "lead", kind: "answer", text: "The form.", at: 3 }));
+  assert.equal(T.threadState(t), "open");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "result", text: "Fixed", state: "nope", at: 4 }));
+  assert.equal(t.messages[2].state, "done", "an unknown result state is done");
+  assert.equal(T.threadState(t), "done");
+  t.messages.push(T.makeMessage({ from: "fix", kind: "result", text: "Reverted", state: "failed", at: 5 }));
+  assert.equal(T.threadState(t), "failed", "the last result decides");
+  assert.equal(T.makeMessage({ kind: "shout", text: "x\u0007y" }).kind, "note");
+  assert.equal(T.makeMessage({ kind: "note", text: "x\u0007y" }).text, "xy", "control characters are dropped");
+  assert.deepEqual(T.recipients(t, "fix"), ["lead"]);
+  assert.equal(T.readThread({ id: "BAD ID", messages: [] }), null);
+  assert.equal(T.readThread({ id: "th-1" }), null);
+  assert.deepEqual(T.readIndex({ ids: ["a-1", "a-1", "../x", 7, "b"] }), ["a-1", "b"]);
+  assert.match(T.newId(1700000000000, () => 0.5), /^th-[a-z0-9]+$/);
+  const older = T.makeThread({ id: "old", topic: "o", from: "x", at: 0 });
+  assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");
+  console.log("threads ok");
+}

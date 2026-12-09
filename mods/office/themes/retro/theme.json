@@ -1,5 +1,6 @@
 {
   "name": "Retro terminal",
+  "swatch": ["#06180c", "#6dff8f", "#a39b84", "#ffd23f"],
   "light": false,
   "colors": {
     "bg": "#020a04", "header": "#04120a", "floor": "#06180c", "lounge": "#082010dd", "loungeEdge": "#1b5a2c",

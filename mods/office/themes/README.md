@@ -1,6 +1,6 @@
 # Office themes
 
-A theme is a folder with a `theme.json`. Pick one from the **◐** menu in the rail. The office rereads these folders every few seconds, so editing a `theme.json` changes the open window with no reload.
+A theme is a folder with a `theme.json`. Pick one from the **◐** menu in the header. The office rereads these folders every few seconds, so editing a `theme.json` changes the open window with no reload.
 
 Two places are read:
 
@@ -91,5 +91,7 @@ The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto
 `"scene": { "aft": true }` joins the stations along a bridge's back wall with one long curved panel, in the colors `aft` (the panel), `aftTrim` (its top edge) and `aftGlow` (a thin light strip along it). The panel passes behind every back-wall station and over the tactical station, like the aft wall of a bridge.
 
 `"labels": { "lounge": "Ready Room" }` renames the lounge in a theme (Starship's is the Ready Room, Cyberpunk's the Noodle Bar). It is plain text, up to 20 characters.
+
+`"swatch": ["#120826", "#ff2e93", "#00e5ff", "#fcee09"]` sets the four colour chips shown next to the theme in the **◐** menu. Use it when the theme's look comes mostly from its pictures, so the menu shows the colours people actually see. Without it, the menu shows the floor, desk, text and "needs you" colours.
 
 The Cyberpunk theme (`cyberpunk/`) is a rainy neon city under a banded sun, with dark consoles edged in neon, angular floating displays, a noodle-bar vending machine, a lit rack, and people in a neon visor and glowing collar. `scripts/make-cyberpunk-art.mjs` generates its pictures.

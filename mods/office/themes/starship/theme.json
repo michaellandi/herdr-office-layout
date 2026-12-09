@@ -1,5 +1,6 @@
 {
   "name": "Starship",
+  "swatch": ["#101431", "#ff9e3d", "#9a86c8", "#7be0c0"],
   "light": false,
   "colors": {
     "bg": "#070812", "header": "#0d1022", "floor": "#101431", "lounge": "#181238cc", "loungeEdge": "#4a3a8a",

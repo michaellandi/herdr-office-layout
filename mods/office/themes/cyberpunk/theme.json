@@ -1,5 +1,6 @@
 {
   "name": "Cyberpunk",
+  "swatch": ["#120826", "#ff2e93", "#00e5ff", "#fcee09"],
   "light": false,
   "colors": {
     "bg": "#07030f", "header": "#0d0720", "floor": "#120826", "lounge": "#1a0b33cc", "loungeEdge": "#ff2e93",

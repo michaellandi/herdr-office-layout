@@ -22,15 +22,27 @@ const PINK = "#ff2e93";
 const CYAN = "#00e5ff";
 const YELLOW = "#fcee09";
 // One visor tint per person, so a row of desks does not look cloned.
-const VISOR = { ada: CYAN, bo: PINK, cass: YELLOW, dev: CYAN, ede: PINK, fen: YELLOW, gus: CYAN };
+const VISOR = { ada: CYAN, bo: CYAN, cass: YELLOW, dev: CYAN, ede: PINK, fen: YELLOW, gus: CYAN };
 
 const BODY = /<ellipse cx="40" cy="(\d+)" rx="26" ry="23" fill="[^"]+"\/>/;
+// Bo's beanie and pom-pom in the stock blobs. In this city Bo has a mohawk instead.
+const BEANIE = /<path d="M18 42 Q40 14 62 42" fill="#3E4C63"\/><rect x="16" y="36" width="48" height="8" rx="3" fill="#3E4C63"\/><circle cx="40" cy="16" r="5" fill="#E8EEF6"\/>/;
+// Spikes along the top of the head, drawn behind the body so their roots tuck in.
+const MOHAWK = "M31 42 L32 25 L35.5 33 L36.5 17 L39 31 L40 11 L41 31 L43.5 17 L44.5 33 L48 25 L49 42 Z";
+
+function mohawk(dy) {
+  return `<g transform="translate(0 ${dy})"><path d="${MOHAWK}" fill="${PINK}" opacity="0.35" stroke="${PINK}" stroke-width="3" stroke-linejoin="round"/><path d="${MOHAWK}" fill="${PINK}"/><path d="M40 13 L40.6 30" stroke="#ffd1ea" stroke-width="1" stroke-linecap="round" opacity="0.8"/></g>`;
+}
 
 function dress(svg, cast) {
   const cy = Number((svg.match(BODY) || [])[1]);
   if (!cy) return svg;
   const dy = cy - 58;
   const tint = VISOR[cast];
+  if (cast === "bo") {
+    if (!BEANIE.test(svg)) throw new Error("bo: the beanie changed, update BEANIE in this script");
+    svg = svg.replace(BEANIE, mohawk(dy));
+  }
   const worn = [
     // The glowing collar, along the bottom of the body.
     `<path d="M20 79 Q40 91 60 79" fill="none" stroke="${PINK}" stroke-width="3" stroke-linecap="round" opacity="0.35"/>`,

@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
-import { run, shared, props, window as osWindow } from "herdr";
+import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes } from "./source.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor } from "./theme.js";
@@ -16,7 +16,7 @@ import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
-import { floorToggleSpec } from "./collapse.js";
+import { floorToggleSpec, findNode } from "./collapse.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -212,7 +212,96 @@ export function drawRail(view) {
       .on_click(() => view.openStandup())
       .child("Standup")))
     .child(div().flex_1())
+    // While macOS blocks the folder the panels would show, they could only show
+    // it as empty: their buttons give way to the warning (and its dialog).
+    .when(view.access?.verdict === "blocked", (el) => el.child(accessWarning(view)))
+    .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
     .child(floorToggle(view));
+}
+
+// Shown when macOS will not let Herdr read the focused terminal's folder
+// (access.js). A click opens the dialog with what to do.
+function accessWarning(view) {
+  const folder = dirBase(view.access.dir) || "this folder";
+  const color = statusOf("blocked").fg;
+  return stop(h_flex().id("access-warning").h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+    .bg(C.chip).border(1).border_color(color)
+    .hover((s) => s.bg(C.hover))
+    .tooltip("Why Files and Changes are off, and how to turn them on")
+    .on_click(() => view.openAccessHelp())
+    .child(div().text_size(12).font_weight(700).text_color(color).child("⚠"))
+    .child(div().text_size(12).text_color(color).child(`Herdr can't read ${truncate(folder, 18)}`)));
+}
+
+// The dialog behind that warning: what is wrong, and the steps that fix it.
+export function drawAccess(view) {
+  const folder = dirBase(props()?.dir || "") || "this folder";
+  const color = statusOf("blocked").fg;
+  const step = (n, text) => h_flex().gap(10).items_start()
+    .child(div().flex_none().w(20).h(20).flex().items_center().justify_center().rounded(10).bg(C.chip).text_size(11).font_weight(700).text_color(C.ink).child(String(n)))
+    .child(div().flex_1().min_w(0).text_size(12).line_height(1.45).text_color(C.ink).child(text));
+  const key = (id, label, bg, ink, action) => stop(div().id(id).px(12).h(30).flex().items_center().rounded(8).bg(bg).text_size(12).font_weight(700).text_color(ink).cursor_pointer()
+    .on_click((_e, cx) => action(cx))
+    .child(label));
+  return v_flex().id("office-access").size_full().p(18).gap(12).bg(C.card).text_color(C.ink)
+    .child(h_flex().justify_between().items_center()
+      .child(h_flex().gap(8).items_center()
+        .child(div().text_size(16).font_weight(800).text_color(color).child("⚠"))
+        .child(div().text_size(16).font_weight(800).child(`Herdr can't read ${truncate(folder, 22)}`)))
+      .child(stop(div().id("access-close").cursor_pointer().text_color(C.dim).on_click(() => view.closeHire()).child("close"))))
+    .child(div().text_size(12).line_height(1.45).text_color(C.soft).child("macOS is keeping the Herdr app out of this folder, so the Files and Changes panels can only show it as empty. Your terminals and agents are not affected: they run in Herdr Core, which has its own access."))
+    .child(v_flex().gap(10)
+      .child(step(1, "Open System Settings, then Privacy & Security, then Full Disk Access."))
+      .child(step(2, "Turn on Herdr. If it is not in the list, press + and choose Herdr from your Applications folder."))
+      .child(step(3, "Restart Herdr. macOS only applies the change when Herdr starts again. Your terminals keep running.")))
+    .child(div().flex_1())
+    .child(div().text_size(11).text_color(C.dim).child("Files and Changes come back here on their own within half a minute of Herdr getting access."))
+    .child(h_flex().gap(8)
+      .child(key("access-open", "Open Full Disk Access", C.chip, C.ink, (cx) => view.openFullDisk(cx)))
+      .child(key("access-restart", "Restart Herdr", "#2f6d4f", "#e9fff3", () => run("app.restart"))));
+}
+
+// Herdr's own Files and Changes panels, beside the terminals: a layout with a
+// "panel" column holding a "panel-body" stack of `files` and `changes` gets the
+// same two buttons as Herdr's tab bar. A press shows that panel, or hides the
+// column if it is already the one shown. Older layouts without the column get
+// no buttons. Unlike Herdr's tab bar this does not read "workspace.panels"
+// (the welcome's choice for Herdr's own layout): the office layout asks for
+// the panel by having it.
+const PANELS = [
+  { id: "files", label: "Files", icon: "mods/files/file.svg" },
+  { id: "changes", label: "Changes", icon: "mods/changes/changes.svg" },
+];
+
+function panelButtons() {
+  let root = null;
+  try {
+    root = layout();
+  } catch {
+    root = null;
+  }
+  const panel = findNode(root, "panel");
+  const body = findNode(root, "panel-body");
+  if (!panel || !body) return null;
+  const kids = new Set((body.children || []).map((c) => c && c.id));
+  const shown = PANELS.filter((p) => kids.has(p.id));
+  if (!shown.length) return null;
+  return h_flex().gap(4).items_center().children(shown.map((p) => {
+    const on = !panel.hidden && body.active === p.id;
+    return stop(h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().rounded(6).cursor_pointer()
+      .bg(on ? C.pick : C.chip)
+      .hover((s) => s.bg(C.hover))
+      .tooltip(on ? `Hide ${p.label}` : `Show ${p.label}`)
+      .on_click(() => {
+        if (on) run("layout.hide", { id: "panel" });
+        else {
+          run("layout.select", { stack: "panel-body", child: p.id });
+          run("layout.show", { id: "panel" });
+        }
+      })
+      .child(svg(p.icon).size(13).text_color(on ? C.ink : C.soft))
+      .child(div().text_size(12).text_color(on ? C.ink : C.soft).child(p.label)));
+  }));
 }
 
 // Far right of the Hire / Standup bar. A chevron, not a word: up collapses

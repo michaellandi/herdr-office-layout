@@ -4,9 +4,10 @@ import { InputState } from "gpui-base";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
-  props, run, shared, setShared, exec, hc, checking, layout, nextCommand,
+  props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
   knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
+import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -24,7 +25,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes } from "./draw.js";
+import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -148,6 +149,9 @@ export default class Office extends View {
     // One listener. office.floor is delivered to every shown copy that asks,
     // so only the rail (the strip that stays when the floor is collapsed) asks.
     if (this.role === "rail") {
+      // Can Herdr read the folder its Files and Changes panels show (access.js)?
+      this.probeFolder(cx);
+      cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
       cx.spawn(async (cx2) => {
         for (;;) {
           let command = "";
@@ -1455,6 +1459,80 @@ export default class Office extends View {
     });
   }
 
+  // Looks at the Files panel's folder when it changes, and again every
+  // RECHECK_MS, so a permission granted (or taken away) shows up within a
+  // while. macOS only (its privacy rules are what block it), this computer
+  // only, and never on the demo floor, which reads nothing real.
+  probeFolder(cx) {
+    if (this.probing || demoOn()) return;
+    let where = null;
+    try {
+      if (osWindow()?.platform !== "macos") return;
+      where = panelFolder(spaces(), panes(), focused());
+    } catch {
+      where = null;
+    }
+    if (!where || where.on) {
+      if (this.access) {
+        this.access = null;
+        cx.notify();
+      }
+      return;
+    }
+    const now = Date.now();
+    if (this.access && this.access.dir === where.dir && now - this.access.at < RECHECK_MS) return;
+    this.probing = true;
+    cx.spawn(async (cx2) => {
+      let verdict = "unreadable";
+      try {
+        verdict = readVerdict(await exec("sh", ["-c", 'ls -A "$1" > /dev/null', "probe", where.dir], { timeout: 3000 }));
+      } catch (e) {
+        verdict = readVerdict({ code: 1, stderr: String(e) });
+      } finally {
+        this.probing = false;
+      }
+      const changed = !this.access || this.access.dir !== where.dir || this.access.verdict !== verdict;
+      const wasBlocked = this.access?.verdict === "blocked";
+      this.access = { dir: where.dir, verdict, at: Date.now() };
+      // The panels can only show this folder as empty, and their buttons go
+      // away while it is blocked, so an open panel is put away with them.
+      if (verdict === "blocked" && !wasBlocked) this.hidePanel();
+      if (changed) cx2.notify();
+    });
+  }
+
+  hidePanel() {
+    try {
+      const panel = findNode(layout(), "panel");
+      if (panel && !panel.hidden) run("layout.hide", { id: "panel" });
+    } catch {
+      /* no panel in this layout */
+    }
+  }
+
+  // The dialog that says what to do when macOS blocks the folder.
+  openAccessHelp() {
+    openOverlay({
+      mod: "office",
+      props: { role: "access", dir: this.access?.dir || "" },
+      kind: "dialog",
+      width: 460,
+      height: 430,
+      frame: "none",
+    });
+  }
+
+  // From that dialog: the Full Disk Access list in System Settings.
+  openFullDisk(cx) {
+    cx.spawn(async () => {
+      try {
+        await exec("open", [FULL_DISK_URL]);
+      } catch {
+        /* the dialog's steps say where it is */
+      }
+    });
+  }
+
   // True when the floor band is pinned to the rail. Read during render so the
   // button follows layout() (including a collapse Herdr restored at start).
   floorIsCollapsed() {
@@ -1499,6 +1577,7 @@ export default class Office extends View {
     if (this.role === "pane") return drawPane(this);
     if (this.role === "hire") return drawHire(this);
     if (this.role === "standup") return drawStandup(this);
+    if (this.role === "access") return drawAccess(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);

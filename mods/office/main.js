@@ -38,7 +38,7 @@ const LOUNGE_STORE = "office.lounge.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 const THREADS_MIN = { w: 560, h: 360 };
 const THREADS_MAX = { w: 1800, h: 1200 };
-const THREADS_DEFAULT = { w: 860, h: 580 };
+const THREADS_DEFAULT = { w: 1000, h: 620 };
 const clampThreads = (w, h) => ({
   w: Math.round(Math.min(THREADS_MAX.w, Math.max(THREADS_MIN.w, Number.isFinite(w) ? w : THREADS_DEFAULT.w))),
   h: Math.round(Math.min(THREADS_MAX.h, Math.max(THREADS_MIN.h, Number.isFinite(h) ? h : THREADS_DEFAULT.h))),

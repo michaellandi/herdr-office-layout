@@ -62,9 +62,9 @@
           "type": "column",
           "hidden": true,
           "size": {
-            "px": 320
+            "px": 440
           },
-          "min": 260,
+          "min": 300,
           "max": 700,
           "background": "#0e131a",
           "padding": [

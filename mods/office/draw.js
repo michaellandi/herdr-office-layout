@@ -212,12 +212,12 @@ export function drawRail(view) {
     .child(stop(div().id("standup-btn").px(10).h(24).flex().items_center().rounded(6).bg(C.chip).text_size(12).font_weight(600).text_color(C.ink).cursor_pointer()
       .on_click(() => view.openStandup())
       .child("Standup")))
+    .child(threadsButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
     .when(view.access?.verdict === "blocked", (el) => el.child(accessWarning(view)))
     .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
-    .when(threadsShared().length > 0, (el) => el.child(threadsButton(view)))
     .child(floorToggle(view));
 }
 
@@ -328,6 +328,8 @@ export function drawThreads(view) {
         .child(div().text_size(12).text_color(C.dim).line_height(1.45).child("Agents start one with office-say new \"<topic>\" --to <terminal> and add to it with office-say say <id> <kind> \"<text>\". For a look at made-up ones, run office-say demo.")));
   }
   const look = chosen ? threadLook(chosen) : null;
+  const armed = !!chosen && view.deleteArmed === chosen.id;
+  const sendOn = shared("office.allowSend") === true;
   return v_flex().id("office-threads").size_full().bg(C.card).text_color(C.ink).child(head)
     .child(h_flex().flex_1().min_h(0)
       .child(div().id("threads-list").w(270).flex_none().h_full().border_r(1).border_color(C.line).overflow_y_scrollbar()
@@ -336,12 +338,21 @@ export function drawThreads(view) {
         .child(v_flex().px(16).py(10).gap(3).border_b(1).border_color(C.line)
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
-            .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label)))
+            .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
+            .child(stop(div().id("thread-close").px(8).h(22).flex().items_center().rounded(6).bg(C.chip).text_size(11).font_weight(600).text_color(C.ink).cursor_pointer()
+              .on_click((_e, cx) => view.closeThread(cx)).child("Close")))
+            .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
+              .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
           .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))
         .child(div().id("thread-messages").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().p(14).gap(10).children(chosen.messages.map((m, i) => messageBubble(m, i)))))
-        .child(div().px(16).py(8).border_t(1).border_color(C.line).text_size(10).text_color(C.dim)
-          .child(`Reply from a terminal: office-say say ${chosen.id} answer "…"`)))));
+        .child(v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
+          .child(h_flex().gap(8).items_center()
+            .child(div().flex_1().min_w(0).child(Input.new(view.threadInput).id("thread-reply").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(12).text_color(C.ink)))
+            .child(stop(div().id("thread-send").px(12).h(30).flex().items_center().rounded(6).bg("#2f6d4f").text_size(12).font_weight(700).text_color("#e9fff3").cursor_pointer()
+              .on_click((_e, cx) => view.sayInThread(cx)).child("Send"))))
+          .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(10).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
+            .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")))))));
 }
 
 // ----------------------------------------------------------------------------

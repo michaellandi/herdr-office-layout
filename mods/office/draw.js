@@ -147,6 +147,10 @@ export function drawThemes(view) {
 
 export function drawDesks(view) {
   const all = withShells(agents(), panes(), spaces());
+  // The same names as on the floor: a renamed pane's name, else the cast name
+  // the office gave them (the floor shares its casts as office.cast).
+  const casts = shared("office.cast") || {};
+  const paneOf = new Map(panes().filter((p) => p && p.terminal).map((p) => [p.terminal, p]));
   const rows = [];
   for (const space of spaces()) {
     const mine = all.filter((a) => a.space === space.id);
@@ -154,14 +158,14 @@ export function drawDesks(view) {
     rows.push(div().id(`desks-head-${safeId(space.id)}`).px(10).pt(6).h(22).text_size(10).font_weight(700).text_color(C.dim).child(truncate(space.name || "space", 26)));
     for (const a of mine) {
       const st = statusOf(a.status);
-      const label = a.pane_name || a.tab_name || a.program?.name || "terminal";
+      const name = personName(a, paneOf.get(a.address), castByIndex(casts[a.address]));
       rows.push(stop(h_flex().id(`pick-desk-${safeId(a.address)}`).h(28).px(10).gap(8).items_center().rounded(6).cursor_pointer()
         .bg(a.focused ? C.chip : "#00000000")
         .hover((s) => s.bg(C.pick))
         .on_click(() => view.pickDesk(a.address))
         .child(div().size(7).rounded(4).bg(st.fg))
-        .child(div().flex_1().text_size(12).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(label, 26)))
-        .child(div().text_size(10).text_color(C.dim).child(a.status === "shell" ? "shell" : truncate(a.tab_name || "", 10)))));
+        .child(div().flex_1().text_size(12).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(name, 20)))
+        .child(div().text_size(10).text_color(C.dim).child(truncate(a.tab_name || (a.status === "shell" ? "shell" : ""), 16)))));
     }
   }
   if (!rows.length) rows.push(div().p(10).text_size(12).text_color(C.dim).child("No desks"));
@@ -571,12 +575,26 @@ function deskArt(desk, person, view, helpers = [], space = null) {
 }
 
 
-function cardShell(view) {
-  return v_flex().id("office-detail").absolute().right(12).top(12).w(268).p(12).gap(6).rounded(12)
-    .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
-    .on_click((_e, cx) => cx.stop_propagation())
-    .on_mouse_down_out((_e, cx) => view.clear(cx))
-    .bg(C.card).border(1).border_color(C.line);
+// The card's content: a column the card types fill (detailCard, helperCard).
+// cardFrame puts it on the floor.
+function cardShell() {
+  return v_flex().w_full().p(12).gap(6);
+}
+
+// The card itself, pinned to the floor's top right and as tall as what is on
+// it. It sits in a clear column down the floor's right edge, which scrolls
+// when the card is taller than the floor. Built like the floor's own scroll:
+// a box with a fixed size (top to bottom of the floor) holding a full-size
+// scroller, so the card inside keeps its natural height.
+function cardFrame(view, body) {
+  return div().absolute().right(12).top(12).bottom(12).w(268)
+    .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
+      .child(div().id("office-detail").w_full().rounded(12)
+        .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
+        .on_click((_e, cx) => cx.stop_propagation())
+        .on_mouse_down_out((_e, cx) => view.clear(cx))
+        .bg(C.card).border(1).border_color(C.line)
+        .child(body)));
 }
 
 const helperBusy = (h) => h.status === "working" || (!!h.command && h.status !== "blocked" && h.status !== "done");
@@ -604,7 +622,7 @@ function helperRows(helpers, view) {
 // One helper's own card, reached from its parent's. ← goes back.
 function helperCard(parent, h, model, view) {
   const id = safeId(h.address);
-  return cardShell(view)
+  return cardShell()
     .child(h_flex().items_center().gap(8)
       .child(stop(div().id("detail-back").px(4).cursor_pointer().text_color(C.soft).on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }).child("←")))
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
@@ -643,8 +661,8 @@ function detailCard(model, view) {
   const shift = model.shift;
   const id = safeId(person.address);
   // A press anywhere else, including a terminal pane below, puts it away
-  // (cardShell). Pressing a person reopens it on release, so that still works.
-  return cardShell(view)
+  // (cardFrame). Pressing a person reopens it on release, so that still works.
+  return cardShell()
     .child(h_flex().items_center().gap(8)
       .child(image(art(`${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}`)).w(36).h(42))
       .child(v_flex().flex_1().gap(1)
@@ -1048,7 +1066,10 @@ export function drawFloor(model, view) {
     .on_mouse_move((e, cx) => view.moveLoungeDrag(e, cx))
     .on_mouse_up("left", (_e, cx) => { view.endLoungeDrag(cx); view.dropDesk(cx); })
     .child(div().size_full().overflow_y_scrollbar().child(world));
-  if (model.selected) root.child(detailCard(model, view));
+  if (model.selected) {
+    const body = detailCard(model, view);
+    if (body) root.child(cardFrame(view, body));
+  }
   return root;
 }
 

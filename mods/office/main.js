@@ -9,6 +9,7 @@ import {
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
+import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
@@ -189,9 +190,14 @@ export default class Office extends View {
       this.jumpShow = false;
       this.jumpLit = false;
       this.unseen = {};
+      // When this view first saw a terminal turn to working (for helpers, which
+      // carry no status time of their own).
+      this.workSeen = {};
+      this.workKey = "";
       cx.timer.every(150, (cx2) => {
         this.chaseNewest(cx2);
         this.watchEnd(cx2);
+        this.watchWorking(cx2);
       });
       this.replyPrev = "";
       this.shiftDown = false;
@@ -1797,7 +1803,9 @@ export default class Office extends View {
     const n = thread.messages.length;
     const want = (this.olderShown && this.olderShown[thread.id]) || 40;
     const start = Math.max(0, n - want);
-    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) };
+    // The working row, when shown, sits before the end spacer.
+    const working = this.workingFor(thread).length ? 1 : 0;
+    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) + working };
   }
 
   showOlder(id, cx) {
@@ -1960,6 +1968,41 @@ export default class Office extends View {
       cx.notify();
     } else if (show && !this.jumpLit) {
       this.jumpLit = true;
+      cx.notify();
+    }
+  }
+
+  // Status for the working row, from the data the floor already reads: an
+  // agent's status and since, else a terminal's status and the time this view
+  // saw it turn to working.
+  statusFor(address) {
+    const a = agents().find((x) => x.address === address);
+    if (a) return { status: a.status, since: Number.isFinite(a.since) ? a.since : this.workSeen[address] };
+    const t = terminals().find((x) => x && x.address === address);
+    if (!t) return null;
+    const status = typeof t.status === "string" ? t.status : t.status && t.status.state;
+    const since = Number.isFinite(t.status_ms) ? t.status_ms : this.workSeen[address];
+    return { status, since };
+  }
+
+  workingFor(thread) {
+    return thread ? workingMembers(thread, (a) => this.statusFor(a)) : [];
+  }
+
+  // Each tick: note who turned to working, and redraw when the row changes.
+  watchWorking(cx) {
+    const t = this.currentThread();
+    if (!t) return;
+    const now = Date.now();
+    for (const a of t.members || []) {
+      const st = this.statusFor(a);
+      const working = !!st && st.status === "working";
+      if (working && !this.workSeen[a]) this.workSeen[a] = now;
+      if (!working && this.workSeen[a]) delete this.workSeen[a];
+    }
+    const key = `${t.id}:${this.workingFor(this.withPending(t)).join(",")}`;
+    if (key !== this.workKey) {
+      this.workKey = key;
       cx.notify();
     }
   }

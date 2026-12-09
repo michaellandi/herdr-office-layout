@@ -19,6 +19,7 @@ import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
+import { workingLabel } from "./working.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -806,6 +807,22 @@ const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child
 // real end (the box's own padding and gap would be left out of view).
 // Only the newest messages are drawn (view.messageWindow), with a row that
 // shows older ones, so a long thread stays inside Herdr's render budget.
+// "Bo and mentions are working…": who the latest message went to and has been
+// working since. A dot per member in their colour, the label, then three
+// pulsing dots (native frames, so no render work while they pulse).
+function workingRow(view, chosen) {
+  const who = view.workingFor(chosen);
+  const names = who.map((a) => String(speaker(a).plain || a));
+  const f = frameOf()?.frame;
+  const mono = f === "neon" || f === "crt";
+  const ink = f === "crt" ? bar(0) : f === "neon" ? bar(1) : C.dim;
+  const text = f === "console" || mono ? workingLabel(names).toUpperCase() : workingLabel(names);
+  return h_flex().id("thread-working").flex_none().w_full().h(20).gap(6).items_center().pl(4)
+    .child(h_flex().flex_none().gap(3).items_center().children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
+    .child(div().min_w(0).truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
+    .child(div().flex_none().w(18).text_size(ts("xs")).font_weight(800).text_color(ink).frames(["·", "··", "···", " ··", "  ·", ""], 220).child("···"));
+}
+
 // Jump to newest: one floating button over the bottom of the list, drawn only
 // while the list is not at its end. Shows "↓ N new" when messages came in
 // while scrolled up.
@@ -838,6 +855,7 @@ const messagesList = (view, chosen, start) => {
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 40)} older (${start} hidden)`)))))
     .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .when(view.workingFor(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
     .child(div().id("thread-end").flex_none().h(4)));
 };
 

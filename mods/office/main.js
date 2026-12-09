@@ -175,6 +175,14 @@ export default class Office extends View {
       // last row is really in view: a request is consumed once, after layout, and
       // is lost if the row was not laid out yet.
       cx.timer.every(150, (cx2) => this.chaseNewest(cx2));
+      // DEBUG (temporary): scroll trace to /tmp/office-scroll.log.
+      this.traceBuf = [];
+      this.traceId = `${this.docked ? "dock" : "win"}-${Math.random().toString(36).slice(2, 6)}`;
+      this.trace("init", {});
+      cx.timer.every(500, (cx2) => {
+        this.watchArrivals();
+        this.flushTrace(cx2);
+      });
       this.replyPrev = "";
       this.shiftDown = false;
       this.modsLive = false;
@@ -1669,12 +1677,16 @@ export default class Office extends View {
     }
     const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
     const real = list.find((t) => t.id === c.id);
-    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
+    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) {
+      this.trace("chase-skip: not the open thread", { id: c.id, real: !!real });
+      return;
+    }
     const thread = this.withPending(real);
     const h = this.messagesScroll;
     // The end spacer after the messages (draw.js messagesArea) is the target.
     const last = thread.messages.length;
     const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 0.5;
+    this.trace("chase", { id: c.id, count: thread.messages.length, atEnd, target: last });
     if (atEnd && this.scrolledCount === thread.messages.length) {
       c.calm += 1;
       if (c.calm >= 3) this.chase = null;
@@ -1685,9 +1697,69 @@ export default class Office extends View {
     cx.notify();
   }
 
+  // DEBUG (temporary) ------------------------------------------------------
+  scrollState() {
+    const h = this.messagesScroll;
+    try {
+      return { y: Math.round(h.offset().y * 10) / 10, vh: Math.round(h.viewport_size().height * 10) / 10, ch: Math.round(h.content_size().height * 10) / 10 };
+    } catch (e) {
+      return { err: String(e && e.message) };
+    }
+  }
+
+  trace(what, extra) {
+    if (!this.traceBuf) return;
+    const st = this.scrollState();
+    const line = JSON.stringify({ t: new Date().toISOString().slice(11, 23), v: this.traceId, what, chosen: this.docked ? shared("office.threadDockedOn") : this.chosenId(), scrolledFor: this.scrolledFor, scrolledCount: this.scrolledCount, sentIn: this.sentIn || null, chase: this.chase ? { id: this.chase.id, calm: this.chase.calm, left: this.chase.until - Date.now() } : null, ...st, ...extra });
+    this.traceBuf.push(line);
+    if (this.traceBuf.length > 400) this.traceBuf.splice(0, this.traceBuf.length - 400);
+  }
+
+  flushTrace(cx) {
+    if (!this.traceBuf || !this.traceBuf.length || this.traceFlushing) return;
+    const lines = this.traceBuf.splice(0);
+    this.traceFlushing = true;
+    cx.spawn(async () => {
+      try {
+        await exec("sh", ["-c", 'printf "%s\\n" "$@" >> /tmp/office-scroll.log', "trace", ...lines], { timeout: 3000 });
+      } catch {
+        /* debug only */
+      }
+      this.traceFlushing = false;
+    });
+  }
+
+  // Each tick: did the open thread grow in the shared doc without followNewest
+  // having seen the new count since?
+  watchArrivals() {
+    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+    const id = this.docked ? shared("office.threadDockedOn") : (list.find((t) => t.id === this.chosenId()) || list[0] || {}).id;
+    const t = list.find((x) => x.id === id);
+    if (!t) return;
+    const count = this.withPending(t).messages.length;
+    if (this.lastSeenCount === undefined || this.lastSeenId !== id) {
+      this.lastSeenCount = count;
+      this.lastSeenId = id;
+      return;
+    }
+    if (count !== this.lastSeenCount) {
+      this.trace("doc-grew", { id, docCount: count, before: this.lastSeenCount, followRanFor: this.followRanCount === count });
+      this.lastSeenCount = count;
+      this.grewAt = Date.now();
+    } else if (this.grewAt && Date.now() - this.grewAt > 1000 && this.followRanCount !== count) {
+      this.trace("MISSED: doc grew but follow did not run with the new count", { id, docCount: count, followRanCount: this.followRanCount });
+      this.grewAt = 0;
+    } else if (this.grewAt && this.followRanCount === count) {
+      this.grewAt = 0;
+    }
+  }
+  // ------------------------------------------------------------------------
+
   followNewest(thread) {
     const h = this.messagesScroll;
     const count = thread.messages.length;
+    this.followRanCount = count;
+    const before = { scrolledFor: this.scrolledFor, scrolledCount: this.scrolledCount };
     let go = false;
     if (this.scrolledFor !== thread.id) {
       go = true;
@@ -1705,6 +1777,7 @@ export default class Office extends View {
       // until the end is in view (chaseNewest), for incoming messages too.
       if (!this.chase || this.chase.id !== thread.id) this.chase = { id: thread.id, until: Date.now() + 4000, calm: 0 };
     }
+    if (before.scrolledFor !== thread.id || count !== before.scrolledCount || go) this.trace("follow", { id: thread.id, count, prevFor: before.scrolledFor, prevCount: before.scrolledCount, go });
   }
 
   // The rail's Threads button: the left Threads column when the layout has one

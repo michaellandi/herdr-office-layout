@@ -517,7 +517,7 @@ function neonRow(view, m, i, thread) {
   const col = memberColor(thread, m.from);
   const who = speaker(m.from);
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
-  const inner = v_flex().relative().w_full().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
+  const inner = v_flex().relative().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
       .child(glitch(name, col, "md"))
       .child(div().flex_1())
@@ -526,11 +526,10 @@ function neonRow(view, m, i, thread) {
     .child(messageText(view, m.text, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
     .child(cutCorner(col, C.card, 10));
-  // The indent is a spacer beside the box, and the box takes the rest (flex_1,
+  // One box: the 1 px border with a faint fill as its glow, and one cut corner.
+  // The indent is a spacer beside it, and the box takes the rest (flex_1,
   // min_w(0)), so both edges stay inside the frame on either side.
-  const box = div().relative().flex_1().min_w(0).p(2).border(2).border_color(alpha(col, "2e"))
-    .child(inner)
-    .child(cutCorner(alpha(col, "2e"), C.card, 14));
+  const box = inner.flex_1().bg(alpha(col, "12"));
   const gap = div().flex_none().w(36);
   return h_flex().id(`msg-${i}`).w_full().items_start()
     .when(mine, (el) => el.child(gap).child(box))
@@ -700,7 +699,6 @@ const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).
   .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-line.svg").size(size).text_color(color)));
 const glitch = (text, color, size) => div().relative().flex_none()
   .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
-  .child(div().absolute().left(-1).top(0).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(1)).whitespace_nowrap().child(text))
   .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
 const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
   .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
@@ -796,7 +794,7 @@ const messagesArea = (view, chosen) => {
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
-      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 30)} older (${start} hidden)`)))))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 40)} older (${start} hidden)`)))))
     .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
     .child(div().id("thread-end").flex_none().h(4)));
 };

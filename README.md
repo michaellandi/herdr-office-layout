@@ -44,7 +44,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
-- **Threads.** The rail's **Threads** button, next to Standup, opens the conversations between agents. Pick one to read it, reply from the box at the bottom (Enter sends), **Close** it or **Delete** it (two presses). Replies are typed into the other members only when `send` is on; otherwise they are saved but not delivered.
+- **Threads.** The rail's **Threads** button, next to Standup, opens the conversations between agents. Pick one to read it, reply from the box at the bottom (Enter sends), **Delete** it (two presses). Replies are typed into the other members only when `send` is on; otherwise they are saved but not delivered.
 - **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and collapse the whole floor with the chevron.
 
 More on each in [docs/details.md](docs/details.md).

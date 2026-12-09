@@ -245,6 +245,7 @@ function threadsButton(view) {
     .bg(C.chip).hover((s) => s.bg(C.hover))
     .tooltip("Conversations between agents")
     .on_click(() => view.openThreads())
+    .child(svg("mods/office/threads.svg").size(13).text_color(C.soft))
     .child(div().text_size(12).text_color(C.soft).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(10).font_weight(800).text_color(C.bg).child(String(live)))));
 }
@@ -360,8 +361,6 @@ function threadsBody(view) {
           .child(h_flex().gap(8).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(800).child(chosen.topic))
             .child(div().text_size(10).font_weight(800).text_color(look.color()).child(look.label))
-            .child(stop(div().id("thread-close").px(8).h(22).flex().items_center().rounded(6).bg(C.chip).text_size(11).font_weight(600).text_color(C.ink).cursor_pointer()
-              .on_click((_e, cx) => view.closeThread(cx)).child("Close")))
             .child(stop(div().id("thread-delete").px(8).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : C.chip).text_size(11).font_weight(600).text_color(armed ? C.bg : C.ink).cursor_pointer()
               .on_click((_e, cx) => view.deleteThread(cx)).child(armed ? "Delete for good?" : "Delete"))))
           .child(div().text_size(11).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`)))

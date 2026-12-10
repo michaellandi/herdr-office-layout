@@ -949,7 +949,7 @@ function replyBox(view) {
       .when(consoleFrame(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+        .child(Textarea.new(view.threadInput).id("thread-reply").w_full().min_w(0).py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
       .when(consoleFrame(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))

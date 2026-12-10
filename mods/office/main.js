@@ -168,7 +168,10 @@ export default class Office extends View {
       this.titleFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
       this.titleInput.on("submit", (_e, cx2) => this.finishRename(true, cx2));
       this.titleInput.on("blur", (_e, cx2) => this.finishRename(true, cx2));
-      this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
+      // A short placeholder: a text area cannot cut its placeholder with an
+      // ellipsis, and in a narrow column (the dock, the console frame's side
+      // bars) a long one was clipped mid-word against the Send button.
+      this.threadInput = TextareaState.new({ placeholder: "Reply…", rows: 1 });
       this.threadInput.set_auto_grow(1, 5);
       // The new-thread form: topic, who it is with (@names), a first message.
       this.newForm = null;

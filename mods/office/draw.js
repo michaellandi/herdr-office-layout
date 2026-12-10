@@ -344,8 +344,41 @@ const KIND_COLOR = {
 // hovered, the full URL as the tooltip, a click opens it.
 // A line with links is drawn as one wrapping paragraph: each word is its own
 // piece in a wrapping row (GPUI cannot wrap mixed text and elements as one
-// run), links stay one piece, and a piece wider than the box (a long URL or
-// path) shrinks and is cut with an ellipsis instead of running out of it.
+// run). A link is split into pieces at its break points (urlChunks), and the
+// pieces wrap like words, so a long link is shown in full. Only a plain word
+// longer than the box, or a link piece wider than the column, shrinks and is
+// cut with an ellipsis instead of running out of it.
+const URL_CHUNK = 20;
+function urlChunks(url) {
+  // Where a reader expects a link to break: after a slash (not inside the
+  // scheme's "//"), and, only in a segment longer than URL_CHUNK, after
+  // . - _ ? & = #. A file's ending of three characters or fewer (".md")
+  // stays with the name before it. Never inside a word.
+  const atoms = [];
+  for (const seg of String(url).split(/(?<=[^/:]\/)/)) {
+    if (seg.length <= URL_CHUNK) {
+      atoms.push(seg);
+      continue;
+    }
+    const bits = seg.split(/(?<=[.\-_?&=#])/);
+    const kept = [];
+    for (const bit of bits) {
+      if (kept.length && !bit.includes("/") && bit.length <= 3) kept[kept.length - 1] += bit;
+      else kept.push(bit);
+    }
+    atoms.push(...kept);
+  }
+  // Join neighbours into pieces of up to URL_CHUNK characters, so a link is
+  // a few pieces, not one per word; a piece still only ends at a break point.
+  const out = [];
+  for (const atom of atoms) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.length + atom.length <= URL_CHUNK) out[out.length - 1] = last + atom;
+    else out.push(atom);
+  }
+  return out;
+}
+
 const TOKENS = new Map();
 function linkTokens(text) {
   const key = String(text);
@@ -354,7 +387,13 @@ function linkTokens(text) {
   const toks = [];
   for (const p of splitLinks(key)) {
     if (p.url) {
-      toks.push({ text: p.url, url: p.url, space: false });
+      // A link is drawn in short pieces that break only where a reader expects
+      // it (see urlChunks), so a long one wraps inside the box instead of being
+      // cut: a cut link left a gap before the text right after it. The
+      // scheme stays with the host (no break after "//").
+      const parts = urlChunks(p.url);
+      const u = toks.filter((t) => t.url && t.chunk === 0).length;
+      parts.forEach((c, j) => toks.push({ text: c, url: p.url, u, space: false, chunk: j, last: j === parts.length - 1 }));
       continue;
     }
     for (const bit of p.text.split(/(\s+)/)) {
@@ -371,6 +410,10 @@ function linkTokens(text) {
   return toks;
 }
 
+// The width of a space at the message size, measured on screen (10 screen px
+// at 2.4 px per px), in the mod's own units before its 1.15 scale.
+const SPACE_PX = 3.6;
+
 function linkedText(view, text, id) {
   const toks = linkTokens(text);
   if (!toks.some((t) => t.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
@@ -378,43 +421,48 @@ function linkedText(view, text, id) {
   const groups = [];
   for (const t of toks) {
     const last = groups[groups.length - 1];
-    if (last && !last.space) last.toks.push(t);
+    if (last && !last.space && !(t.url && t.chunk > 0)) last.toks.push(t);
     else groups.push({ toks: [t], space: false });
     groups[groups.length - 1].space = t.space;
   }
   // The space after a word is a real one, drawn by the font as part of the
   // word (a no-break space, so it is not trimmed), so the gaps match a plain
-  // line exactly. After a link it is a text piece of its own, so the link's
-  // underline stops at the link.
+  // line exactly. After a link it is a margin as wide as the font's space, so
+  // the link's underline stops at the link. A link's pieces share one hover,
+  // so the whole link underlines together.
   const SP = "\u00a0";
   const words = (t, k, spaced) => (t.url
-    ? linkPart(view, t.url, `${id}-${k}`)
+    ? linkPart(view, t.url, `${id}-${k}`, t.text, `link-${safeId(id)}-u${t.u}`)
     : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(spaced ? t.text + SP : t.text));
-  const space = () => div().flex_none().text_size(ts("sm")).line_height(1.45).child(SP);
   let k = 0;
   return h_flex().w_full().min_w(0).flex_wrap().items_start()
     .children(groups.map((g) => {
-      const long = g.toks.some((t) => t.url || t.text.length > 32);
+      // Only a plain word longer than the box can be is cut; links wrap.
+      const long = g.toks.some((t) => !t.url && t.text.length > 32);
       const lastUrl = !!g.toks[g.toks.length - 1].url;
       const pieces = g.toks.map((t, n) => {
         const el = words(t, k++, g.space && n === g.toks.length - 1 && !t.url);
-        return g.toks.length === 1 ? el : t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
+        return g.toks.length === 1 ? el : !t.url && t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
       });
-      if (g.space && lastUrl) pieces.push(space());
       const one = pieces.length === 1 ? pieces[0] : h_flex().items_start().children(pieces);
-      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()));
+      // Safety net for a column narrower than a link piece: it may shrink and
+      // be cut, rather than run out of the box.
+      if (!long && g.toks.some((t) => t.url)) return one.min_w(0).when(pieces.length === 1, (el) => el.truncate()).when(g.space && lastUrl, (el) => el.mr(SPACE_PX));
+      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()))
+        .when(g.space && lastUrl, (el) => el.mr(SPACE_PX));
     }));
 }
 
-function linkPart(view, url, id) {
+function linkPart(view, url, id, label = url, hoverKey = null) {
   const key = `link-${safeId(id)}`;
-  const hot = view.hoverLink === key;
+  const hk = hoverKey || key;
+  const hot = view.hoverLink === hk;
   return stop(div().id(key).cursor_pointer().text_size(ts("sm")).line_height(1.45).text_color(statusOf("done").fg)
     .when(hot, (el) => el.underline())
     .tooltip(url)
-    .on_hover((on, cx) => view.setHoverLink(on ? key : null, cx))
+    .on_hover((on, cx) => view.setHoverLink(on ? hk : null, cx))
     .on_click((_e, cx) => view.openLink(url, cx))
-    .child(url));
+    .child(label));
 }
 
 // Message text as written: a line break is a line break, a blank line a gap,
@@ -479,7 +527,10 @@ function messageText(view, text, mid) {
       if (l.kind === "item") {
         return h_flex().w_full().gap(6).pl(10).items_start()
           .child(div().flex_none().min_w(14).text_size(ts("sm")).line_height(1.45).text_color(C.dim).child(l.marker))
-          .child(div().flex_1().min_w(0).child(body(l, n)));
+          // A column, not a plain box: its child (a wrapping row of words, when
+          // the item has a link) is then held to the column's width, as a
+          // paragraph is, instead of growing to its widest piece.
+          .child(v_flex().flex_1().min_w(0).child(body(l, n)));
       }
       return body(l, n);
     }))

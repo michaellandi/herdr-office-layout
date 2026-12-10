@@ -146,7 +146,23 @@ export function drawThemes(view) {
   });
   return v_flex().id("office-themes").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows)
     .child(div().h(1).mx(4).my(2).bg(C.line))
-    .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"));
+    .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"))
+    .when(shared("office.demo") !== true, (el) => el
+      .child(div().h(1).mx(4).my(2).bg(C.line))
+      .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
+      .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end")));
+}
+
+// A labelled on/off row in the ◐ menu; the choice is kept in shared documents (settings.js).
+function switchRow(view, which, label, hint, on) {
+  return stop(h_flex().id(`switch-${which}`).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click((_e, cx) => view.setSwitch(which, cx))
+    .child(v_flex().flex_1().gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(label))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
+      .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
 }
 
 export function drawDesks(view) {

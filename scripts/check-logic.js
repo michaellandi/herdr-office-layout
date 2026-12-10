@@ -279,6 +279,30 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
 }
 
+// Settings: send and enforce live in shared documents; the floor props only seed them.
+{
+  const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");
+  // Nothing stored: the props are the defaults, and they seed the documents.
+  let r = resolveSettings({}, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", { send: true, enforce: "end" }], "an existing send: true carries over");
+  r = resolveSettings({}, {});
+  assert.deepEqual([r.send, r.enforce], [false, "show"], "no props: off, flag only");
+  // Stored values win over the props, and nothing is re-seeded.
+  r = resolveSettings({ send: false, enforce: "show" }, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [false, "show", {}], "the person's choice beats the layout's defaults");
+  r = resolveSettings({ send: true, enforce: "end" }, {});
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", {}], "and survives a layout that says nothing");
+  // A junk document counts as unset.
+  r = resolveSettings({ send: "yes", enforce: "kill" }, { enforce: "end" });
+  assert.deepEqual([r.send, r.enforce], [false, "end"]);
+  // The demo floor never stores send and never types.
+  r = resolveSettings({}, { send: true, demo: true });
+  assert.equal(r.seed.send, undefined);
+  assert.equal(sendAllowed(true, true), false);
+  assert.equal(sendAllowed(true, false), true);
+  assert.equal(sendAllowed(undefined, false), false);
+}
+
 // Floor collapse: the top band pinned to the rail is collapsed; the open
 // split is remembered and restored, and a collapsed height is never saved
 // as the height to restore. Weights (a manual drag) are not "collapsed":

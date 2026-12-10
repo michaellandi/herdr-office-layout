@@ -7,15 +7,29 @@
 
 // Each step changes the one before it. `status` overrides a person's status,
 // `hidden` lists people who are not on the floor yet, `card` is the person whose
-// card is open, and `dock` is the thread open in the docked Threads column.
+// card is open, `dock` is the thread open in the docked Threads column and
+// `theme` is the look to switch to. People are named by their demo address
+// (d1...). Threads name members by those addresses and the Threads view shows
+// each as its person (Bo, Ede), as it does for real terminals.
+//
+// The tour (about 26 s, scripts/record-demo.mjs):
+//   0 Cyberpunk: the thread is open; the lead asks docs (Bo) something, and Bo
+//     (idle in the lounge) turns to working at step 1: the working row, then
+//     typing at his desk with a made-up terminal run
+//   2 Starship: Bo's helper is hired and takes a desk
+//   3 Retro: Ada needs approval and walks up; 4: her card opens
+//   5 Holiday: the helper posts a result with a link
+//   6 Dark: the approval clears, Bo goes for coffee
+//   7 Light: a short hold
 const PATCHES = [
-  { hidden: ["d6"], status: { d3: "working" }, card: null, dock: null }, // 0 start
-  { status: { d1: "done" } }, // 1 Dev finishes and walks to the lounge
-  { status: { d3: "blocked" } }, // 2 Ada needs approval and walks to the front
-  { card: "d3" }, // 3 her card opens
-  { hidden: [], card: null }, // 4 a new agent is hired and gets a desk
-  { status: { d3: "working" } }, // 5 the approval goes through
-  { dock: "demo-rate-limits" }, // 6 a thread opens in the dock
+  { hidden: ["d6"], status: { d4: "idle", d3: "working" }, card: null, dock: "demo-docs-limits", theme: "cyberpunk" }, // 0
+  { status: { d4: "working" } }, // 1
+  { hidden: [], status: { d6: "working" }, theme: "starship" }, // 2
+  { status: { d3: "blocked" }, theme: "retro" }, // 3
+  { card: "d3" }, // 4
+  { theme: "holiday" }, // 5
+  { status: { d3: "working", d4: "idle" }, card: null, theme: "dark" }, // 6
+  { theme: "light" }, // 7
 ];
 
 export const DEMO_STEP_COUNT = PATCHES.length;
@@ -23,13 +37,14 @@ export const DEMO_STEP_COUNT = PATCHES.length;
 // The state at step `n`, or null when `n` is not a step.
 export function demoStep(n) {
   if (!Number.isInteger(n) || n < 0 || n >= PATCHES.length) return null;
-  const state = { hidden: [], status: {}, card: null, dock: null };
+  const state = { hidden: [], status: {}, card: null, dock: null, theme: null };
   for (let i = 0; i <= n; i += 1) {
     const p = PATCHES[i];
     if (p.hidden) state.hidden = [...p.hidden];
     if (p.status) state.status = { ...state.status, ...p.status };
     if (p.card !== undefined) state.card = p.card;
     if (p.dock !== undefined) state.dock = p.dock;
+    if (p.theme !== undefined) state.theme = p.theme;
   }
   return state;
 }

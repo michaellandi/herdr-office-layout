@@ -52,7 +52,7 @@ const scripted = () => {
 function rowsNow() {
   const step = scripted();
   if (!step) return ROWS;
-  return ROWS.filter((r) => !step.hidden.includes(r[0])).map((r) => (step.status[r[0]] ? [r[0], r[1], r[2], step.status[r[0]], ...r.slice(4)] : r));
+  return ROWS.filter((r) => !step.hidden.includes(r[0])).map((r) => [r[0], r[1], r[2], step.status[r[0]] || r[3], ...r.slice(4)]);
 }
 
 function spacesNow() {
@@ -98,7 +98,7 @@ export const DEMO_READS = {
     },
     d8: { gauge: { used: 22, model: "sonnet" } },
   },
-  commands: { d1: "npm test", d8: "xcodebuild", d1s: "eslint" },
+  commands: { d1: "npm test", d8: "xcodebuild", d1s: "eslint", d4: "pytest -q" },
   dirt: { "/demo/harbor-api": { files: 4, conflicts: 0 }, "/demo/harbor-web": { files: 2, conflicts: 0 }, "/demo/lighthouse-ios": { files: 7, conflicts: 0 } },
 };
 

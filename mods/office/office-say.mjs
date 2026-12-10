@@ -293,6 +293,12 @@ const DEMO = [
     ],
   },
   {
+    id: "demo-docs-limits", topic: "Document the rate limits", from: "lead", members: ["d4"],
+    msgs: [
+      ["lead", "note", "The rate limits are merged. The docs are next."],
+    ],
+  },
+  {
     id: "demo-ios-widgets", topic: "Home screen widgets", from: "lead", members: ["ios"],
     msgs: [
       ["lead", "ask", "Ship the small and medium widgets from the design file."],

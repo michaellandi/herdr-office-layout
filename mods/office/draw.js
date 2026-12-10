@@ -371,6 +371,10 @@ function linkTokens(text) {
   return toks;
 }
 
+// The width of a space at the message size, measured on screen (10 screen px
+// at 2.4 px per px), in the mod's own units before its 1.15 scale.
+const SPACE_PX = 3.6;
+
 function linkedText(view, text, id) {
   const toks = linkTokens(text);
   if (!toks.some((t) => t.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
@@ -390,7 +394,6 @@ function linkedText(view, text, id) {
   const words = (t, k, spaced) => (t.url
     ? linkPart(view, t.url, `${id}-${k}`)
     : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(spaced ? t.text + SP : t.text));
-  const space = () => div().flex_none().text_size(ts("sm")).line_height(1.45).child(SP);
   let k = 0;
   return h_flex().w_full().min_w(0).flex_wrap().items_start()
     .children(groups.map((g) => {
@@ -400,9 +403,13 @@ function linkedText(view, text, id) {
         const el = words(t, k++, g.space && n === g.toks.length - 1 && !t.url);
         return g.toks.length === 1 ? el : t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
       });
-      if (g.space && lastUrl) pieces.push(space());
-      const one = pieces.length === 1 ? pieces[0] : h_flex().items_start().children(pieces);
-      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()));
+      // After a link the space is a margin as wide as the font's space (about
+      // 4.2 px here), not a separate piece: a link alone in its group is what
+      // lets it shrink and be cut with an ellipsis instead of overrunning the
+      // box (a link and a space piece together did not shrink).
+      const one = pieces.length === 1 ? pieces[0] : h_flex().min_w(0).items_start().children(pieces);
+      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()))
+        .when(g.space && lastUrl, (el) => el.mr(SPACE_PX));
     }));
 }
 
@@ -479,7 +486,10 @@ function messageText(view, text, mid) {
       if (l.kind === "item") {
         return h_flex().w_full().gap(6).pl(10).items_start()
           .child(div().flex_none().min_w(14).text_size(ts("sm")).line_height(1.45).text_color(C.dim).child(l.marker))
-          .child(div().flex_1().min_w(0).child(body(l, n)));
+          // A column, not a plain box: its child (a wrapping row of words, when
+          // the item has a link) is then held to the column's width, as a
+          // paragraph is, instead of growing to its widest piece.
+          .child(v_flex().flex_1().min_w(0).child(body(l, n)));
       }
       return body(l, n);
     }))

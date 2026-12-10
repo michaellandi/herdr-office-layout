@@ -59,12 +59,13 @@ backup_name() {
   printf '%s' "$b"
 }
 
-# Move whatever is at $1 out of the way, unless it is already one of our links.
+# Move whatever is at $1 out of the way. Only a link into this checkout is removed;
+# anything else, including a link to somewhere else, is moved to a backup.
 make_room() {
   p="$1"
-  if [ -L "$p" ]; then
-    rm "$p"
-  elif [ -e "$p" ]; then
+  if [ -L "$p" ] && case "$(readlink "$p")" in "$CHECKOUT"/*) true ;; *) false ;; esac; then
+    rm "$p"   # a link into this checkout (an older install): ours to replace
+  elif [ -e "$p" ] || [ -L "$p" ]; then   # a real file or folder, or someone else's link (a fork)
     b=$(backup_name "$p")
     mv "$p" "$b"
     say "moved $p to $b"

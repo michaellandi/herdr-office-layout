@@ -1805,7 +1805,7 @@ export default class Office extends View {
     }
     const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
     const real = list.find((t) => t.id === c.id);
-    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
+    if (!real || (this.docked ? this.dockedId() !== c.id : this.chosenId() !== c.id)) return;
     const thread = this.withPending(real);
     const h = this.messagesScroll;
     // The end spacer after the messages (draw.js messagesArea) is the target.
@@ -1926,6 +1926,12 @@ export default class Office extends View {
 
   // The chosen thread is shared, so the docked tab and the floating window
   // (separate views) open on the same one.
+  // The thread the docked view shows; a view opened with a thread prop keeps
+  // to it (as a test or screenshot layout does).
+  dockedId() {
+    return this.pinnedThread ? this.threadId : shared("office.threadDockedOn");
+  }
+
   chosenId() {
     // A view opened on a thread (the thread prop, as a test or screenshot
     // layout does) keeps to its own pick instead of the shared one.
@@ -2066,7 +2072,7 @@ export default class Office extends View {
   }
 
   currentThread() {
-    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: shared("office.threadDockedOn"), chosen: this.chosenId() });
+    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: this.dockedId(), chosen: this.chosenId() });
   }
 
   async threadAction(cx, args, ok) {

@@ -486,11 +486,11 @@ function messageBubble(view, m, i, thread) {
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
-  return h_flex().id(`msg-${i}`).w_full().gap(10).items_start()
-    .child(div().flex_none().size(30).rounded(15).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
-      .when(!!who.art, (el) => el.child(image(art(who.art)).w(26).h(30)))
+  return h_flex().id(`msg-${i}`).w_full().gap(6).items_start()
+    .child(div().flex_none().size(26).rounded(13).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
+      .when(!!who.art, (el) => el.child(image(art(who.art)).w(22).h(26)))
       .when(!who.art, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child("you"))))
-    .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
+    .child(v_flex().flex_1().min_w(0).gap(4).px(9).py(10).rounded(10)
       .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
       .child(h_flex().gap(8).items_center()
         .child(consoleFrame()
@@ -549,7 +549,7 @@ function crtRow(view, m, i, thread) {
   const who = speaker(m.from);
   const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
   const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
-  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(10).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
+  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(8).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
     .child(h_flex().gap(8).items_center()
       .child(div().min_w(0).truncate().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(amber).child(`${mine ? "<" : ">"} ${String(who.plain || who.label).toUpperCase()}`))
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 500).text_color(failed ? C.bad : amber).child(`[${word}]`))
@@ -568,7 +568,7 @@ function neonRow(view, m, i, thread) {
   const col = memberColor(thread, m.from);
   const who = speaker(m.from);
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
-  const inner = v_flex().relative().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
+  const inner = v_flex().relative().min_w(0).gap(4).px(9).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
       .child(glitch(name, col, "md"))
       .child(div().flex_1())
@@ -581,7 +581,7 @@ function neonRow(view, m, i, thread) {
   // The indent is a spacer beside it, and the box takes the rest (flex_1,
   // min_w(0)), so both edges stay inside the frame on either side.
   const box = inner.flex_1().bg(alpha(col, "12"));
-  const gap = div().flex_none().w(36);
+  const gap = div().flex_none().w(14);
   return h_flex().id(`msg-${i}`).w_full().items_start()
     .when(mine, (el) => el.child(gap).child(box))
     .when(!mine, (el) => el.child(box).child(gap));
@@ -927,7 +927,7 @@ const messagesArea = (view, chosen) => {
 };
 
 const messagesList = (view, chosen, start) => {
-  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(12).px(7).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
@@ -1052,7 +1052,7 @@ function threadsBody(view) {
 // and a press opens that thread full width with a back arrow to the list.
 export function drawThreadsDocked(view) {
   const list = threadsShared();
-  const chosen = view.withPending(list.find((t) => t.id === shared("office.threadDockedOn")) || null);
+  const chosen = view.withPending(list.find((t) => t.id === view.dockedId()) || null);
   const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
   if (!chosen) {
     const body = view.newForm

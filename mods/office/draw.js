@@ -382,18 +382,27 @@ function linkedText(view, text, id) {
     else groups.push({ toks: [t], space: false });
     groups[groups.length - 1].space = t.space;
   }
-  const piece = (t, k) => (t.url ? linkPart(view, t.url, `${id}-${k}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(t.text));
+  // The space after a word is a real one, drawn by the font as part of the
+  // word (a no-break space, so it is not trimmed), so the gaps match a plain
+  // line exactly. After a link it is a text piece of its own, so the link's
+  // underline stops at the link.
+  const SP = "\u00a0";
+  const words = (t, k, spaced) => (t.url
+    ? linkPart(view, t.url, `${id}-${k}`)
+    : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(spaced ? t.text + SP : t.text));
+  const space = () => div().flex_none().text_size(ts("sm")).line_height(1.45).child(SP);
   let k = 0;
   return h_flex().w_full().min_w(0).flex_wrap().items_start()
     .children(groups.map((g) => {
       const long = g.toks.some((t) => t.url || t.text.length > 32);
-      const one = g.toks.length === 1
-        ? piece(g.toks[0], k++)
-        : h_flex().items_start().children(g.toks.map((t) => {
-          const el = piece(t, k++);
-          return t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
-        }));
-      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(g.toks.length === 1, (e2) => e2.truncate())).when(g.space, (el) => el.mr(4));
+      const lastUrl = !!g.toks[g.toks.length - 1].url;
+      const pieces = g.toks.map((t, n) => {
+        const el = words(t, k++, g.space && n === g.toks.length - 1 && !t.url);
+        return g.toks.length === 1 ? el : t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
+      });
+      if (g.space && lastUrl) pieces.push(space());
+      const one = pieces.length === 1 ? pieces[0] : h_flex().items_start().children(pieces);
+      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()));
     }));
 }
 

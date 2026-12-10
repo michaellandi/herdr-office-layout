@@ -1981,11 +1981,24 @@ export default class Office extends View {
     if (t && this.scrolledFor === t.id) {
       const h = this.messagesScroll;
       const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 24;
+      // While a chase runs the view is on its way to the end: no button, and
+      // "at the end" keeps its last value until the chase is done.
+      let chasing = !!this.chase && this.chase.id === t.id;
+      // The list grew or shrank without a new message (the working row, a
+      // theme with other sizes, a fold): if the view was at the end, keep it
+      // there. A person scrolling moves the offset, not the content height.
+      const ch = Math.round(h.content_size().height);
+      if (!chasing && this.wasAtEnd && this.lastContentH && ch !== this.lastContentH && !atEnd) {
+        this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+        chasing = true;
+      }
+      this.lastContentH = ch;
+      if (!chasing) this.wasAtEnd = atEnd;
       if (atEnd && this.unseen[t.id]) {
         this.unseen[t.id] = 0;
         cx.notify();
       }
-      show = !atEnd;
+      show = !atEnd && !chasing;
     }
     if (show !== this.jumpShow) {
       this.jumpShow = show;
@@ -2028,7 +2041,14 @@ export default class Office extends View {
     const who = this.workingFor(this.withPending(t));
     const key = `${t.id}:${who.join(",")}`;
     if (key !== this.workKey) {
+      // The row appearing, changing or going changes the list's height without
+      // a new message. If the view was at the end, keep it there with the same
+      // chase as a new message (it is not counted as one).
+      const sameThread = typeof this.workKey === "string" && this.workKey.startsWith(`${t.id}:`);
       this.workKey = key;
+      if (sameThread && this.wasAtEnd && this.scrolledFor === t.id) {
+        this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+      }
       cx.notify();
     }
   }

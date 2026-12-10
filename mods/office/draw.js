@@ -872,7 +872,8 @@ function workingRow(view, chosen) {
   // opacity with a native loop (no timer, no renders). A loop has no start
   // delay, so the middle dot runs the other way round, which staggers them.
   return h_flex().id("thread-working").flex_none().w_full().h(20).gap(6).items_center().pl(4)
-    .child(h_flex().flex_none().gap(3).items_center().children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
+    // The speaker dots sit on the same centre line as the pulsing dots.
+    .child(h_flex().flex_none().h(16).gap(3).items_center().when(f !== "console", (el) => el.pt(2)).children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
     // The label and the dots share one fixed-height row, centred. Lowercase
     // text centres on its x-height, which sits about a pixel below the middle
     // of its line box, so the dots move down 2 px (centre 1 px) to match;
@@ -912,13 +913,17 @@ function jumpButton(view, chosen) {
     .child(stop(button));
 }
 
+// The list, then a zero-height anchor at its bottom edge that holds the jump
+// button (absolute, so it floats over the list just above the reply box). The
+// list stays a plain flex child of the thread's column: inside another box it
+// grew to its content and stopped scrolling.
 const messagesArea = (view, chosen) => {
   const { start } = view.messageWindow(chosen);
-  // A flex column that takes the space left between the header and the reply
-  // box, so the list fills it and the jump button sits at its bottom edge.
-  return v_flex().id("thread-messages-area").relative().flex_1().min_h(0).w_full().overflow_hidden()
-    .child(messagesList(view, chosen, start))
-    .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen)));
+  return [
+    messagesList(view, chosen, start),
+    div().id("thread-jump-anchor").relative().flex_none().w_full().h(0)
+      .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen))),
+  ];
 };
 
 const messagesList = (view, chosen, start) => {
@@ -1039,7 +1044,7 @@ function threadsBody(view) {
           .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
           .child(deleteButton(view, armed, chosen)))
         .child(threadMeta(chosen)))
-      .child(messagesArea(view, chosen))
+      .children(messagesArea(view, chosen))
       .child(replyBox(view)))));
 }
 
@@ -1068,13 +1073,13 @@ export function drawThreadsDocked(view) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
       .child(threadMeta(chosen));
-    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).child(messagesArea(view, chosen)).child(replyBox(view));
+    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
   }
   const body = v_flex().size_full()
     .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(8).items_center().child(topic).child(status))
       .child(threadMeta(chosen)))
-    .child(messagesArea(view, chosen))
+    .children(messagesArea(view, chosen))
     .child(replyBox(view));
   return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
 }

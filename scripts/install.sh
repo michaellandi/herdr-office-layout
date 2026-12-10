@@ -2,21 +2,22 @@
 # Install herdr-office from a git checkout by linking it into the Herdr app home,
 # so updating is "git pull" and then running this again.
 #
-#   scripts/install.sh [checkout-dir]     link (or refresh) the office
+#   scripts/install.sh [--reload] [checkout-dir]
+#                                         link the office (--reload: also load new code in the open window)
 #   scripts/install.sh --uninstall [checkout-dir]
 #                                         remove the links, put the newest backup back
 #
 # The home is $HERDR_APP_HOME, else ~/.config/herdr-app. The checkout is the
 # directory given, else the one this script is in.
 #
-# What it links:
-#   layouts/office.json, layouts/office.svg  -> the checkout's files
-#   mods/office, mods/office-peek            -> a real folder holding one link per
-#                                               file or folder of the checkout's mod
-# The mod folders are real folders of links, not one link to the whole folder,
-# because Herdr does not notice changes behind a linked folder. A file in the
-# folder that is really there (update.stamp) is rewritten on every run, which
-# makes Herdr reload the mod, so a new version shows without restarting.
+# What it links (each is one link into the checkout):
+#   layouts/office.json, layouts/office.svg, mods/office, mods/office-peek
+# Herdr loads a linked mod folder fine and sees edits to layout files at once,
+# but it does not notice changes made behind a linked mod folder. After a pull,
+# run this with --reload: if the office layout is showing, it switches to
+# another layout and back (your terminals keep running), which loads the new
+# code. Without --reload it only links, and the new version shows the next time
+# you switch layouts or restart Herdr.
 #
 # Never overwrites: a real file or folder in the way is moved to
 # <name>.bak-<date> first, and --uninstall puts the newest one back.
@@ -25,13 +26,16 @@
 set -eu
 
 MODE="link"
-if [ "${1:-}" = "--uninstall" ]; then MODE=uninstall; shift; fi
+RELOAD=0
+while [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "--reload" ]; do
+  if [ "$1" = "--uninstall" ]; then MODE=uninstall; else RELOAD=1; fi
+  shift
+done
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0; fi
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 CHECKOUT=$(cd "${1:-$here}" 2>/dev/null && pwd) || { echo "install: no such directory: ${1:-}" >&2; exit 1; }
 HOME_DIR=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
-STAMP=update.stamp
 TODAY=$(date +%Y%m%d)
 
 # Refuse anything that is not this repo.
@@ -78,34 +82,20 @@ link_file() { # link_file <source> <dest>
   say "linked $dest -> $src"
 }
 
-# A real folder with one link per entry of the checkout's mod folder.
-link_mod() { # link_mod <name>
-  name="$1"; src="$CHECKOUT/mods/$name"; dest="$HOME_DIR/mods/$name"
-  if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest/$STAMP" ]; }; then
-    make_room "$dest"
-  fi
-  mkdir -p "$dest"
-  # Drop links that no longer point at something in the checkout.
-  for e in "$dest"/* "$dest"/.[!.]*; do
-    [ -L "$e" ] || continue
-    base=$(basename "$e")
-    [ -e "$src/$base" ] || { rm "$e"; say "removed $e (gone from the checkout)"; }
-  done
-  changed=0
-  for e in "$src"/* "$src"/.[!.]*; do
-    [ -e "$e" ] || continue
-    base=$(basename "$e")
-    [ "$base" = "$STAMP" ] && continue
-    if [ -L "$dest/$base" ] && [ "$(readlink "$dest/$base")" = "$e" ]; then continue; fi
-    if [ -e "$dest/$base" ] && [ ! -L "$dest/$base" ]; then make_room "$dest/$base"; fi
-    rm -f "$dest/$base"
-    ln -s "$e" "$dest/$base"
-    changed=$((changed + 1))
-  done
-  # The stamp is a real file; writing it is what makes Herdr reload the mod.
-  version=$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$src/mod.json" | head -n 1)
-  printf 'herdr-office-layout %s linked from %s at %s\n' "${version:-unversioned}" "$CHECKOUT" "$(date '+%Y-%m-%d %H:%M:%S')" > "$dest/$STAMP"
-  say "linked $dest ($changed new links, version ${version:-unversioned}); Herdr reloads it by itself"
+link_mod() { link_file "$CHECKOUT/mods/$1" "$HOME_DIR/mods/$1"; }
+
+# Load new code in the open window: show another layout, then the office again.
+reload_office() {
+  if ! command -v herdr-app >/dev/null 2>&1; then say "reload: herdr-app is not on PATH; switch layouts or restart Herdr to load the new code"; return; fi
+  cur=$(HERDR_APP_HOME="$HOME_DIR" herdr-app status 2>/dev/null | sed -n 's/.*"layout": *"\([^"]*\)".*/\1/p' | head -n 1)
+  if [ "$cur" != "office" ]; then say "reload: the office layout is not showing${cur:+ (showing $cur)}; the new code loads when you switch to it"; return; fi
+  other=main
+  [ -f "$HOME_DIR/layouts/main.json" ] || other=$(ls "$HOME_DIR/layouts" | sed -n 's/\.json$//p' | grep -v '^office' | head -n 1)
+  [ -n "$other" ] || { say "reload: no other layout to switch through"; return; }
+  HERDR_APP_HOME="$HOME_DIR" herdr-app "do" layout.switch "{\"name\":\"$other\"}" >/dev/null
+  sleep 1
+  HERDR_APP_HOME="$HOME_DIR" herdr-app "do" layout.switch '{"name":"office"}' >/dev/null
+  say "reloaded the office (switched to $other and back)"
 }
 
 newest_backup() { # newest_backup <path>: the last in name order, which is the newest date
@@ -123,26 +113,7 @@ unlink_file() { # unlink_file <dest>
   if [ -n "$b" ] && [ ! -e "$dest" ] && [ ! -L "$dest" ]; then mv "$b" "$dest"; say "restored $dest from $b"; fi
 }
 
-unlink_mod() { # unlink_mod <name>
-  dest="$HOME_DIR/mods/$1"
-  if [ -f "$dest/$STAMP" ]; then
-    others=0
-    for e in "$dest"/* "$dest"/.[!.]*; do
-      [ -e "$e" ] || [ -L "$e" ] || continue
-      [ "$(basename "$e")" = "$STAMP" ] && continue
-      [ -L "$e" ] || others=$((others + 1))
-    done
-    if [ "$others" -gt 0 ]; then say "left   $dest ($others files of your own in it)"; return; fi
-    rm -rf "$dest"
-    say "removed $dest"
-  elif [ -L "$dest" ] && [ "$(readlink "$dest")" = "$CHECKOUT/mods/$1" ]; then
-    rm "$dest"; say "removed $dest"
-  elif [ -e "$dest" ]; then
-    say "left   $dest (not ours)"
-  fi
-  b=$(newest_backup "$dest")
-  if [ -n "$b" ] && [ ! -e "$dest" ] && [ ! -L "$dest" ]; then mv "$b" "$dest"; say "restored $dest from $b"; fi
-}
+unlink_mod() { unlink_file "$HOME_DIR/mods/$1"; }
 
 if [ "$MODE" = "uninstall" ]; then
   say "uninstall from $HOME_DIR (checkout $CHECKOUT)"
@@ -159,5 +130,7 @@ link_file "$CHECKOUT/layouts/office.json" "$HOME_DIR/layouts/office.json"
 link_file "$CHECKOUT/layouts/office.svg" "$HOME_DIR/layouts/office.svg"
 link_mod office
 link_mod office-peek
-say "done. Check with: herdr-app check \"$HOME_DIR/mods/office\""
-say "To update: git pull in $CHECKOUT, then run this script again."
+version=$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$CHECKOUT/mods/office/mod.json" | head -n 1)
+if [ "$RELOAD" = 1 ]; then reload_office; fi
+say "done (office ${version:-unversioned}). Check with: herdr-app check \"$HOME_DIR/mods/office\""
+say "To update: git pull in $CHECKOUT, then run: scripts/install.sh --reload"

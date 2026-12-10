@@ -4,7 +4,7 @@
 
 A [Herdr](https://herdr.dev) desktop layout that draws your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.
 
-![Herdr Office in motion: agents typing with the Threads column open; one finishes and walks to the lounge; one needs approval, walks to the front with its question, and its card opens; a new agent gets a desk and the approval goes through; a thread opens in the column and a message arrives; then the look changes from Dark to Cyberpunk, Starship, Retro terminal and back](docs/herdr-office.gif)
+![Herdr Office through four themes while an agent works: in Cyberpunk a lead asks in the Threads column and Bo is working and types at his desk; in Dark a helper is hired and takes a desk; in Night office an agent needs approval, walks up and its card opens; in Starship the helper posts a result with a link, the approval clears and Bo walks to the lounge](docs/herdr-office.gif)
 
 It is the GUI version of the [herdr-office](https://github.com/michaellandi/herdr-office) TUI plugin: a Herdr mod (QuickJS + GPUI), not a terminal pane or a web view.
 

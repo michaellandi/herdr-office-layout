@@ -15,7 +15,7 @@
 //
 // KEEP_FRAMES=1 keeps the PNG frames so they can be looked at before committing.
 //
-// Setup it does: office-say demo, step 0, the Dark look. Teardown: the script
+// Setup it does: office-say demo, step 0 (Cyberpunk). Teardown: the script
 // off, the Dark look, office-say demo-clear.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -47,35 +47,35 @@ if (!/demo/.test(String(status.layout))) {
   process.exit(1);
 }
 
-// [seconds, what happens]. About 27 seconds.
+// [seconds, what happens]. About 26 seconds; the theme changes with the steps
+// (mods/office/demo-steps.js has the story). The office reads threads every 4 s,
+// so a message shows up within about 5 s of being sent.
+const ASK = "Can you write the rate limits page for the API reference? Start with the 429 response.";
+const RESULT = "Limits page is up: https://example.com/docs/limits";
 const TIMELINE = [
-  [1.5, () => step(1)], // Dev finishes and walks to the lounge
-  [4, () => step(2)], // Ada needs approval and walks to the front with her question
-  [6.5, () => step(3)], // her card opens
-  [9, () => step(4)], // a new agent is hired and gets a desk
-  [11, () => step(5)], // the approval goes through
-  [13, () => step(6)], // a thread opens in the docked column (the view follows within 2 s)
-  // The office reads threads every 4 s, so the message shows up within about 5 s;
-  // the Dark look stays until it has been in view for a moment.
-  [16.5, () => office("say", "demo-rate-limits", "status", "Limits page is live: https://example.com/docs/limits", "--from", "docs", "--quiet")],
-  [23.5, () => theme("cyberpunk")],
-  [24.5, () => theme("starship")],
-  [25.5, () => theme("retro")],
-  [26.5, () => theme("dark")],
+  [0.3, () => office("say", "demo-docs-limits", "ask", ASK, "--from", "lead", "--quiet")], // Cyberpunk: the lead asks
+  [1.5, () => step(1)], // Bo starts working: the working row, then typing at his desk
+  [5, () => step(2)], // Dark: the look changes
+  [8, () => step(3)], // a helper is hired and takes a desk, while Dark shows
+  [10.3, () => step(4)], // Night office: Ada needs approval and walks up
+  [12.8, () => step(5)], // her card opens
+  [17.3, () => step(6)], // Starship
+  [17.8, () => office("say", "demo-docs-limits", "result", RESULT, "--from", "d6", "--state", "done", "--quiet")], // the helper posts a result with a link
+  [20.5, () => step(7)], // the approval clears, Bo goes for coffee
+  [23, () => step(8)], // a short hold
 ];
-const END = 27.5;
+const END = 25;
 
 const frames = mkdtempSync(join(tmpdir(), "office-frames-"));
 try {
   try { office("demo-clear"); } catch { /* nothing to clear */ }
   office("demo");
-  theme("dark");
   step(0);
-  await new Promise((r) => setTimeout(r, 6000));
+  await new Promise((r) => setTimeout(r, 7000));
 
   const start = Date.now();
   const stamps = [];
-  const pending = TIMELINE.map(([s, run]) => ({ at: s * 1000, run }));
+  const pending = TIMELINE.map(([s, run]) => ({ at: s * 1000, run })).sort((a, b) => a.at - b.at);
   let n = 0;
   while (Date.now() - start < END * 1000) {
     const now = Date.now() - start;

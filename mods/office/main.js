@@ -463,6 +463,10 @@ export default class Office extends View {
     this.selected = step.card;
     setShared("office.threadDockedOn", step.dock);
     if (step.dock) setShared("office.threadChosen", step.dock);
+    if (step.theme && step.theme !== this.demoTheme && hasTheme(step.theme)) {
+      this.demoTheme = step.theme;
+      setShared("office.theme", step.theme);
+    }
   }
 
   tick(cx) {

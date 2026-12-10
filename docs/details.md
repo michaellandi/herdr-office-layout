@@ -1,6 +1,6 @@
 # Herdr Office: the details
 
-The short version is in the [README](../README.md). This is everything it leaves out.
+The short version is in the [README](https://github.com/michaellandi/herdr-office-layout#readme). This is everything it leaves out.
 
 ### Optional: start new spaces and tabs in one folder
 
@@ -95,7 +95,7 @@ Herdr has no permission system for `hc run` or `hc send`, so these switches cann
 - **Watches the labels.** Any program can write labels with `hc label`, including an agent giving itself permission. So the office keeps its own record of what you set on each card (in its local storage), and a label that gives more than that is not counted: the switches show what you set, the card names the extra grant ("Its labels also say: hire up to 3") with **Keep it** or **Undo it**, and helpers started under it are flagged. The same goes for a helper labelling itself kept (`office.allowed`). Undo writes the labels back and, with `send` on, tells the agent. A label asking for *less* than the card is honoured. `enforce: "end"` never ends a helper only because of such a grant, since it may be yours from another Herdr client; it is flagged instead. The first time this version runs, the record starts from the labels as they are.
 - **Cannot watch talking.** hc does not publish messages, so the office shows who may talk, not who did.
 
-The plan behind this, including blocking through each agent CLI's own tool permissions and a possible Herdr-side gate, is in [plans/agent-hire-and-talk.md](plans/agent-hire-and-talk.md).
+The plan behind this, including blocking through each agent CLI's own tool permissions and a possible Herdr-side gate, is in [plans/agent-hire-and-talk.md](https://github.com/michaellandi/herdr-office-layout/blob/main/docs/plans/agent-hire-and-talk.md).
 
 ## What this version does not do
 
@@ -149,7 +149,7 @@ Hire starts agents with up to 3 helpers allowed on their card (6 at most). With 
 
 ## Frames, buttons and type
 
-A theme's `threads.frame` (see the [theme guide](../mods/office/themes/README.md)) is the frame of the whole office: Threads, the lounge, the rooms, the agent card and every button the office draws. Starship uses `console`, a panel console look with elbow bars and pills; Cyberpunk uses `neon`; Retro terminal uses `crt`, amber on dark glass. Other themes have no frame and keep their plain look. Message text stays in the normal font in every frame.
+A theme's `threads.frame` (see the [theme guide](https://github.com/michaellandi/herdr-office-layout/blob/main/mods/office/themes/README.md)) is the frame of the whole office: Threads, the lounge, the rooms, the agent card and every button the office draws. Starship uses `console`, a panel console look with elbow bars and pills; Cyberpunk uses `neon`; Retro terminal uses `crt`, amber on dark glass. Other themes have no frame and keep their plain look. Message text stays in the normal font in every frame.
 
 Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and its `bad` colour for Delete. All of the office's own text uses one scale (11, 13, 14 and 16 px, the 13 matching Herdr's Files and Changes panels), the same in every theme; text inside the office picture keeps its own sizes and zooms with it.
 

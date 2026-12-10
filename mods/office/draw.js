@@ -348,19 +348,32 @@ const KIND_COLOR = {
 // path) shrinks and is cut with an ellipsis instead of running out of it.
 const URL_CHUNK = 20;
 function urlChunks(url) {
-  const out = [];
-  let acc = "";
+  // Where a reader expects a link to break: after a slash (not inside the
+  // scheme's "//"), and, only in a segment longer than URL_CHUNK, after
+  // . - _ ? & = #. A file's ending of three characters or fewer (".md")
+  // stays with the name before it. Never inside a word.
+  const atoms = [];
   for (const seg of String(url).split(/(?<=[^/:]\/)/)) {
-    for (let i = 0; i < seg.length; i += URL_CHUNK) {
-      const bit = seg.slice(i, i + URL_CHUNK);
-      if (acc && acc.length + bit.length > URL_CHUNK) {
-        out.push(acc);
-        acc = "";
-      }
-      acc += bit;
+    if (seg.length <= URL_CHUNK) {
+      atoms.push(seg);
+      continue;
     }
+    const bits = seg.split(/(?<=[.\-_?&=#])/);
+    const kept = [];
+    for (const bit of bits) {
+      if (kept.length && !bit.includes("/") && bit.length <= 3) kept[kept.length - 1] += bit;
+      else kept.push(bit);
+    }
+    atoms.push(...kept);
   }
-  if (acc) out.push(acc);
+  // Join neighbours into pieces of up to URL_CHUNK characters, so a link is
+  // a few pieces, not one per word; a piece still only ends at a break point.
+  const out = [];
+  for (const atom of atoms) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.length + atom.length <= URL_CHUNK) out[out.length - 1] = last + atom;
+    else out.push(atom);
+  }
   return out;
 }
 
@@ -372,8 +385,8 @@ function linkTokens(text) {
   const toks = [];
   for (const p of splitLinks(key)) {
     if (p.url) {
-      // A link is drawn in short pieces that break after a slash (or every
-      // 20 characters, narrow enough for the console frame's docked column), so a long one wraps inside the box instead of being
+      // A link is drawn in short pieces that break only where a reader expects
+      // it (see urlChunks), so a long one wraps inside the box instead of being
       // cut: a cut link left a gap before the text right after it. The
       // scheme stays with the host (no break after "//").
       const parts = urlChunks(p.url);

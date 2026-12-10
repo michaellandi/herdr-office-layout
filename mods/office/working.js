@@ -20,13 +20,14 @@ export function workingMembers(thread, statusFor) {
   });
 }
 
-// "Bo is working…", "Bo and mentions are working…", "Bo, mentions and Fen are
-// working…", "Bo, mentions and 2 others are working…".
+// "Bo is working", "Bo and mentions are working", "Bo, mentions and Fen are
+// working", "Bo, mentions and 2 others are working". No ellipsis: the row's
+// pulsing dots are the ellipsis.
 export function workingLabel(names) {
   const n = names.length;
   if (!n) return "";
-  if (n === 1) return `${names[0]} is working…`;
-  if (n === 2) return `${names[0]} and ${names[1]} are working…`;
-  if (n === 3) return `${names[0]}, ${names[1]} and ${names[2]} are working…`;
-  return `${names[0]}, ${names[1]} and ${n - 2} others are working…`;
+  if (n === 1) return `${names[0]} is working`;
+  if (n === 2) return `${names[0]} and ${names[1]} are working`;
+  if (n === 3) return `${names[0]}, ${names[1]} and ${names[2]} are working`;
+  return `${names[0]}, ${names[1]} and ${n - 2} others are working`;
 }

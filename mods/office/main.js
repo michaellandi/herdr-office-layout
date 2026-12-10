@@ -2025,7 +2025,8 @@ export default class Office extends View {
       if (working && !this.workSeen[a]) this.workSeen[a] = now;
       if (!working && this.workSeen[a]) delete this.workSeen[a];
     }
-    const key = `${t.id}:${this.workingFor(this.withPending(t)).join(",")}`;
+    const who = this.workingFor(this.withPending(t));
+    const key = `${t.id}:${who.join(",")}`;
     if (key !== this.workKey) {
       this.workKey = key;
       cx.notify();

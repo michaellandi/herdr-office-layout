@@ -864,11 +864,17 @@ function workingRow(view, chosen) {
   const f = frameOf()?.frame;
   const mono = f === "neon" || f === "crt";
   const ink = f === "crt" ? bar(0) : f === "neon" ? bar(1) : C.dim;
-  const text = f === "console" || mono ? workingLabel(names).toUpperCase() : workingLabel(names);
+  // Uppercase only in the console frame.
+  const text = f === "console" ? workingLabel(names).toUpperCase() : workingLabel(names);
+  // Three dots right after the label, each pulsing between 30% and 100%
+  // opacity with a native loop (no timer, no renders). A loop has no start
+  // delay, so the middle dot runs the other way round, which staggers them.
   return h_flex().id("thread-working").flex_none().w_full().h(20).gap(6).items_center().pl(4)
     .child(h_flex().flex_none().gap(3).items_center().children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
-    .child(div().min_w(0).truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
-    .child(div().flex_none().w(18).text_size(ts("xs")).font_weight(800).text_color(ink).frames(["·", "··", "···", " ··", "  ·", ""], 220).child("···"));
+    .child(h_flex().min_w(0).gap(4).items_center()
+      .child(div().min_w(0).truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
+      .child(h_flex().flex_none().gap(3).items_center().children([0, 1, 2].map((k) => div().id(`working-dot-${k}`).flex_none().size(4).rounded(2).bg(ink)
+        .loop("opacity", k === 1 ? { from: 1, to: 0.3, period: 1100 } : { from: 0.3, to: 1, period: k === 0 ? 1100 : 1300 })))));
 }
 
 // Jump to newest: one floating button over the bottom of the list, drawn only

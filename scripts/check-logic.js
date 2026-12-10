@@ -1043,10 +1043,10 @@ console.log("themes ok");
     assert.deepEqual(workingMembers({ ...th, messages: [] }, look), [], "no messages, no row");
     assert.deepEqual(workingMembers(th, (a) => (a === "t7" ? { status: "working", since: null } : null)), [], "unknown since does not count");
     assert.equal(workingLabel([]), "");
-    assert.equal(workingLabel(["Bo"]), "Bo is working…");
-    assert.equal(workingLabel(["Bo", "threads-ui"]), "Bo and threads-ui are working…");
-    assert.equal(workingLabel(["Bo", "mentions", "Fen"]), "Bo, mentions and Fen are working…");
-    assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working…");
+    assert.equal(workingLabel(["Bo"]), "Bo is working");
+    assert.equal(workingLabel(["Bo", "threads-ui"]), "Bo and threads-ui are working");
+    assert.equal(workingLabel(["Bo", "mentions", "Fen"]), "Bo, mentions and Fen are working");
+    assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working");
   }
   console.log("threads ok");
 }

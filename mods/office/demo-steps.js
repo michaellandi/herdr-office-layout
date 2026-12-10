@@ -16,20 +16,20 @@
 //   0 Cyberpunk: the thread is open; the lead asks docs (Bo) something, and Bo
 //     (idle in the lounge) turns to working at step 1: the working row, then
 //     typing at his desk with a made-up terminal run
-//   2 Starship: Bo's helper is hired and takes a desk
-//   3 Retro: Ada needs approval and walks up; 4: her card opens
-//   5 Holiday: the helper posts a result with a link
-//   6 Dark: the approval clears, Bo goes for coffee
-//   7 Light: a short hold
+//   2 Dark: Bo's helper is hired and takes a desk
+//   3 Night office: Ada needs approval and walks up; 4: her card opens
+//   5 Starship: the helper posts a result with a link
+//   6 the approval clears, Bo goes for coffee
+//   7 a short hold
 const PATCHES = [
   { hidden: ["d6"], status: { d4: "idle", d3: "working" }, card: null, dock: "demo-docs-limits", theme: "cyberpunk" }, // 0
   { status: { d4: "working" } }, // 1
-  { hidden: [], status: { d6: "working" }, theme: "starship" }, // 2
-  { status: { d3: "blocked" }, theme: "retro" }, // 3
+  { hidden: [], status: { d6: "working" }, theme: "dark" }, // 2
+  { status: { d3: "blocked" }, theme: "night" }, // 3
   { card: "d3" }, // 4
-  { theme: "holiday" }, // 5
-  { status: { d3: "working", d4: "idle" }, card: null, theme: "dark" }, // 6
-  { theme: "light" }, // 7
+  { theme: "starship" }, // 5
+  { status: { d3: "working", d4: "idle" }, card: null }, // 6
+  { }, // 7
 ];
 
 export const DEMO_STEP_COUNT = PATCHES.length;

@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
+import { demoStep, parseStepCommand } from "./demo-steps.js";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
@@ -258,6 +259,10 @@ export default class Office extends View {
           }
           if (command === "floor") this.toggleFloor();
           else if (command === "theme-next") this.nextThemeId();
+          else if (parseStepCommand(command) !== undefined) {
+            // The demo floor's script (demo-steps.js); nothing happens on a real floor.
+            if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
+          }
           else if (command.startsWith("theme-") && hasTheme(command.slice(6))) setShared("office.theme", command.slice(6));
           cx2.notify();
         }
@@ -441,8 +446,24 @@ export default class Office extends View {
     };
   }
 
+  // The demo script: when the step changes, open or close the card and the
+  // docked thread to match. Only the demo floor ever has a step.
+  followDemoStep() {
+    if (!demoOn()) return;
+    const n = shared("office.demo.step");
+    const step = typeof n === "number" ? demoStep(n) : null;
+    const key = step ? n : null;
+    if (key === this.demoStepSeen) return;
+    this.demoStepSeen = key;
+    if (!step) return;
+    this.selected = step.card;
+    setShared("office.threadDockedOn", step.dock);
+    if (step.dock) setShared("office.threadChosen", step.dock);
+  }
+
   tick(cx) {
     this.ensure();
+    this.followDemoStep();
     if (this.clocks) {
       const people = this.peopleNow();
       this.clocks.observe(people.map((person) => ({

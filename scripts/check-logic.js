@@ -1050,3 +1050,25 @@ console.log("themes ok");
   }
   console.log("threads ok");
 }
+
+{
+  const { demoStep, parseStepCommand, DEMO_STEP_COUNT } = await import("../mods/office/demo-steps.js");
+  assert.equal(demoStep(-1), null);
+  assert.equal(demoStep(DEMO_STEP_COUNT), null);
+  assert.equal(demoStep("1"), null, "only whole numbers are steps");
+  const s0 = demoStep(0);
+  assert.deepEqual([s0.hidden, s0.status, s0.card, s0.dock], [["d6"], { d3: "working" }, null, null]);
+  assert.equal(demoStep(1).status.d1, "done", "a step keeps what earlier steps set");
+  assert.equal(demoStep(2).status.d3, "blocked");
+  assert.equal(demoStep(3).card, "d3");
+  assert.deepEqual(demoStep(4).hidden, [], "the hire puts the new person on the floor");
+  assert.equal(demoStep(4).card, null, "and closes the card");
+  assert.equal(demoStep(5).status.d3, "working");
+  assert.equal(demoStep(6).dock, "demo-rate-limits");
+  assert.equal(demoStep(6).status.d1, "done");
+  assert.equal(parseStepCommand("demo-step-3"), 3);
+  assert.equal(parseStepCommand("demo-step-off"), null);
+  assert.equal(parseStepCommand("demo-step-x"), undefined);
+  assert.equal(parseStepCommand("theme-dark"), undefined);
+  console.log("demo steps ok");
+}

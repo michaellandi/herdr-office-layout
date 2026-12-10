@@ -514,6 +514,8 @@ function memberColor(thread, from) {
   if (from === "you") return neon() ? statusOf("blocked").fg : statusOf("done").fg;
   const order = [thread?.from, ...(thread?.members || [])].filter((a, n, all) => a && a !== "you" && all.indexOf(a) === n);
   const at = order.indexOf(from);
+  // Without a frame there are no bar colours: use the person's own body colour.
+  if (!frameOf()) return castBody(String(speaker(from).art || "").replace(/-sit$/, ""));
   return bar(at >= 0 ? at : fnv(String(from)));
 }
 
@@ -871,9 +873,13 @@ function workingRow(view, chosen) {
   // delay, so the middle dot runs the other way round, which staggers them.
   return h_flex().id("thread-working").flex_none().w_full().h(20).gap(6).items_center().pl(4)
     .child(h_flex().flex_none().gap(3).items_center().children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
-    .child(h_flex().min_w(0).gap(4).items_center()
-      .child(div().min_w(0).truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
-      .child(h_flex().flex_none().gap(3).items_center().children([0, 1, 2].map((k) => div().id(`working-dot-${k}`).flex_none().size(4).rounded(2).bg(ink)
+    // The label and the dots share one fixed-height row, centred. Lowercase
+    // text centres on its x-height, which sits about a pixel below the middle
+    // of its line box, so the dots move down 2 px (centre 1 px) to match;
+    // uppercase (console) centres on its cap height, the line box middle.
+    .child(h_flex().min_w(0).h(16).gap(4).items_center()
+      .child(div().min_w(0).h(16).flex().items_center().truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
+      .child(h_flex().flex_none().h(16).gap(3).items_center().when(f !== "console", (el) => el.pt(2)).children([0, 1, 2].map((k) => div().id(`working-dot-${k}`).flex_none().size(4).rounded(2).bg(ink)
         .loop("opacity", k === 1 ? { from: 1, to: 0.3, period: 1100 } : { from: 0.3, to: 1, period: k === 0 ? 1100 : 1300 })))));
 }
 

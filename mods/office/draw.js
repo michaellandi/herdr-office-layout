@@ -861,6 +861,8 @@ const messagesList = (view, chosen, start) => {
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
+  // The demo floor has no real agents to type into, so a note that it does not is noise.
+  const quiet = sendOn || shared("office.demo") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
     .child(h_flex().gap(consoleFrame() ? 0 : 8).when(consoleFrame(), (el) => el.items_stretch()).when(!consoleFrame(), (el) => el.items_center())
@@ -882,7 +884,7 @@ function replyBox(view) {
       .when(!consoleFrame() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
-    .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
+    .when(!!view.threadNote || !quiet, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
 

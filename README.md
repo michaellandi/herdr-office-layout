@@ -39,15 +39,32 @@ You need the [Herdr desktop app](https://herdr.dev/download/) (open it once so `
 ```sh
 git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
-home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$home/layouts" "$home/mods"
-cp layouts/office.json layouts/office.svg "$home/layouts/"
-cp -R mods/office mods/office-peek "$home/mods/"
-herdr-app check "$home/mods/office"
+scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'
 ```
 
-Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders removes it; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+The script links the checkout into `~/.config/herdr-app` (or `$HERDR_APP_HOME`): `layouts/office.json`, `layouts/office.svg`, `mods/office` and `mods/office-peek`. It never overwrites anything. A real file or folder in the way is moved to `<name>.bak-<date>` first. Run it again at any time; it only reports what is already linked.
+
+Switch back with Ctrl+Shift+L. `scripts/install.sh --uninstall` removes the links and puts the newest backup back; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+
+## Update
+
+```sh
+cd herdr-office-layout
+git pull
+scripts/install.sh --reload
+```
+
+`--reload` loads the new code in the open window by switching to another layout and back (your terminals keep running). Herdr sees changes to the linked layout file at once, but not to a linked mod folder, so without `--reload` the new version shows the next time you switch layouts or restart Herdr. The version is in `mods/office/mod.json`, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
+
+Your own things are kept outside the checkout, so an update does not touch them:
+
+- **Switches** (Answer for me, End extra helpers) are in the ◐ menu, kept in Herdr's shared documents.
+- **Your themes** go in `~/.config/herdr-app/office-themes/` (see [themes](mods/office/themes/README.md)).
+- **Looks, desk order, the lounge, the punch clock and card permissions** are in the mod's local storage in `~/.config/herdr-app/data/office/`.
+- **Window sizes and which columns are shown** are kept by Herdr in `layouts/.state/`.
+
+Want your own layout instead (a different arrangement, extra panels)? Duplicate it with `herdr-app do layout.clone '{"name":"office","as":"my-office"}'`. A clone is yours and is never updated, but it still uses the office mod, so the mod updates as above.
 
 ## Using it
 
@@ -83,27 +100,28 @@ Who gets a message: the thread's owner plus anyone it `@mentions`; `@all` (or `-
 
 ## Answering for you
 
-Off by default. Set `"send": true` on the floor block in `layouts/office.json` and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent.
+Off by default. Turn on **Answer for me** in the ◐ menu and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An existing `"send": true` on the floor block is picked up once, the first time the office starts after the update.
 
 ## Permissions
 
-An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them with `"enforce": "end"`), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
+An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in the ◐ menu), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
 
 ## Settings
 
-| Prop | Where | Default | Effect |
+| Setting | Where | Default | Effect |
 | --- | --- | --- | --- |
-| `send` | floor block, `layouts/office.json` | `false` | card buttons type answers into agents |
-| `demo` | floor block | `false` | draws a made-up floor |
-| `enforce` | floor block | `"show"` | `"end"` removes helpers started against their parent's permissions |
+| Answer for me (`office.send`) | ◐ menu | off | card buttons type answers into agents |
+| End extra helpers (`office.enforce`) | ◐ menu | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
+| `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 
-Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
+The `send` and `enforce` props on the floor block in `layouts/office.json` are only the starting values, used when the switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
 
 ## Demo floor
 
 `layouts/office-demo.json` draws seven made-up agents in two spaces. It reads no screen, runs no `git` or `ps`, sends nothing and focuses nothing, so it is safe to screenshot (the panes under the floor still show your real terminals, so crop to the floor). The screenshots above are this floor.
 
 ```sh
+home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 cp layouts/office-demo.json layouts/office-demo.svg "$home/layouts/"
 herdr-app do layout.switch '{"name":"office-demo"}'
 ```

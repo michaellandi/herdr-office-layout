@@ -344,8 +344,10 @@ const KIND_COLOR = {
 // hovered, the full URL as the tooltip, a click opens it.
 // A line with links is drawn as one wrapping paragraph: each word is its own
 // piece in a wrapping row (GPUI cannot wrap mixed text and elements as one
-// run), links stay one piece, and a piece wider than the box (a long URL or
-// path) shrinks and is cut with an ellipsis instead of running out of it.
+// run). A link is split into pieces at its break points (urlChunks), and the
+// pieces wrap like words, so a long link is shown in full. Only a plain word
+// longer than the box, or a link piece wider than the column, shrinks and is
+// cut with an ellipsis instead of running out of it.
 const URL_CHUNK = 20;
 function urlChunks(url) {
   // Where a reader expects a link to break: after a slash (not inside the

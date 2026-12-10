@@ -346,6 +346,24 @@ const KIND_COLOR = {
 // piece in a wrapping row (GPUI cannot wrap mixed text and elements as one
 // run), links stay one piece, and a piece wider than the box (a long URL or
 // path) shrinks and is cut with an ellipsis instead of running out of it.
+const URL_CHUNK = 20;
+function urlChunks(url) {
+  const out = [];
+  let acc = "";
+  for (const seg of String(url).split(/(?<=[^/:]\/)/)) {
+    for (let i = 0; i < seg.length; i += URL_CHUNK) {
+      const bit = seg.slice(i, i + URL_CHUNK);
+      if (acc && acc.length + bit.length > URL_CHUNK) {
+        out.push(acc);
+        acc = "";
+      }
+      acc += bit;
+    }
+  }
+  if (acc) out.push(acc);
+  return out;
+}
+
 const TOKENS = new Map();
 function linkTokens(text) {
   const key = String(text);
@@ -354,7 +372,13 @@ function linkTokens(text) {
   const toks = [];
   for (const p of splitLinks(key)) {
     if (p.url) {
-      toks.push({ text: p.url, url: p.url, space: false });
+      // A link is drawn in short pieces that break after a slash (or every
+      // 20 characters, narrow enough for the console frame's docked column), so a long one wraps inside the box instead of being
+      // cut: a cut link left a gap before the text right after it. The
+      // scheme stays with the host (no break after "//").
+      const parts = urlChunks(p.url);
+      const u = toks.filter((t) => t.url && t.chunk === 0).length;
+      parts.forEach((c, j) => toks.push({ text: c, url: p.url, u, space: false, chunk: j, last: j === parts.length - 1 }));
       continue;
     }
     for (const bit of p.text.split(/(\s+)/)) {
@@ -382,46 +406,48 @@ function linkedText(view, text, id) {
   const groups = [];
   for (const t of toks) {
     const last = groups[groups.length - 1];
-    if (last && !last.space) last.toks.push(t);
+    if (last && !last.space && !(t.url && t.chunk > 0)) last.toks.push(t);
     else groups.push({ toks: [t], space: false });
     groups[groups.length - 1].space = t.space;
   }
   // The space after a word is a real one, drawn by the font as part of the
   // word (a no-break space, so it is not trimmed), so the gaps match a plain
-  // line exactly. After a link it is a text piece of its own, so the link's
-  // underline stops at the link.
+  // line exactly. After a link it is a margin as wide as the font's space, so
+  // the link's underline stops at the link. A link's pieces share one hover,
+  // so the whole link underlines together.
   const SP = "\u00a0";
   const words = (t, k, spaced) => (t.url
-    ? linkPart(view, t.url, `${id}-${k}`)
+    ? linkPart(view, t.url, `${id}-${k}`, t.text, `link-${safeId(id)}-u${t.u}`)
     : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(spaced ? t.text + SP : t.text));
   let k = 0;
   return h_flex().w_full().min_w(0).flex_wrap().items_start()
     .children(groups.map((g) => {
-      const long = g.toks.some((t) => t.url || t.text.length > 32);
+      // Only a plain word longer than the box can be is cut; links wrap.
+      const long = g.toks.some((t) => !t.url && t.text.length > 32);
       const lastUrl = !!g.toks[g.toks.length - 1].url;
       const pieces = g.toks.map((t, n) => {
         const el = words(t, k++, g.space && n === g.toks.length - 1 && !t.url);
-        return g.toks.length === 1 ? el : t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
+        return g.toks.length === 1 ? el : !t.url && t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
       });
-      // After a link the space is a margin as wide as the font's space (about
-      // 4.2 px here), not a separate piece: a link alone in its group is what
-      // lets it shrink and be cut with an ellipsis instead of overrunning the
-      // box (a link and a space piece together did not shrink).
-      const one = pieces.length === 1 ? pieces[0] : h_flex().min_w(0).items_start().children(pieces);
+      const one = pieces.length === 1 ? pieces[0] : h_flex().items_start().children(pieces);
+      // Safety net for a column narrower than a link piece: it may shrink and
+      // be cut, rather than run out of the box.
+      if (!long && g.toks.some((t) => t.url)) return one.min_w(0).when(pieces.length === 1, (el) => el.truncate()).when(g.space && lastUrl, (el) => el.mr(SPACE_PX));
       return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()))
         .when(g.space && lastUrl, (el) => el.mr(SPACE_PX));
     }));
 }
 
-function linkPart(view, url, id) {
+function linkPart(view, url, id, label = url, hoverKey = null) {
   const key = `link-${safeId(id)}`;
-  const hot = view.hoverLink === key;
+  const hk = hoverKey || key;
+  const hot = view.hoverLink === hk;
   return stop(div().id(key).cursor_pointer().text_size(ts("sm")).line_height(1.45).text_color(statusOf("done").fg)
     .when(hot, (el) => el.underline())
     .tooltip(url)
-    .on_hover((on, cx) => view.setHoverLink(on ? key : null, cx))
+    .on_hover((on, cx) => view.setHoverLink(on ? hk : null, cx))
     .on_click((_e, cx) => view.openLink(url, cx))
-    .child(url));
+    .child(label));
 }
 
 // Message text as written: a line break is a line break, a blank line a gap,

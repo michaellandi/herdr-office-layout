@@ -342,11 +342,44 @@ const KIND_COLOR = {
 
 // Text with its http(s) links drawn as links: accent colour, underlined while
 // hovered, the full URL as the tooltip, a click opens it.
+// A line with links is drawn as one wrapping paragraph: each word is its own
+// piece in a wrapping row (GPUI cannot wrap mixed text and elements as one
+// run), links stay one piece, and a piece wider than the box (a long URL or
+// path) shrinks and is cut with an ellipsis instead of running out of it.
+const TOKENS = new Map();
+function linkTokens(text) {
+  const key = String(text);
+  const hit = TOKENS.get(key);
+  if (hit) return hit;
+  const toks = [];
+  for (const p of splitLinks(key)) {
+    if (p.url) {
+      toks.push({ text: p.url, url: p.url, space: false });
+      continue;
+    }
+    for (const bit of p.text.split(/(\s+)/)) {
+      if (!bit) continue;
+      if (/^\s+$/.test(bit)) {
+        if (toks.length) toks[toks.length - 1].space = true;
+        continue;
+      }
+      toks.push({ text: bit, space: false });
+    }
+  }
+  if (TOKENS.size > 400) TOKENS.delete(TOKENS.keys().next().value);
+  TOKENS.set(key, toks);
+  return toks;
+}
+
 function linkedText(view, text, id) {
-  const parts = splitLinks(text);
-  if (!parts.some((p) => p.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
-  return h_flex().w_full().flex_wrap().items_start()
-    .children(parts.map((p, i) => (p.url ? linkPart(view, p.url, `${id}-${i}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(p.text))));
+  const toks = linkTokens(text);
+  if (!toks.some((t) => t.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
+  return h_flex().w_full().min_w(0).flex_wrap().items_start()
+    .children(toks.map((t, i) => {
+      const long = t.url || t.text.length > 32;
+      const piece = t.url ? linkPart(view, t.url, `${id}-${i}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(t.text);
+      return piece.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).truncate()).when(t.space, (el) => el.mr(4));
+    }));
 }
 
 function linkPart(view, url, id) {
@@ -830,26 +863,39 @@ function jumpButton(view, chosen) {
   const n = (view.unseen && view.unseen[chosen.id]) || 0;
   const label = n > 0 ? `${n} new` : null;
   const tip = n > 0 ? `Jump to the newest (${n} new)` : "Jump to the newest";
-  const button = skinKey(h_flex().id("thread-jump").tooltip(tip).on_click((_e, cx) => view.jumpToNewest(cx)), { color: C.accent, under: C.card, h: 28, px: label ? 12 : 8 },
-    (sk) => [svg("mods/office/arrow-down.svg").size(14).text_color(sk.ink), ...(label ? [skinText(sk, label, "xs", 800)] : [])],
-    (el) => el.h(28).px(label ? 12 : 7).gap(5).items_center().rounded(14).bg(C.card).border(1).border_color(C.accent).shadow_md().cursor_pointer()
-      .hover((x) => x.bg(C.hover))
-      .child(svg("mods/office/arrow-down.svg").size(14).text_color(C.accent))
-      .when(!!label, (e2) => e2.child(div().text_size(ts("xs")).font_weight(800).text_color(C.accent).child(label))));
-  return h_flex().id("thread-jump-wrap").absolute().left(0).right(0).bottom(10).justify_center()
+  const f = frameOf()?.frame;
+  // A solid button of its own, never see-through, so it cannot read as part of
+  // a message: 32 px round, or a pill with the count.
+  const ink = f === "console" ? C.accentInk : f === "crt" ? bar(0) : C.accent;
+  const fill = f === "console" ? C.accent : f === "crt" ? "#0c0903" : C.card;
+  const edge = f === "crt" ? bar(0) : C.accent;
+  const button = h_flex().id("thread-jump").relative().h(32).min_w(32).px(label ? 12 : 0).gap(6).items_center().justify_center().cursor_pointer()
+    .bg(fill).border(f === "console" ? 0 : 1).border_color(edge).shadow_md()
+    .when(f === "neon", (el) => el.rounded(0))
+    .when(f === "crt", (el) => el.rounded(6))
+    .when(f !== "neon" && f !== "crt", (el) => el.rounded(16))
+    .hover((x) => x.bg(f === "console" ? C.ink : C.hover))
+    .tooltip(tip)
+    .on_click((_e, cx) => view.jumpToNewest(cx))
+    .child(svg("mods/office/arrow-down.svg").size(16).text_color(ink))
+    .when(!!label, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(ink).when(f === "neon" || f === "crt", (e2) => e2.font_family(MONO)).child(label)))
+    .when(f === "neon", (el) => el.child(cutCorner(edge, C.card, 8)));
+  return h_flex().id("thread-jump-wrap").absolute().left(0).right(0).bottom(14).justify_center()
     .opacity(view.jumpLit ? 1 : 0).transition("opacity", 180)
-    .child(button);
+    .child(stop(button));
 }
 
 const messagesArea = (view, chosen) => {
   const { start } = view.messageWindow(chosen);
-  return div().relative().flex_1().min_h(0).w_full()
+  // A flex column that takes the space left between the header and the reply
+  // box, so the list fills it and the jump button sits at its bottom edge.
+  return v_flex().id("thread-messages-area").relative().flex_1().min_h(0).w_full().overflow_hidden()
     .child(messagesList(view, chosen, start))
     .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen)));
 };
 
 const messagesList = (view, chosen, start) => {
-  return stop(v_flex().id("thread-messages").size_full().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))

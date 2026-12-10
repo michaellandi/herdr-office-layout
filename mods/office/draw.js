@@ -374,11 +374,26 @@ function linkTokens(text) {
 function linkedText(view, text, id) {
   const toks = linkTokens(text);
   if (!toks.some((t) => t.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
+  // Pieces with no space between them ("(" + link + "):") wrap together.
+  const groups = [];
+  for (const t of toks) {
+    const last = groups[groups.length - 1];
+    if (last && !last.space) last.toks.push(t);
+    else groups.push({ toks: [t], space: false });
+    groups[groups.length - 1].space = t.space;
+  }
+  const piece = (t, k) => (t.url ? linkPart(view, t.url, `${id}-${k}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(t.text));
+  let k = 0;
   return h_flex().w_full().min_w(0).flex_wrap().items_start()
-    .children(toks.map((t, i) => {
-      const long = t.url || t.text.length > 32;
-      const piece = t.url ? linkPart(view, t.url, `${id}-${i}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(t.text);
-      return piece.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).truncate()).when(t.space, (el) => el.mr(4));
+    .children(groups.map((g) => {
+      const long = g.toks.some((t) => t.url || t.text.length > 32);
+      const one = g.toks.length === 1
+        ? piece(g.toks[0], k++)
+        : h_flex().items_start().children(g.toks.map((t) => {
+          const el = piece(t, k++);
+          return t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
+        }));
+      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(g.toks.length === 1, (e2) => e2.truncate())).when(g.space, (el) => el.mr(4));
     }));
 }
 

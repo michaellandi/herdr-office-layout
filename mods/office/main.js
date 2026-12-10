@@ -105,6 +105,7 @@ export default class Office extends View {
     this.docked = given.docked === true;
     // The Threads view: which conversation to open on (screenshots, links).
     this.threadId = typeof given.thread === "string" ? given.thread : null;
+    this.pinnedThread = !!this.threadId;
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
     this.width = 1200;
@@ -1923,6 +1924,9 @@ export default class Office extends View {
   // The chosen thread is shared, so the docked tab and the floating window
   // (separate views) open on the same one.
   chosenId() {
+    // A view opened on a thread (the thread prop, as a test or screenshot
+    // layout does) keeps to its own pick instead of the shared one.
+    if (this.pinnedThread) return this.threadId;
     return shared("office.threadChosen") || this.threadId;
   }
 

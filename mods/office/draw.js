@@ -19,6 +19,7 @@ import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
+import { workingLabel } from "./working.js";
 import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -341,11 +342,68 @@ const KIND_COLOR = {
 
 // Text with its http(s) links drawn as links: accent colour, underlined while
 // hovered, the full URL as the tooltip, a click opens it.
+// A line with links is drawn as one wrapping paragraph: each word is its own
+// piece in a wrapping row (GPUI cannot wrap mixed text and elements as one
+// run), links stay one piece, and a piece wider than the box (a long URL or
+// path) shrinks and is cut with an ellipsis instead of running out of it.
+const TOKENS = new Map();
+function linkTokens(text) {
+  const key = String(text);
+  const hit = TOKENS.get(key);
+  if (hit) return hit;
+  const toks = [];
+  for (const p of splitLinks(key)) {
+    if (p.url) {
+      toks.push({ text: p.url, url: p.url, space: false });
+      continue;
+    }
+    for (const bit of p.text.split(/(\s+)/)) {
+      if (!bit) continue;
+      if (/^\s+$/.test(bit)) {
+        if (toks.length) toks[toks.length - 1].space = true;
+        continue;
+      }
+      toks.push({ text: bit, space: false });
+    }
+  }
+  if (TOKENS.size > 400) TOKENS.delete(TOKENS.keys().next().value);
+  TOKENS.set(key, toks);
+  return toks;
+}
+
 function linkedText(view, text, id) {
-  const parts = splitLinks(text);
-  if (!parts.some((p) => p.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
-  return h_flex().w_full().flex_wrap().items_start()
-    .children(parts.map((p, i) => (p.url ? linkPart(view, p.url, `${id}-${i}`) : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(p.text))));
+  const toks = linkTokens(text);
+  if (!toks.some((t) => t.url)) return div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(String(text));
+  // Pieces with no space between them ("(" + link + "):") wrap together.
+  const groups = [];
+  for (const t of toks) {
+    const last = groups[groups.length - 1];
+    if (last && !last.space) last.toks.push(t);
+    else groups.push({ toks: [t], space: false });
+    groups[groups.length - 1].space = t.space;
+  }
+  // The space after a word is a real one, drawn by the font as part of the
+  // word (a no-break space, so it is not trimmed), so the gaps match a plain
+  // line exactly. After a link it is a text piece of its own, so the link's
+  // underline stops at the link.
+  const SP = "\u00a0";
+  const words = (t, k, spaced) => (t.url
+    ? linkPart(view, t.url, `${id}-${k}`)
+    : div().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(spaced ? t.text + SP : t.text));
+  const space = () => div().flex_none().text_size(ts("sm")).line_height(1.45).child(SP);
+  let k = 0;
+  return h_flex().w_full().min_w(0).flex_wrap().items_start()
+    .children(groups.map((g) => {
+      const long = g.toks.some((t) => t.url || t.text.length > 32);
+      const lastUrl = !!g.toks[g.toks.length - 1].url;
+      const pieces = g.toks.map((t, n) => {
+        const el = words(t, k++, g.space && n === g.toks.length - 1 && !t.url);
+        return g.toks.length === 1 ? el : t.url || t.text.length > 32 ? el.min_w(0).truncate() : el.flex_none();
+      });
+      if (g.space && lastUrl) pieces.push(space());
+      const one = pieces.length === 1 ? pieces[0] : h_flex().items_start().children(pieces);
+      return one.when(!long, (el) => el.flex_none()).when(long, (el) => el.min_w(0).when(pieces.length === 1, (e2) => e2.truncate()));
+    }));
 }
 
 function linkPart(view, url, id) {
@@ -437,11 +495,11 @@ function messageBubble(view, m, i, thread) {
   const who = speaker(m.from);
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
-  return h_flex().id(`msg-${i}`).w_full().gap(10).items_start()
-    .child(div().flex_none().size(30).rounded(15).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
-      .when(!!who.art, (el) => el.child(image(art(who.art)).w(26).h(30)))
+  return h_flex().id(`msg-${i}`).w_full().gap(6).items_start()
+    .child(div().flex_none().size(26).rounded(13).bg(C.chip).overflow_hidden().flex().items_center().justify_center()
+      .when(!!who.art, (el) => el.child(image(art(who.art)).w(22).h(26)))
       .when(!who.art, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child("you"))))
-    .child(v_flex().flex_1().min_w(0).gap(4).p(10).rounded(10)
+    .child(v_flex().flex_1().min_w(0).gap(4).px(9).py(10).rounded(10)
       .bg(isResult ? C.chip : C.bubble).border(1).border_color(isResult ? resultColor : C.line)
       .child(h_flex().gap(8).items_center()
         .child(consoleFrame()
@@ -465,6 +523,8 @@ function memberColor(thread, from) {
   if (from === "you") return neon() ? statusOf("blocked").fg : statusOf("done").fg;
   const order = [thread?.from, ...(thread?.members || [])].filter((a, n, all) => a && a !== "you" && all.indexOf(a) === n);
   const at = order.indexOf(from);
+  // Without a frame there are no bar colours: use the person's own body colour.
+  if (!frameOf()) return castBody(String(speaker(from).art || "").replace(/-sit$/, ""));
   return bar(at >= 0 ? at : fnv(String(from)));
 }
 
@@ -498,7 +558,7 @@ function crtRow(view, m, i, thread) {
   const who = speaker(m.from);
   const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
   const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
-  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(10).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
+  return v_flex().id(`msg-${i}`).w_full().gap(3).pl(8).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
     .child(h_flex().gap(8).items_center()
       .child(div().min_w(0).truncate().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(amber).child(`${mine ? "<" : ">"} ${String(who.plain || who.label).toUpperCase()}`))
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).font_weight(m.kind === "result" || failed ? 800 : 500).text_color(failed ? C.bad : amber).child(`[${word}]`))
@@ -517,7 +577,7 @@ function neonRow(view, m, i, thread) {
   const col = memberColor(thread, m.from);
   const who = speaker(m.from);
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
-  const inner = v_flex().relative().min_w(0).gap(4).px(10).py(8).border(1).border_color(col)
+  const inner = v_flex().relative().min_w(0).gap(4).px(9).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
       .child(glitch(name, col, "md"))
       .child(div().flex_1())
@@ -530,7 +590,7 @@ function neonRow(view, m, i, thread) {
   // The indent is a spacer beside it, and the box takes the rest (flex_1,
   // min_w(0)), so both edges stay inside the frame on either side.
   const box = inner.flex_1().bg(alpha(col, "12"));
-  const gap = div().flex_none().w(36);
+  const gap = div().flex_none().w(14);
   return h_flex().id(`msg-${i}`).w_full().items_start()
     .when(mine, (el) => el.child(gap).child(box))
     .when(!mine, (el) => el.child(box).child(gap));
@@ -806,19 +866,90 @@ const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child
 // real end (the box's own padding and gap would be left out of view).
 // Only the newest messages are drawn (view.messageWindow), with a row that
 // shows older ones, so a long thread stays inside Herdr's render budget.
+// "Bo and mentions are working…": who the latest message went to and has been
+// working since. A dot per member in their colour, the label, then three
+// pulsing dots (native frames, so no render work while they pulse).
+function workingRow(view, chosen) {
+  const who = view.workingFor(chosen);
+  const names = who.map((a) => String(speaker(a).plain || a));
+  const f = frameOf()?.frame;
+  const mono = f === "neon" || f === "crt";
+  const ink = f === "crt" ? bar(0) : f === "neon" ? bar(1) : C.dim;
+  // Uppercase only in the console frame.
+  const text = f === "console" ? workingLabel(names).toUpperCase() : workingLabel(names);
+  // Three dots right after the label, each pulsing between 30% and 100%
+  // opacity with a native loop (no timer, no renders). A loop has no start
+  // delay, so the middle dot runs the other way round, which staggers them.
+  return h_flex().id("thread-working").flex_none().w_full().h(20).gap(6).items_center().pl(4)
+    // The speaker dots sit on the same centre line as the pulsing dots.
+    .child(h_flex().flex_none().h(16).gap(3).items_center().when(f !== "console", (el) => el.pt(2)).children(who.slice(0, 4).map((a) => div().flex_none().size(8).rounded(4).bg(memberColor(chosen, a)))))
+    // The label and the dots share one fixed-height row, centred. Lowercase
+    // text centres on its x-height, which sits about a pixel below the middle
+    // of its line box, so the dots move down 2 px (centre 1 px) to match;
+    // uppercase (console) centres on its cap height, the line box middle.
+    .child(h_flex().min_w(0).h(16).gap(4).items_center()
+      .child(div().min_w(0).h(16).flex().items_center().truncate().text_size(ts("xs")).font_weight(600).text_color(ink).when(mono, (el) => el.font_family(MONO)).child(text))
+      .child(h_flex().flex_none().h(16).gap(3).items_center().when(f !== "console", (el) => el.pt(2)).children([0, 1, 2].map((k) => div().id(`working-dot-${k}`).flex_none().size(4).rounded(2).bg(ink)
+        .loop("opacity", k === 1 ? { from: 1, to: 0.3, period: 1100 } : { from: 0.3, to: 1, period: k === 0 ? 1100 : 1300 })))));
+}
+
+// Jump to newest: one floating button over the bottom of the list, drawn only
+// while the list is not at its end. Shows "↓ N new" when messages came in
+// while scrolled up.
+function jumpButton(view, chosen) {
+  const n = (view.unseen && view.unseen[chosen.id]) || 0;
+  const label = n > 0 ? `${n} new` : null;
+  const tip = n > 0 ? `Jump to the newest (${n} new)` : "Jump to the newest";
+  const f = frameOf()?.frame;
+  // A solid button of its own, never see-through, so it cannot read as part of
+  // a message: 32 px round, or a pill with the count.
+  const ink = f === "console" ? C.accentInk : f === "crt" ? bar(0) : C.accent;
+  const fill = f === "console" ? C.accent : f === "crt" ? "#0c0903" : C.card;
+  const edge = f === "crt" ? bar(0) : C.accent;
+  const button = h_flex().id("thread-jump").relative().h(32).min_w(32).px(label ? 12 : 0).gap(6).items_center().justify_center().cursor_pointer()
+    .bg(fill).border(f === "console" ? 0 : 1).border_color(edge).shadow_md()
+    .when(f === "neon", (el) => el.rounded(0))
+    .when(f === "crt", (el) => el.rounded(6))
+    .when(f !== "neon" && f !== "crt", (el) => el.rounded(16))
+    .hover((x) => x.bg(f === "console" ? C.ink : C.hover))
+    .tooltip(tip)
+    .on_click((_e, cx) => view.jumpToNewest(cx))
+    .child(svg("mods/office/arrow-down.svg").size(16).text_color(ink))
+    .when(!!label, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(ink).when(f === "neon" || f === "crt", (e2) => e2.font_family(MONO)).child(label)))
+    .when(f === "neon", (el) => el.child(cutCorner(edge, C.card, 8)));
+  return h_flex().id("thread-jump-wrap").absolute().left(0).right(0).bottom(14).justify_center()
+    .opacity(view.jumpLit ? 1 : 0).transition("opacity", 180)
+    .child(stop(button));
+}
+
+// The list, then a zero-height anchor at its bottom edge that holds the jump
+// button (absolute, so it floats over the list just above the reply box). The
+// list stays a plain flex child of the thread's column: inside another box it
+// grew to its content and stopped scrolling.
 const messagesArea = (view, chosen) => {
   const { start } = view.messageWindow(chosen);
-  return stop(v_flex().id("thread-messages").flex_1().min_h(0).pt(14).px(14).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return [
+    messagesList(view, chosen, start),
+    div().id("thread-jump-anchor").relative().flex_none().w_full().h(0)
+      .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen))),
+  ];
+};
+
+const messagesList = (view, chosen, start) => {
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(12).px(7).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 40)} older (${start} hidden)`)))))
     .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .when(view.workingFor(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
     .child(div().id("thread-end").flex_none().h(4)));
 };
 
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
+  // The demo floor has no real agents to type into, so a note that it does not is noise.
+  const quiet = sendOn || shared("office.demo") === true;
   return v_flex().px(16).py(8).gap(4).border_t(1).border_color(C.line)
     .when(!!view.mention && view.mention.items.length > 0 && (view.mention.input || view.threadInput) === view.threadInput, (el) => el.child(mentionMenu(view, view.threadInput)))
     .child(h_flex().gap(consoleFrame() ? 0 : 8).when(consoleFrame(), (el) => el.items_stretch()).when(!consoleFrame(), (el) => el.items_center())
@@ -827,7 +958,7 @@ function replyBox(view) {
       .when(consoleFrame(), (el) => el.child(div().w(16).min_h(30).flex_none().rounded_l(15).bg(bar(0))))
       .child(stop(div().flex_1().min_w(0)
         .when(!!view.mentionFocus, (e2) => e2.track_focus(view.mentionFocus).on_key_down((e, cx) => view.mentionKey(e, cx)).on_key_up((e) => view.noteModifiers(e.modifiers)).on_modifiers_changed((e) => view.noteModifiers(e.modifiers ?? e)))
-        .child(Textarea.new(view.threadInput).id("thread-reply").py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+        .child(Textarea.new(view.threadInput).id("thread-reply").w_full().min_w(0).py(6).px(8).when(!consoleFrame() && !neon() && !crt(), (el) => el.rounded(6).border(1).border_color(C.line)).when(!!neon(), (el) => el.border(1).border_color(bar(1))).when(!!crt(), (el) => el.rounded(4).border(1).border_color(alpha(bar(0), "77"))).when(consoleFrame(), (el) => el.min_h(30).border(0)).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
       .when(consoleFrame(), (el) => el.child(stop(div().id("thread-send").flex_none().pl(12).pr(16).min_h(30).flex().items_center().rounded_r(15).bg(C.accent).cursor_pointer().hover((x) => x.bg(C.ink))
         .tooltip("Send (Enter)")
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().text_size(ts("xs")).font_weight(900).text_color(C.accentInk).child("SEND")))))
@@ -840,7 +971,7 @@ function replyBox(view) {
       .when(!consoleFrame() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
-    .when(!!view.threadNote || !sendOn, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
+    .when(!!view.threadNote || !quiet, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
 
@@ -922,7 +1053,7 @@ function threadsBody(view) {
           .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
           .child(deleteButton(view, armed, chosen)))
         .child(threadMeta(chosen)))
-      .child(messagesArea(view, chosen))
+      .children(messagesArea(view, chosen))
       .child(replyBox(view)))));
 }
 
@@ -930,7 +1061,7 @@ function threadsBody(view) {
 // and a press opens that thread full width with a back arrow to the list.
 export function drawThreadsDocked(view) {
   const list = threadsShared();
-  const chosen = view.withPending(list.find((t) => t.id === shared("office.threadDockedOn")) || null);
+  const chosen = view.withPending(list.find((t) => t.id === view.dockedId()) || null);
   const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
   if (!chosen) {
     const body = view.newForm
@@ -951,13 +1082,13 @@ export function drawThreadsDocked(view) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
       .child(threadMeta(chosen));
-    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).child(messagesArea(view, chosen)).child(replyBox(view));
+    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
   }
   const body = v_flex().size_full()
     .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(8).items_center().child(topic).child(status))
       .child(threadMeta(chosen)))
-    .child(messagesArea(view, chosen))
+    .children(messagesArea(view, chosen))
     .child(replyBox(view));
   return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
 }

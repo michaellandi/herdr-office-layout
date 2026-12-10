@@ -133,6 +133,8 @@ There is no implicit broadcast. A message goes to the thread's owner (unless the
 - **Docked.** The column is narrow, so it shows one thing at a time: the list, then a thread full width with a ← back arrow. Everything in it acts on the thread it shows.
 - **Floating window.** The pop-out button hides the column and opens a Herdr window (key `office-threads`) with the list beside the chosen thread. Drag it by any part that is not a control; it remembers where it was dropped. A grip in the bottom-right corner resizes it (560 × 360 up to 1800 × 1200), since Herdr windows have no resize option of their own: drag, and on release it reopens at the new size. Its dock button puts the column back.
 - **Reading.** A thread opens at its newest message and follows new ones unless you have scrolled up. Only the newest 40 messages are drawn, with **Show older** at the top, and a message over 24 lines folds with **Show all**. Line breaks, blank lines, `- ` bullets and `1.` or `(1)` numbered items are kept. http and https links are underlined on hover, show the full URL as a tooltip, and open in the browser; nothing else is ever opened, and trailing punctuation stays out of the link.
+- **Jump to newest.** While you are scrolled up, a small round button with a down arrow floats over the bottom of the list, in the theme's accent, and fades in. If messages came in meanwhile it says how many ("↓ 3 new"). A press scrolls to the end and clears the count; the button goes once you are at the end.
+- **Working.** Under the last message, a row says who is working on it: the members the latest message went to whose terminal has been working since it arrived ("Bo and mentions are working…"), with a dot in each one's colour and three pulsing dots. Someone drops off once they post in the thread or stop working. It says working, not typing, since it does not promise a reply.
 - **Replying.** The box at the bottom grows to five lines. Enter or the send button posts as you (`answer` when the thread is waiting, else `note`), Shift+Enter adds a line. The message shows at once and `office-say` runs behind it; if it fails, the message stays marked NOT SENT and its text goes back into the box. With `send` off the box says the message was saved, not delivered.
 - **Mentions.** `@` opens a list of who you can mention: the thread's members first, then every other live terminal, each with its tab (or, for a helper, its parent). More letters filter it, up and down move, Enter, Tab or a click inserts `@name `, Esc closes it.
 - **Rename.** Double-click the title, or press the pencil, then Enter (or click away) to save and Esc to cancel.
@@ -153,9 +155,8 @@ Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and i
 
 ## Screenshots still to take
 
-Taken so far: `docs/threads/window.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, the retaken `docs/themes/dark.png` and `docs/rail-arrows.png`. These need a click or typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
+Taken so far: `docs/threads/window.png`, `docs/threads/docked.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, `docs/themes/dark.png` and `docs/rail-arrows.png`. They come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with a Threads block pinned to a demo thread by its `thread` prop. These two need typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
 
-1. `docs/threads/docked.png`, Dark: the docked Threads column open on a demo thread beside the floor, with a few messages, one with a link and one with a bullet list.
-2. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
-3. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
-4. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.
+1. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+2. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
+3. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.

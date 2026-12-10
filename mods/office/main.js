@@ -1,6 +1,7 @@
 import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
+import { demoStep, parseStepCommand } from "./demo-steps.js";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
 import {
@@ -9,6 +10,7 @@ import {
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
+import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
 import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
@@ -103,6 +105,7 @@ export default class Office extends View {
     this.docked = given.docked === true;
     // The Threads view: which conversation to open on (screenshots, links).
     this.threadId = typeof given.thread === "string" ? given.thread : null;
+    this.pinnedThread = !!this.threadId;
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
     this.width = 1200;
@@ -165,7 +168,10 @@ export default class Office extends View {
       this.titleFocus = cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
       this.titleInput.on("submit", (_e, cx2) => this.finishRename(true, cx2));
       this.titleInput.on("blur", (_e, cx2) => this.finishRename(true, cx2));
-      this.threadInput = TextareaState.new({ placeholder: "reply to this thread", rows: 1 });
+      // A short placeholder: a text area cannot cut its placeholder with an
+      // ellipsis, and in a narrow column (the dock, the console frame's side
+      // bars) a long one was clipped mid-word against the Send button.
+      this.threadInput = TextareaState.new({ placeholder: "Reply…", rows: 1 });
       this.threadInput.set_auto_grow(1, 5);
       // The new-thread form: topic, who it is with (@names), a first message.
       this.newForm = null;
@@ -184,7 +190,20 @@ export default class Office extends View {
       // While a sent message is being chased, press scroll_to_item again until the
       // last row is really in view: a request is consumed once, after layout, and
       // is lost if the row was not laid out yet.
-      cx.timer.every(150, (cx2) => this.chaseNewest(cx2));
+      // The "jump to newest" button: shown while the list is not at its end,
+      // with a count of messages that came in meanwhile (per thread).
+      this.jumpShow = false;
+      this.jumpLit = false;
+      this.unseen = {};
+      // When this view first saw a terminal turn to working (for helpers, which
+      // carry no status time of their own).
+      this.workSeen = {};
+      this.workKey = "";
+      cx.timer.every(150, (cx2) => {
+        this.chaseNewest(cx2);
+        this.watchEnd(cx2);
+        this.watchWorking(cx2);
+      });
       this.replyPrev = "";
       this.shiftDown = false;
       this.modsLive = false;
@@ -244,6 +263,10 @@ export default class Office extends View {
           }
           if (command === "floor") this.toggleFloor();
           else if (command === "theme-next") this.nextThemeId();
+          else if (parseStepCommand(command) !== undefined) {
+            // The demo floor's script (demo-steps.js); nothing happens on a real floor.
+            if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
+          }
           else if (command.startsWith("theme-") && hasTheme(command.slice(6))) setShared("office.theme", command.slice(6));
           cx2.notify();
         }
@@ -427,8 +450,24 @@ export default class Office extends View {
     };
   }
 
+  // The demo script: when the step changes, open or close the card and the
+  // docked thread to match. Only the demo floor ever has a step.
+  followDemoStep() {
+    if (!demoOn()) return;
+    const n = shared("office.demo.step");
+    const step = typeof n === "number" ? demoStep(n) : null;
+    const key = step ? n : null;
+    if (key === this.demoStepSeen) return;
+    this.demoStepSeen = key;
+    if (!step) return;
+    this.selected = step.card;
+    setShared("office.threadDockedOn", step.dock);
+    if (step.dock) setShared("office.threadChosen", step.dock);
+  }
+
   tick(cx) {
     this.ensure();
+    this.followDemoStep();
     if (this.clocks) {
       const people = this.peopleNow();
       this.clocks.observe(people.map((person) => ({
@@ -1766,7 +1805,7 @@ export default class Office extends View {
     }
     const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
     const real = list.find((t) => t.id === c.id);
-    if (!real || (this.docked ? shared("office.threadDockedOn") !== c.id : this.chosenId() !== c.id)) return;
+    if (!real || (this.docked ? this.dockedId() !== c.id : this.chosenId() !== c.id)) return;
     const thread = this.withPending(real);
     const h = this.messagesScroll;
     // The end spacer after the messages (draw.js messagesArea) is the target.
@@ -1789,7 +1828,9 @@ export default class Office extends View {
     const n = thread.messages.length;
     const want = (this.olderShown && this.olderShown[thread.id]) || 40;
     const start = Math.max(0, n - want);
-    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) };
+    // The working row, when shown, sits before the end spacer.
+    const working = this.workingFor(thread).length ? 1 : 0;
+    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) + working };
   }
 
   showOlder(id, cx) {
@@ -1816,6 +1857,7 @@ export default class Office extends View {
       // A message the person just sent is scrolled to wherever the view was.
       go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 24;
       if (this.sentIn === thread.id) this.sentIn = null;
+      if (!go) this.unseen[thread.id] = (this.unseen[thread.id] || 0) + (count - this.scrolledCount);
     }
     if (this.scrolledFor !== thread.id && this.olderShown) this.olderShown = {};
     this.scrolledFor = thread.id;
@@ -1884,7 +1926,16 @@ export default class Office extends View {
 
   // The chosen thread is shared, so the docked tab and the floating window
   // (separate views) open on the same one.
+  // The thread the docked view shows; a view opened with a thread prop keeps
+  // to it (as a test or screenshot layout does).
+  dockedId() {
+    return this.pinnedThread ? this.threadId : shared("office.threadDockedOn");
+  }
+
   chosenId() {
+    // A view opened on a thread (the thread prop, as a test or screenshot
+    // layout does) keeps to its own pick instead of the shared one.
+    if (this.pinnedThread) return this.threadId;
     return shared("office.threadChosen") || this.threadId;
   }
 
@@ -1930,8 +1981,98 @@ export default class Office extends View {
   }
 
   // The thread the dialog is showing (the same pick drawThreads makes).
+  // Every tick: is the shown thread's list at its end (the same test as the
+  // follow code, 24 px of slack)? The button appears at opacity 0 and is lit on
+  // the next tick, so its transition fades it in.
+  watchEnd(cx) {
+    const t = this.currentThread();
+    let show = false;
+    if (t && this.scrolledFor === t.id) {
+      const h = this.messagesScroll;
+      const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 24;
+      // While a chase runs the view is on its way to the end: no button, and
+      // "at the end" keeps its last value until the chase is done.
+      let chasing = !!this.chase && this.chase.id === t.id;
+      // The list grew or shrank without a new message (the working row, a
+      // theme with other sizes, a fold): if the view was at the end, keep it
+      // there. A person scrolling moves the offset, not the content height.
+      const ch = Math.round(h.content_size().height);
+      if (!chasing && this.wasAtEnd && this.lastContentH && ch !== this.lastContentH && !atEnd) {
+        this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+        chasing = true;
+      }
+      this.lastContentH = ch;
+      if (!chasing) this.wasAtEnd = atEnd;
+      if (atEnd && this.unseen[t.id]) {
+        this.unseen[t.id] = 0;
+        cx.notify();
+      }
+      show = !atEnd && !chasing;
+    }
+    if (show !== this.jumpShow) {
+      this.jumpShow = show;
+      this.jumpLit = false;
+      cx.notify();
+    } else if (show && !this.jumpLit) {
+      this.jumpLit = true;
+      cx.notify();
+    }
+  }
+
+  // Status for the working row, from the data the floor already reads: an
+  // agent's status and since, else a terminal's status and the time this view
+  // saw it turn to working.
+  statusFor(address) {
+    const a = agents().find((x) => x.address === address);
+    if (a) return { status: a.status, since: Number.isFinite(a.since) ? a.since : this.workSeen[address] };
+    const t = terminals().find((x) => x && x.address === address);
+    if (!t) return null;
+    const status = typeof t.status === "string" ? t.status : t.status && t.status.state;
+    const since = Number.isFinite(t.status_ms) ? t.status_ms : this.workSeen[address];
+    return { status, since };
+  }
+
+  workingFor(thread) {
+    return thread ? workingMembers(thread, (a) => this.statusFor(a)) : [];
+  }
+
+  // Each tick: note who turned to working, and redraw when the row changes.
+  watchWorking(cx) {
+    const t = this.currentThread();
+    if (!t) return;
+    const now = Date.now();
+    for (const a of t.members || []) {
+      const st = this.statusFor(a);
+      const working = !!st && st.status === "working";
+      if (working && !this.workSeen[a]) this.workSeen[a] = now;
+      if (!working && this.workSeen[a]) delete this.workSeen[a];
+    }
+    const who = this.workingFor(this.withPending(t));
+    const key = `${t.id}:${who.join(",")}`;
+    if (key !== this.workKey) {
+      // The row appearing, changing or going changes the list's height without
+      // a new message. If the view was at the end, keep it there with the same
+      // chase as a new message (it is not counted as one).
+      const sameThread = typeof this.workKey === "string" && this.workKey.startsWith(`${t.id}:`);
+      this.workKey = key;
+      if (sameThread && this.wasAtEnd && this.scrolledFor === t.id) {
+        this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+      }
+      cx.notify();
+    }
+  }
+
+  jumpToNewest(cx) {
+    const t = this.currentThread();
+    if (!t) return;
+    this.unseen[t.id] = 0;
+    this.messagesScroll.scroll_to_item(this.messageWindow(t).endIndex);
+    this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };
+    cx.notify();
+  }
+
   currentThread() {
-    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: shared("office.threadDockedOn"), chosen: this.chosenId() });
+    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: this.dockedId(), chosen: this.chosenId() });
   }
 
   async threadAction(cx, args, ok) {

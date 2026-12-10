@@ -1027,5 +1027,48 @@ console.log("themes ok");
   assert.equal(T.recreatedOwner("t6", "t6"), "t6");
   const rec = T.makeThread({ id: "th-x", topic: "th-x", from: T.recreatedOwner("t38", "t6"), members: ["t38"] });
   assert.deepEqual([rec.from, rec.members], ["t6", ["t6", "t38"]], "recreated: parent owns, helper is a member");
+  {
+    const { workingMembers, workingLabel } = await import("../mods/office/working.js");
+    const th = { id: "th-w", from: "t6", members: ["t6", "t7", "t8", "t9"], messages: [{ from: "t6", kind: "ask", text: "go", at: 10000 }] };
+    const st = { t7: { status: "working", since: 10500 }, t8: { status: "working", since: 2000 }, t9: { status: "idle", since: 10500 }, t6: { status: "working", since: 10500 } };
+    const look = (a) => st[a] || null;
+    assert.deepEqual(workingMembers(th, look), ["t7"], "only recipients working since the message (not the sender, not long-running work, not idle)");
+    st.t8.since = 9500;
+    assert.deepEqual(workingMembers(th, look), ["t7", "t8"], "a second of clock slack");
+    const posted = { ...th, messages: [...th.messages, { from: "t7", kind: "status", text: "on it", at: 20000 }] };
+    st.t7.since = 21000;
+    st.t6.since = 20500;
+    st.t8.since = 9500;
+    assert.deepEqual(workingMembers(posted, look), ["t6"], "posting clears the poster; the new message goes to the others");
+    assert.deepEqual(workingMembers({ ...th, messages: [] }, look), [], "no messages, no row");
+    assert.deepEqual(workingMembers(th, (a) => (a === "t7" ? { status: "working", since: null } : null)), [], "unknown since does not count");
+    assert.equal(workingLabel([]), "");
+    assert.equal(workingLabel(["Bo"]), "Bo is working");
+    assert.equal(workingLabel(["Bo", "threads-ui"]), "Bo and threads-ui are working");
+    assert.equal(workingLabel(["Bo", "mentions", "Fen"]), "Bo, mentions and Fen are working");
+    assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working");
+  }
   console.log("threads ok");
+}
+
+{
+  const { demoStep, parseStepCommand, DEMO_STEP_COUNT } = await import("../mods/office/demo-steps.js");
+  assert.equal(demoStep(-1), null);
+  assert.equal(demoStep(DEMO_STEP_COUNT), null);
+  assert.equal(demoStep("1"), null, "only whole numbers are steps");
+  const s0 = demoStep(0);
+  assert.deepEqual([s0.hidden, s0.status, s0.card, s0.dock], [["d6"], { d3: "working" }, null, null]);
+  assert.equal(demoStep(1).status.d1, "done", "a step keeps what earlier steps set");
+  assert.equal(demoStep(2).status.d3, "blocked");
+  assert.equal(demoStep(3).card, "d3");
+  assert.deepEqual(demoStep(4).hidden, [], "the hire puts the new person on the floor");
+  assert.equal(demoStep(4).card, null, "and closes the card");
+  assert.equal(demoStep(5).status.d3, "working");
+  assert.equal(demoStep(6).dock, "demo-rate-limits");
+  assert.equal(demoStep(6).status.d1, "done");
+  assert.equal(parseStepCommand("demo-step-3"), 3);
+  assert.equal(parseStepCommand("demo-step-off"), null);
+  assert.equal(parseStepCommand("demo-step-x"), undefined);
+  assert.equal(parseStepCommand("theme-dark"), undefined);
+  console.log("demo steps ok");
 }

@@ -6,6 +6,7 @@
 // are taken from, so a screenshot cannot carry anybody's real screen.
 
 import * as herdr from "herdr";
+import { demoStep } from "./demo-steps.js";
 
 export const demoOn = () => herdr.shared("office.demo") === true;
 
@@ -41,9 +42,30 @@ const ROWS = [
   ["d8", SPACE2, "tb-ios", "working", program("kiro", "Kiro"), "/demo/lighthouse-ios", "feat/widgets"],
 ];
 
+// The demo script's step (demo-steps.js), or null when none is set.
+const scripted = () => {
+  const n = herdr.shared("office.demo.step");
+  return typeof n === "number" ? demoStep(n) : null;
+};
+
+// The made-up rows as they stand: the script may hide some and change a status.
+function rowsNow() {
+  const step = scripted();
+  if (!step) return ROWS;
+  return ROWS.filter((r) => !step.hidden.includes(r[0])).map((r) => (step.status[r[0]] ? [r[0], r[1], r[2], step.status[r[0]], ...r.slice(4)] : r));
+}
+
+function spacesNow() {
+  const step = scripted();
+  if (!step || !step.hidden.length) return DEMO_SPACES;
+  const gone = new Set(ROWS.filter((r) => step.hidden.includes(r[0])).map((r) => r[2]));
+  return DEMO_SPACES.map((sp) => ({ ...sp, tabs: sp.tabs.filter((t) => !gone.has(t.id)) }));
+}
+
 function demoAgents() {
-  return ROWS.filter((r) => r[3]).map(([address, space, tabId, status, prog]) => {
-    const sp = DEMO_SPACES.find((s) => s.id === space);
+  const spaces = spacesNow();
+  return rowsNow().filter((r) => r[3]).map(([address, space, tabId, status, prog]) => {
+    const sp = spaces.find((s) => s.id === space);
     const t = sp.tabs.find((x) => x.id === tabId);
     return {
       address, pane: `p-${address}`, space, space_name: sp.name, tab: tabId, tab_index: t.index, tab_name: t.name,
@@ -53,7 +75,7 @@ function demoAgents() {
 }
 
 function demoPanes() {
-  return ROWS.map(([address, , tabId, status, prog, cwd, branch]) => ({
+  return rowsNow().map(([address, , tabId, status, prog, cwd, branch]) => ({
     pane: `p-${address}`, terminal: address, tab: tabId, title: "", name: null, cwd, branch,
     status, app: status ? prog.key : null, program: prog, focused: address === "d1", zoomed: false, movable: false,
   }));
@@ -87,5 +109,5 @@ const DEMO_TERMINALS = [
 
 export const terminals = () => (demoOn() ? DEMO_TERMINALS : (typeof herdr.terminals === "function" ? herdr.terminals() : []));
 export const agents = () => (demoOn() ? demoAgents() : herdr.agents());
-export const spaces = () => (demoOn() ? DEMO_SPACES : herdr.spaces());
+export const spaces = () => (demoOn() ? spacesNow() : herdr.spaces());
 export const panes = () => (demoOn() ? demoPanes() : herdr.panes());

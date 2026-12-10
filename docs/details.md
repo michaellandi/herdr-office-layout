@@ -155,9 +155,8 @@ Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and i
 
 ## Screenshots still to take
 
-Taken so far: `docs/threads/window.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, the retaken `docs/themes/dark.png` and `docs/rail-arrows.png`. These need a click or typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
+Taken so far: `docs/threads/window.png`, `docs/threads/docked.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, `docs/themes/dark.png` and `docs/rail-arrows.png`. They come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with a Threads block pinned to a demo thread by its `thread` prop. These two need typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.
 
-1. `docs/threads/docked.png`, Dark: the docked Threads column open on a demo thread beside the floor, with a few messages, one with a link and one with a bullet list.
-2. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
-3. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
-4. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.
+1. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+2. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
+3. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.

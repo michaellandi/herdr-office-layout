@@ -49,21 +49,21 @@ if (!/demo/.test(String(status.layout))) {
 
 // [seconds, what happens]. About 27 seconds.
 const TIMELINE = [
-  [2, () => step(1)], // Dev finishes and walks to the lounge
-  [5, () => step(2)], // Ada needs approval and walks to the front with her question
-  [8, () => step(3)], // her card opens
-  [11, () => step(4)], // a new agent is hired and gets a desk
-  [13, () => step(5)], // the approval goes through
-  [15, () => step(6)], // a thread opens in the docked column
+  [1.5, () => step(1)], // Dev finishes and walks to the lounge
+  [4, () => step(2)], // Ada needs approval and walks to the front with her question
+  [6.5, () => step(3)], // her card opens
+  [9, () => step(4)], // a new agent is hired and gets a desk
+  [11, () => step(5)], // the approval goes through
+  [13, () => step(6)], // a thread opens in the docked column (the view follows within 2 s)
   // The office reads threads every 4 s, so the message shows up within about 5 s;
   // the Dark look stays until it has been in view for a moment.
-  [16, () => office("say", "demo-rate-limits", "status", "Limits page is live in the API reference.", "--from", "docs", "--quiet")],
-  [23, () => theme("cyberpunk")],
-  [24, () => theme("starship")],
-  [25, () => theme("retro")],
-  [26, () => theme("dark")],
+  [16.5, () => office("say", "demo-rate-limits", "status", "Limits page is live: https://example.com/docs/limits", "--from", "docs", "--quiet")],
+  [23.5, () => theme("cyberpunk")],
+  [24.5, () => theme("starship")],
+  [25.5, () => theme("retro")],
+  [26.5, () => theme("dark")],
 ];
-const END = 27;
+const END = 27.5;
 
 const frames = mkdtempSync(join(tmpdir(), "office-frames-"));
 try {

@@ -55,13 +55,14 @@ const RESULT = "Limits page is up: https://example.com/docs/limits";
 const TIMELINE = [
   [0.3, () => office("say", "demo-docs-limits", "ask", ASK, "--from", "lead", "--quiet")], // Cyberpunk: the lead asks
   [1.5, () => step(1)], // Bo starts working: the working row, then typing at his desk
-  [5.6, () => step(2)], // Dark: a helper is hired and takes a desk
-  [10.3, () => step(3)], // Night office: Ada needs approval and walks up
-  [12.8, () => step(4)], // her card opens
-  [17.3, () => step(5)], // Starship
+  [5, () => step(2)], // Dark: the look changes
+  [8, () => step(3)], // a helper is hired and takes a desk, while Dark shows
+  [10.3, () => step(4)], // Night office: Ada needs approval and walks up
+  [12.8, () => step(5)], // her card opens
+  [17.3, () => step(6)], // Starship
   [17.8, () => office("say", "demo-docs-limits", "result", RESULT, "--from", "d6", "--state", "done", "--quiet")], // the helper posts a result with a link
-  [20.5, () => step(6)], // the approval clears, Bo goes for coffee
-  [23, () => step(7)], // a short hold
+  [20.5, () => step(7)], // the approval clears, Bo goes for coffee
+  [23, () => step(8)], // a short hold
 ];
 const END = 25;
 

@@ -1,0 +1,8 @@
+# GitHub Pages for Herdr Office. index.html has no front matter, so Jekyll
+# copies it as it is; details.md is rendered as the long user guide.
+title: Herdr Office
+description: A Herdr desktop layout that draws your agents as blob people in an open-plan office.
+
+# Design notes and plans are not user docs and must not be published.
+exclude:
+  - plans/

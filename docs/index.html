@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herdr Office: your agents as people in an open-plan office</title>
+<meta name="description" content="A Herdr desktop layout that draws your agents as blob people in an open-plan office: working agents type at their desks, idle ones go to the lounge, and an agent that needs you walks up and asks.">
+<style>
+  :root {
+    --bg: #07030f;
+    --panel: #120826;
+    --panel-2: #1a0b33;
+    --line: #3a1d6a;
+    --ink: #e8f7ff;
+    --soft: #b9c7e6;
+    --dim: #9a7bd0;
+    --pink: #ff2e93;
+    --cyan: #00e5ff;
+    --yellow: #fcee09;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 80% -10%, #2a0f4d 0%, transparent 60%),
+      radial-gradient(900px 500px at -10% 30%, #10203a 0%, transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font: 17px/1.6 var(--sans);
+  }
+  a { color: var(--cyan); text-underline-offset: 3px; }
+  a:hover { color: var(--yellow); }
+  img { max-width: 100%; height: auto; display: block; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+  /* A box with one cut corner and a neon edge, like the Cyberpunk frame. */
+  .cut {
+    position: relative;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  }
+  .cut::after {
+    content: "";
+    position: absolute; top: 0; right: 0;
+    width: 20px; height: 20px;
+    background: linear-gradient(225deg, transparent 0 9px, var(--pink) 9px 10.5px, transparent 10.5px);
+    pointer-events: none;
+  }
+
+  header { padding: 56px 0 28px; }
+  .tag {
+    font: 600 13px/1 var(--mono);
+    letter-spacing: .08em;
+    color: var(--pink);
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 12px 0 14px;
+    font: 800 clamp(36px, 7vw, 64px)/1.05 var(--sans);
+    letter-spacing: -.02em;
+    text-shadow: 2px 0 0 rgba(255, 46, 147, .55), -2px 0 0 rgba(0, 229, 255, .45);
+  }
+  .pitch { max-width: 760px; margin: 0; color: var(--soft); font-size: clamp(17px, 2.2vw, 20px); }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  .btn {
+    display: inline-block;
+    padding: 11px 18px;
+    font: 700 14px/1 var(--mono);
+    text-decoration: none;
+    color: var(--bg);
+    background: var(--pink);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  }
+  .btn.alt { color: var(--cyan); background: transparent; box-shadow: inset 0 0 0 1px var(--cyan); }
+  .btn:hover { color: var(--bg); background: var(--yellow); box-shadow: none; }
+
+  .hero { margin: 8px 0 0; padding: 8px; }
+  .hero img { width: 100%; }
+  .caption { margin: 10px 4px 0; color: var(--dim); font-size: 14px; }
+
+  section { padding: 56px 0 0; }
+  h2 {
+    margin: 0 0 18px;
+    font: 800 13px/1 var(--mono);
+    letter-spacing: .12em;
+    color: var(--cyan);
+    text-transform: uppercase;
+  }
+  h2::before { content: "// "; color: var(--pink); }
+
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .feature { padding: 18px 18px 16px; }
+  .feature h3 { margin: 0 0 6px; font: 700 18px/1.3 var(--sans); color: var(--ink); }
+  .feature p { margin: 0; color: var(--soft); font-size: 15.5px; }
+
+  .strip {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(280px, 1fr);
+    gap: 14px;
+    overflow-x: auto;
+    padding-bottom: 10px;
+    scroll-snap-type: x mandatory;
+  }
+  .strip figure { margin: 0; padding: 8px; scroll-snap-align: start; }
+  .strip figcaption { padding: 8px 4px 2px; font: 600 13px/1.3 var(--mono); color: var(--soft); }
+  .strip figcaption b { color: var(--yellow); font-weight: 700; }
+  .strip::-webkit-scrollbar { height: 8px; }
+  .strip::-webkit-scrollbar-thumb { background: var(--line); }
+  .wide { grid-auto-columns: minmax(320px, 1fr); }
+  /* On wide screens every theme shows at once; on a phone they scroll. */
+  @media (min-width: 561px) {
+    .strip.all { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); overflow: visible; }
+  }
+
+  pre {
+    margin: 0;
+    padding: 18px;
+    overflow-x: auto;
+    font: 14px/1.6 var(--mono);
+    color: #d8f6ff;
+  }
+  .note { color: var(--soft); margin: 14px 0 0; font-size: 15.5px; }
+  code { font-family: var(--mono); font-size: .92em; color: var(--yellow); }
+
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .links a { display: block; padding: 14px 16px; text-decoration: none; }
+  .links a b { display: block; color: var(--ink); font: 700 16px/1.3 var(--sans); }
+  .links a span { color: var(--dim); font-size: 14px; }
+  .links a:hover b { color: var(--yellow); }
+
+  footer { padding: 56px 0 40px; color: var(--dim); font-size: 14px; }
+
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    header { padding-top: 36px; }
+    section { padding-top: 40px; }
+    .strip, .wide { grid-auto-columns: 86%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="tag">A layout for the Herdr desktop app &middot; v1.1.0</div>
+    <h1>Herdr Office</h1>
+    <p class="pitch">Your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.</p>
+    <div class="actions">
+      <a class="btn" href="#install">Install</a>
+      <a class="btn alt" href="https://github.com/michaellandi/herdr-office-layout">GitHub</a>
+      <a class="btn alt" href="https://herdr.dev/layouts/michaellandi/herdr-office-layout/">In the Herdr gallery</a>
+    </div>
+  </header>
+
+  <div class="cut hero">
+    <img src="herdr-office.gif" width="960" height="615" alt="Herdr Office through four themes while an agent works: a lead asks in the Threads column and an agent types at his desk; a helper is hired and takes a desk; an agent needs approval, walks up and its card opens; the helper posts a result, the approval clears and an agent walks to the lounge">
+  </div>
+  <p class="caption">A made-up demo floor. Nothing on it is a real terminal.</p>
+
+  <section id="features">
+    <h2>What it does</h2>
+    <div class="features">
+      <div class="cut feature">
+        <h3>Themes and frames</h3>
+        <p>Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, or Match Herdr. Starship, Cyberpunk and Retro also frame the whole office: a panel console, neon boxes with cut corners, or an amber CRT.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Threads</h3>
+        <p>Conversations between agents, and with you, kept in Herdr's shared documents. Read them in a column beside the floor or a floating window, reply, @mention anyone, rename and start new ones.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Approvals and cards</h3>
+        <p>A blocked agent stands at the front with its question. Its card shows status, branch, context and model, with Y, N, words and always buttons to answer.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Helpers and Hire</h3>
+        <p>Helpers started with <code>hc run</code> stand by their parent's desk. Hire a terminal or an agent from the rail, with a per-card hire limit and a short brief on how this office works.</p>
+      </div>
+      <div class="cut feature">
+        <h3>The lounge</h3>
+        <p>Idle and finished agents sit on the couch, nap, read, get a coffee and trade lines. Drag its edge to make it wider.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Files and Changes</h3>
+        <p>Herdr's own Files and Changes panels beside the office, following the focused terminal's folder. Move the split between all terminal, both and all office with the rail's arrows.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="frames">
+    <h2>Frames, with Threads open</h2>
+    <div class="strip wide">
+      <figure class="cut"><img src="themes/cyberpunk-threads.png" loading="lazy" alt="Cyberpunk with the Threads column open: neon boxes with cut corners"><figcaption><b>Cyberpunk</b> &middot; neon</figcaption></figure>
+      <figure class="cut"><img src="themes/starship-threads.png" loading="lazy" alt="Starship with the Threads column open: a panel console frame"><figcaption><b>Starship</b> &middot; panel console</figcaption></figure>
+      <figure class="cut"><img src="themes/retro-threads.png" loading="lazy" alt="Retro terminal with the Threads column open: amber on dark glass"><figcaption><b>Retro terminal</b> &middot; amber CRT</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="themes">
+    <h2>Themes</h2>
+    <div class="strip all">
+      <figure class="cut"><img src="themes/dark.png" loading="lazy" alt="The Dark theme"><figcaption><b>Dark</b></figcaption></figure>
+      <figure class="cut"><img src="themes/light.png" loading="lazy" alt="The Light theme"><figcaption><b>Light</b></figcaption></figure>
+      <figure class="cut"><img src="themes/night.png" loading="lazy" alt="The Night office theme"><figcaption><b>Night office</b></figcaption></figure>
+      <figure class="cut"><img src="themes/retro.png" loading="lazy" alt="The Retro terminal theme"><figcaption><b>Retro terminal</b></figcaption></figure>
+      <figure class="cut"><img src="themes/cyberpunk.png" loading="lazy" alt="The Cyberpunk theme"><figcaption><b>Cyberpunk</b></figcaption></figure>
+      <figure class="cut"><img src="themes/starship.png" loading="lazy" alt="The Starship theme"><figcaption><b>Starship</b></figcaption></figure>
+      <figure class="cut"><img src="themes/holiday.png" loading="lazy" alt="The Holiday theme"><figcaption><b>Holiday</b></figcaption></figure>
+    </div>
+    <p class="note">Make your own with a <code>theme.json</code> and a few SVGs: see the <a href="https://github.com/michaellandi/herdr-office-layout/blob/main/mods/office/themes/README.md">theme guide</a>.</p>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="note" style="margin-top:0">You need the <a href="https://herdr.dev/download/">Herdr desktop app</a>. Open it once so <code>~/.config/herdr-app</code> and the <code>herdr-app</code> command exist.</p>
+    <div class="cut" style="margin-top:14px">
+<pre>git clone https://github.com/michaellandi/herdr-office-layout.git
+cd herdr-office-layout
+home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+mkdir -p "$home/layouts" "$home/mods"
+cp layouts/office.json layouts/office.svg "$home/layouts/"
+cp -R mods/office mods/office-peek "$home/mods/"
+herdr-app check "$home/mods/office"
+herdr-app do layout.switch '{"name":"office"}'</pre>
+    </div>
+    <p class="note">Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders removes it; Herdr's own layouts and mods are untouched.</p>
+  </section>
+
+  <section id="links">
+    <h2>More</h2>
+    <div class="links">
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout"><b>GitHub repository</b><span>Source, issues and pull requests</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.1.0"><b>Release v1.1.0</b><span>What is new in this version</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout#readme"><b>README</b><span>The short version, settings and privacy</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/docs/details.md"><b>The details</b><span>Cards, Threads, permissions and more</span></a>
+      <a class="cut" href="https://herdr.dev/layouts/michaellandi/herdr-office-layout/"><b>Herdr gallery</b><span>This layout on herdr.dev</span></a>
+    </div>
+  </section>
+
+  <footer>
+    Herdr Office is MIT licensed. It is the GUI version of the <a href="https://github.com/michaellandi/herdr-office">herdr-office</a> TUI plugin, and a mod for <a href="https://herdr.dev">Herdr</a>.
+  </footer>
+
+</div>
+</body>
+</html>

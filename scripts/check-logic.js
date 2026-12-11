@@ -885,8 +885,11 @@ console.log("themes ok");
 
 // Exit agent: close the pane; the space when it is its last pane (Herdr will
 // not close a space from pane.close without confirming); hc for no pane.
+// An empty or missing tab list is not "the last pane": never close the space
+// on a count we do not have. The second press (exitCommit) may run a fresh
+// plan only when it is no more destructive than the one the confirm showed.
 {
-  const { exitPlan } = await import("../mods/office/exit.js");
+  const { exitPlan, exitCommit } = await import("../mods/office/exit.js");
   const spacesNow = [
     { id: "s1", name: "work", tabs: [{ id: "t1", panes: 2 }] },
     { id: "s2", name: "solo", tabs: [{ id: "t2", panes: 1 }] },
@@ -898,7 +901,49 @@ console.log("themes ok");
   assert.deepEqual(exitPlan({ address: "d", pane: null, space: "s1" }, spacesNow), { kind: "terminal", address: "d" });
   assert.deepEqual(exitPlan({ address: "e", pane: "p5", space: "gone" }, spacesNow), { kind: "pane", pane: "p5" });
   assert.equal(exitPlan(null, spacesNow), null);
+  assert.deepEqual(exitPlan({ address: "f", pane: "p6", space: "s4" }, [{ id: "s4", name: "blank" }]), { kind: "pane", pane: "p6" });
+  assert.deepEqual(exitPlan({ address: "g", pane: "p7", space: "s5" }, [{ id: "s5", name: "empty", tabs: [] }]), { kind: "pane", pane: "p7" });
+  assert.deepEqual(exitPlan({ address: "h", pane: "p8", space: "s6" }, [{ id: "s6", name: "bad", tabs: null }]), { kind: "pane", pane: "p8" });
+  assert.deepEqual(exitPlan({ address: "a", pane: "p1", space: "s1" }, null), { kind: "pane", pane: "p1" });
+  // A tab that is present but omits `panes` still counts as one (a real tab).
+  assert.deepEqual(exitPlan({ address: "i", pane: "p9", space: "s7" }, [{ id: "s7", name: "one", tabs: [{ id: "t" }] }]), { kind: "space", id: "s7", name: "one" });
+  assert.deepEqual(exitPlan({ address: "j", pane: "p10", space: "s8" }, [{ name: "noid", tabs: [{ panes: 1 }] }]), { kind: "pane", pane: "p10" });
+
+  const person = { address: "a", pane: "p1", space: "s1" };
+  const shown = exitPlan(person, [{ id: "s1", name: "work", tabs: [{ panes: 2 }] }]);
+  const escalated = exitPlan(person, [{ id: "s1", name: "work", tabs: [{ panes: 1 }] }]);
+  assert.equal(shown.kind, "pane");
+  assert.equal(escalated.kind, "space");
+  assert.deepEqual(exitCommit(shown, escalated), { action: "rearm", plan: escalated });
+  // No pane was known when the confirm appeared: still not a warning that the space closes.
+  assert.deepEqual(
+    exitCommit({ kind: "terminal", address: "a" }, escalated),
+    { action: "rearm", plan: escalated },
+  );
+  // Nothing remembered counts as not having warned about the space.
+  assert.deepEqual(exitCommit(null, escalated), { action: "rearm", plan: escalated });
+  // A different space than the one named on the confirm.
+  assert.deepEqual(
+    exitCommit({ kind: "space", id: "s9", name: "other" }, escalated),
+    { action: "rearm", plan: escalated },
+  );
+
+  const shownSpace = exitPlan({ address: "b", pane: "p2", space: "s2" }, [{ id: "s2", name: "solo", tabs: [{ panes: 1 }] }]);
+  const freshPane = exitPlan({ address: "b", pane: "p2", space: "s2" }, [{ id: "s2", name: "solo", tabs: [{ panes: 2 }] }]);
+  assert.equal(shownSpace.kind, "space");
+  assert.equal(freshPane.kind, "pane");
+  assert.deepEqual(exitCommit(shownSpace, freshPane), { action: "run", plan: freshPane });
+  // The confirm already named this space, so the fresh space close may run.
+  assert.deepEqual(exitCommit(shownSpace, shownSpace), { action: "run", plan: shownSpace });
+  // Same step down from a space warning to "no pane known".
+  assert.deepEqual(
+    exitCommit(shownSpace, { kind: "terminal", address: "b" }),
+    { action: "run", plan: { kind: "terminal", address: "b" } },
+  );
+  assert.deepEqual(exitCommit(shown, null), { action: "drop" });
+  assert.deepEqual(exitCommit(shown, freshPane), { action: "run", plan: freshPane });
 }
+console.log("exit ok");
 
 // Access: the folder Herdr's Files panel shows, and what reading it said.
 {

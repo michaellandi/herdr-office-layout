@@ -20,7 +20,6 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
-import { exitPlan } from "./exit.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -1726,6 +1725,8 @@ function detailCard(model, view) {
 
 // The other end of + Hire, last on the card. Two presses: the first says what
 // will happen (its pane closes and the program in it ends), the second does it.
+// The words come from the plan stored when the confirm appeared (`exitShown`),
+// not a fresh read: the press must not do more than these words say.
 function exitRow(person, helpers, view, id) {
   const base = v_flex().gap(4).mt(4).pt(6).border_t(1).border_color(C.line);
   if (view.exiting !== person.address) {
@@ -1739,7 +1740,7 @@ function exitRow(person, helpers, view, id) {
     // not listed here.
     helpers.length ? `${helpers.length === 1 ? "Its helper ends" : `Its ${helpers.length} helpers end`} with it, unless started to outlive it.` : null,
   ].filter(Boolean);
-  const plan = exitPlan(person, spaces());
+  const plan = view.exitShown;
   if (plan?.kind === "space") warn.unshift(`It is the last pane in ${truncate(plan.name || "its space", 18)}: the space closes too.`);
   return base
     .child(div().text_size(ts("xs")).text_color("#ffb4b4").child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))

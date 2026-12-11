@@ -231,14 +231,10 @@
     <div class="cut" style="margin-top:14px">
 <pre>git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
-home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$home/layouts" "$home/mods"
-cp layouts/office.json layouts/office.svg "$home/layouts/"
-cp -R mods/office mods/office-peek "$home/mods/"
-herdr-app check "$home/mods/office"
+scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'</pre>
     </div>
-    <p class="note">Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders removes it; Herdr's own layouts and mods are untouched.</p>
+    <p class="note">The script links the checkout into <code>~/.config/herdr-app</code> and never overwrites anything (a real file in the way is moved to <code>.bak-&lt;date&gt;</code>). To update, run <code>git pull</code> and then <code>scripts/install.sh --reload</code>. Switch back with Ctrl+Shift+L. <code>scripts/install.sh --uninstall</code> removes the links; Herdr's own layouts and mods are untouched.</p>
   </section>
 
   <section id="links">

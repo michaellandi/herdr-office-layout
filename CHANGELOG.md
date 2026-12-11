@@ -2,13 +2,22 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## 1.2.0
+
+- **Update model.** `scripts/install.sh` links a git checkout into the Herdr home and never overwrites: a real file or a link that is not ours is moved to `<name>.bak-<date>`, and `--uninstall` puts it back. An update is `git pull` and `scripts/install.sh --reload`, which loads the new code in the open window by switching layouts and back. The versions are in the `mod.json` files.
+- **Switches in the ◐ menu.** **Answer for me** and **End extra helpers** are kept in Herdr shared documents (`office.send`, `office.enforce`), so replacing `layouts/office.json` no longer resets them. The `send` and `enforce` props on the floor block are only the starting values, read once when a switch has never been set.
+- **Landing page** (#38) in `docs/`, with link-preview tags (#39).
+- **Threads links** (#40) wrap in short pieces, after a slash or in a long segment, never inside a word, and stay inside the card.
+- **Desk order** survives the agent list being empty (#41), and Exit no longer closes a space the confirm did not name (#30).
+
 ## 1.1.0
 
-- **Threads** (#35, #36). Agent-to-agent conversations in Herdr shared documents, shown in a column beside the floor or a pop-out window. Reply, `@` a member, jump to the newest message, rename and delete. Agents join with `office-say`.
-- **Themed frames and one type scale** (#35). Starship, Cyberpunk and Retro draw a frame around the office and style the buttons; text sizes no longer change by theme.
-- **Files and Changes panels** beside the office, and a warning when macOS blocks them (#34).
-- **Update model.** `scripts/install.sh` links a git checkout into the Herdr home, so an update is `git pull` and `scripts/install.sh --reload`. `send` and `enforce` moved out of the layout file into Herdr shared documents, with two switches in the ◐ menu; the layout props are now only the defaults, and an existing `"send": true` carries over the first time.
-- Also since 1.0.0: the theme system (Dark, Light, Night, Retro, Cyberpunk, Starship, Holiday), exit agent on the card, space picker, archive expiry, scrolling agent cards and a desk list in the desks menu.
+- **Themes.** Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, picked from the ◐ menu with colour swatches. Cyberpunk, Starship and Retro also draw their own frame around the rooms, the lounge, the agent card and every button. Your own themes go in `office-themes/`.
+- **Threads.** Agents talk to each other, and to you, in conversations stored in Herdr, in a docked column that can pop out into a window. @mentions with Tab completion, links, rename, delete, a new-thread form, a jump-to-newest button and a row showing who is working on the latest message. Agents use `office-say` (`new`, `say`, `show`, `rename`, `owner`, `rm`), and new agents from Hire get a short brief on how.
+- **Files and Changes.** Herdr's own panels beside the office, with a warning and a fix-it dialog when macOS blocks them.
+- **Hiring.** Agents may start up to 3 helpers by default.
+- **Layout.** A slimmer header, ▲ / ▼ arrows that move the split between terminal and office, a desks menu that names each desk, cards that scroll, one type scale that matches Herdr's panels, and the office shrinking to 0.7 before it scrolls.
+- **README.** A new animation, recorded from the demo floor, and a new gallery preview.
 
 ## 1.0.0
 

@@ -1,0 +1,246 @@
+#!/bin/sh
+# Simulates the upgrade from v1.0.0 and v1.1.0 to this checkout, in throwaway
+# Herdr homes (/tmp/sim-*), never your own home. Exits non-zero if anything is
+# lost or reset, and prints one PASS/FAIL line per check.
+#
+#   sh scripts/sim-upgrade.sh            files only: no Herdr window needed (scenarios 1, 4, 5, 7)
+#   sh scripts/sim-upgrade.sh --live     also runs a real Herdr window against a private
+#                                        herdr-core (scenarios 2, 3, 6, 8); takes about 6 minutes
+#
+# The old versions come from git archive of the tags v1.0.0 and v1.1.0. The old
+# install is exactly what that version's README said: cp -R the mods, cp the layouts.
+#
+# Scenarios
+#   1  fresh install, no prior office
+#   2  v1.1.0 copy install, defaults, used for a while  -> this checkout            (--live)
+#   3  v1.1.0 with send and enforce set in the layout props, a theme picked, a user theme,
+#      a card permission record, a hand-edited layout    -> this checkout            (--live)
+#   4  v1.0.0 copy install -> this checkout (skips a version)
+#   5  install twice, --uninstall, install again: links, backups, restore
+#   6  update loop: installed, then a new commit changes draw.js and the layout props,
+#      install.sh --reload with the office open                                     (--live)
+#   7  odd states: mods/office already a link elsewhere, a stale .bak, a path with a space,
+#      HERDR_APP_HOME unset (default path under a temp HOME)
+#   8  Herdr closed during install, the window on another layout during --reload,  (--live)
+#      and an install with the window open
+# Not automated: looking at the window (the ◐ menu rows, seats as before). Take those
+# screenshots by hand after scenario 3 or 6 (herdr-app shot, with HERDR_APP_HOME set to
+# the sim home, which this script prints and keeps when it stops early).
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+LIVE=0; [ "${1:-}" = "--live" ] && LIVE=1
+W=$(mktemp -d /tmp/sim-run.XXXXXX)
+FAILS=0
+ok() { echo "PASS  $*"; }
+bad() { echo "FAIL  $*"; FAILS=$((FAILS + 1)); }
+check() { # check <description> <command...>
+  d="$1"; shift
+  if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi
+}
+cleanup() {
+  [ -n "${APPPID:-}" ] && kill "$APPPID" 2>/dev/null
+  if [ "$LIVE" = 1 ]; then HOME=$W/corehome hc server stop >/dev/null 2>&1; fi
+  rm -rf "$W"
+}
+trap cleanup EXIT
+
+# The two old versions and a copy of this checkout we may commit to.
+mkdir -p "$W/v100" "$W/v110"
+git -C "$HERE" archive v1.0.0 | tar -x -C "$W/v100" || { echo "need the v1.0.0 tag"; exit 2; }
+git -C "$HERE" archive v1.1.0 | tar -x -C "$W/v110" || { echo "need the v1.1.0 tag"; exit 2; }
+git clone -q "$HERE" "$W/new" 2>/dev/null
+git -C "$W/new" checkout -q "$(git -C "$HERE" rev-parse HEAD)" 2>/dev/null
+NEW=$W/new
+
+old_install() { # old_install <srcdir> <home>: the README's own steps for 1.0.0 and 1.1.0
+  mkdir -p "$2/layouts" "$2/mods"
+  ( cd "$1" && cp layouts/office.json layouts/office.svg "$2/layouts/" && cp -R mods/office mods/office-peek "$2/mods/" )
+}
+inst() { HERDR_APP_HOME="$H" sh "$NEW/scripts/install.sh" "$@"; }
+isnewlink() { [ "$(readlink "$H/$1")" = "$NEW/$1" ]; }
+props() { # the floor block's props in $H/layouts/office.json
+  python3 -c "
+import json,sys
+d=json.load(open('$H/layouts/office.json'))
+def f(n):
+    if n.get('id')=='office-floor': return n['content']['props']
+    for c in n.get('children',[]):
+        r=f(c)
+        if r is not None: return r
+print(json.dumps(f(d.get('root',d)),sort_keys=True))"
+}
+links_ok() {
+  isnewlink layouts/office.json && isnewlink layouts/office.svg && isnewlink mods/office && isnewlink mods/office-peek
+}
+
+echo "== 1 fresh install"
+H=$W/h1; mkdir -p "$H"
+inst >/dev/null
+check "1 all four links point into the checkout" links_ok
+check "1 layout props are the defaults" test "$(props)" = '{"enforce": "show", "send": false}'
+check "1 no backups were made" test -z "$(ls "$H/layouts" "$H/mods" | grep bak)"
+
+echo "== 4 v1.0.0 copy install"
+H=$W/h4; old_install "$W/v100" "$H"
+echo "keep me" > "$H/mods/office/mine.txt"
+inst >/dev/null
+check "4 links in place" links_ok
+check "4 the old copies are backed up" test -d "$H/mods/office.bak-$(date +%Y%m%d)" -a -f "$H/layouts/office.json.bak-$(date +%Y%m%d)"
+check "4 a file the user added to the old mod folder is in the backup" test -f "$H/mods/office.bak-$(date +%Y%m%d)/mine.txt"
+inst --uninstall >/dev/null
+check "4 uninstall puts the 1.0.0 copy back" test -f "$H/mods/office/mine.txt" -a ! -L "$H/mods/office"
+
+echo "== 5 twice, uninstall, install again"
+H=$W/h5; old_install "$W/v110" "$H"
+inst >/dev/null; n1=$(ls "$H/layouts" "$H/mods" | grep -c bak)
+inst >/dev/null; n2=$(ls "$H/layouts" "$H/mods" | grep -c bak)
+check "5 a second run changes nothing and adds no backup" test "$n1" = "$n2"
+inst --uninstall >/dev/null
+check "5 uninstall removes every link" test ! -L "$H/mods/office" -a ! -L "$H/layouts/office.json"
+check "5 and puts the 1.1.0 copies back" test -f "$H/mods/office/main.js" -a -f "$H/layouts/office.json"
+inst >/dev/null
+check "5 installing again links again" links_ok
+check "5 the second install backed the copies up under a new name" test "$(ls "$H/mods" | grep -c 'office.bak')" -ge 1
+
+echo "== 7 odd states"
+H=$W/h7; mkdir -p "$H/mods" "$H/layouts" "$W/fork/mods/office"
+ln -s "$W/fork/mods/office" "$H/mods/office"
+mkdir "$H/mods/office-peek.bak-$(date +%Y%m%d)"        # a stale backup already in the way
+mkdir "$H/mods/office-peek"; echo x > "$H/mods/office-peek/mod.json"
+inst >/dev/null
+check "7 a link to a fork is backed up as a link, not deleted" test -L "$H/mods/office.bak-$(date +%Y%m%d)" -a -d "$W/fork/mods/office"
+check "7 a stale backup is never overwritten" test -d "$H/mods/office-peek.bak-$(date +%Y%m%d)" -a -d "$H/mods/office-peek.bak-$(date +%Y%m%d)-2"
+check "7 links in place" links_ok
+inst --uninstall >/dev/null
+check "7 uninstall puts the fork link back" test "$(readlink "$H/mods/office")" = "$W/fork/mods/office"
+mkdir -p "$W/with space"; git clone -q "$HERE" "$W/with space/co" 2>/dev/null
+H=$W/h7b; mkdir -p "$H"
+HERDR_APP_HOME="$H" sh "$W/with space/co/scripts/install.sh" >/dev/null 2>&1
+check "7 a checkout path with a space installs" test "$(readlink "$H/mods/office")" = "$W/with space/co/mods/office"
+HERDR_APP_HOME="$H" sh "$W/with space/co/scripts/install.sh" --uninstall >/dev/null 2>&1
+check "7 and uninstalls" test ! -L "$H/mods/office"
+mkdir -p "$W/fakehome/.config/herdr-app"
+HOME="$W/fakehome" env -u HERDR_APP_HOME sh "$NEW/scripts/install.sh" >/dev/null 2>&1
+check "7 with HERDR_APP_HOME unset it uses ~/.config/herdr-app" test -L "$W/fakehome/.config/herdr-app/mods/office"
+
+if [ "$LIVE" = 1 ]; then
+  command -v herdr-app >/dev/null || { echo "--live needs herdr-app"; exit 2; }
+  # A private core under a throwaway HOME, so no real terminal or window is involved.
+  mkdir -p "$W/corehome"
+  export HOME_REAL=$HOME
+  win_start() { # win_start <home>: an app window on that Herdr home
+    ( HOME=$W/corehome HERDR_APP_HOME="$1" nohup herdr-app >"$1.log" 2>&1 & )
+    i=0; while [ $i -lt 40 ]; do HOME=$W/corehome HERDR_APP_HOME="$1" herdr-app status >/dev/null 2>&1 && break; sleep 1; i=$((i + 1)); done
+    HOME=$W/corehome HERDR_APP_HOME="$1" herdr-app do overlay.close '{"id":"frame-welcome"}' >/dev/null 2>&1
+  }
+  win_stop() { p=$(lsof -t "$1/herdr-app.sock" 2>/dev/null); [ -n "$p" ] && kill $p; sleep 2; }
+  ha() { HOME=$W/corehome HERDR_APP_HOME="$H" herdr-app "$@"; }
+  inst_live() { HOME=$W/corehome HERDR_APP_HOME="$H" sh "$NEW/scripts/install.sh" "$@"; }
+  doc() { python3 -c "import json;print(json.load(open('$H/shared.json')).get('$1'))" 2>/dev/null; }
+  store_keys() { python3 -c "
+import json,glob
+for f in sorted(glob.glob('$H/data/office/store-*.json')):
+    print(f.split('/')[-1], ','.join(sorted(json.load(open(f)).keys())))"; }
+  store_val() { python3 -c "
+import json,glob
+for f in glob.glob('$H/data/office/store-*.json'):
+    d=json.load(open(f))
+    if '$1' in d: print(d['$1'])" | sort | tail -n 1; }
+  desks() { # make a space with 3 shell desks
+    ha do space.new '{"name":"alpha","folder":"/tmp"}' >/dev/null 2>&1; sleep 2
+    for t in 1 2 3; do ha do tab.new '{"focus":false}' >/dev/null 2>&1; done
+  }
+  set_props() { # set_props <send> <enforce> in $H's layout copy
+    python3 - "$H/layouts/office.json" "$1" "$2" <<'PY'
+import json,sys
+p,send,enf=sys.argv[1:4]
+d=json.load(open(p))
+def walk(n):
+    if n.get('id')=='office-floor': n['content']['props'].update({'send': send=='true','enforce': enf})
+    for c in n.get('children',[]): walk(c)
+walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
+PY
+  }
+  seed_grants() { # a card permission record for t1, written into the store while the app is stopped
+    python3 - "$H" <<'PY'
+import json,glob,sys
+for f in glob.glob(sys.argv[1]+'/data/office/store-*.json'):
+    d=json.load(open(f)); d['office.grants.v1']=json.dumps({"t1":{"created":1,"hire":"helpers","max":4,"talk":"family"}}); json.dump(d,open(f,'w'))
+PY
+  }
+
+  echo "== 2 v1.1.0 defaults, used for a while"
+  H=$W/h2; mkdir -p "$H"; old_install "$W/v110" "$H"
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-cyberpunk >/dev/null; sleep 50
+  win_stop "$H"; seed_grants
+  K0=$(store_keys); CAST0=$(store_val office.cast.v1); GR0=$(store_val office.grants.v1)
+  inst_live >/dev/null
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
+  check "2 the same store keys after the upgrade" test "$(store_keys)" = "$K0"
+  check "2 cast (who looks like who) unchanged" test "$(store_val office.cast.v1)" = "$CAST0"
+  check "2 the card permission record survived" test "$(store_val office.grants.v1)" = "$GR0"
+  check "2 theme survived" test "$(doc office.theme)" = "cyberpunk"
+  check "2 send stays off" test "$(doc office.send)" = "False"
+  check "2 no Herdr errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
+  win_stop "$H"
+
+  echo "== 3 v1.1.0 with changed props, a theme, a user theme, a hand-edited layout"
+  H=$W/h3; mkdir -p "$H/office-themes/mine"; old_install "$W/v110" "$H"
+  echo '{ "name": "Mine", "light": false, "colors": { "floor": "#1d2a1d" }, "assets": [] }' > "$H/office-themes/mine/theme.json"
+  set_props true end
+  python3 - "$H/layouts/office.json" <<'PY'
+import json,sys
+p=sys.argv[1]; d=json.load(open(p))
+def walk(n):
+    if n.get('id')=='office-top': n['size']={'weight':0.7}
+    for c in n.get('children',[]): walk(c)
+walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
+PY
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-starship >/dev/null; sleep 50
+  win_stop "$H"; seed_grants
+  GR0=$(store_val office.grants.v1); TH0=$(doc office.theme); CAST0=$(store_val office.cast.v1)
+  inst_live >/dev/null
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
+  check "3 send: true carried over" test "$(doc office.send)" = "True"
+  check "3 enforce: end carried over" test "$(doc office.enforce)" = "end"
+  check "3 the card permission record carried over" test "$(store_val office.grants.v1)" = "$GR0"
+  check "3 the theme survived" test "$(doc office.theme)" = "$TH0"
+  check "3 the user theme folder is untouched" test -f "$H/office-themes/mine/theme.json"
+  check "3 cast unchanged" test "$(store_val office.cast.v1)" = "$CAST0"
+  check "3 the hand-edited layout is kept in a backup" test -f "$H/layouts/office.json.bak-$(date +%Y%m%d)"
+  check "3 the office is on screen with no errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
+  win_stop "$H"
+
+  echo "== 6 update loop with the window open, then 8 (other layout, closed, open)"
+  H=$W/h6; mkdir -p "$H"; inst_live >/dev/null
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; sleep 50
+  K0=$(store_keys); GR0=$(store_val office.grants.v1)
+  ( cd "$NEW" && git checkout -q -b sim-update && python3 - <<'PY'
+import json
+p='layouts/office.json'; d=json.load(open(p))
+def walk(n):
+    if n.get('id')=='office-floor': n['content']['props'].update({'send': True,'enforce':'end'})
+    for c in n.get('children',[]): walk(c)
+walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
+s=open('mods/office/draw.js').read(); open('mods/office/draw.js','w').write(s.replace('child("HERDR OFFICE")','child("SIM UPDATED")'))
+PY
+    git -c user.email=sim@example.com -c user.name=sim commit -qam "sim update" )
+  inst_live --reload | grep -q "reloaded" && ok "6 --reload switched layouts and back" || bad "6 --reload did not reload"
+  sleep 45
+  check "6 the new code is loaded (draw.js)" grep -q 'SIM UPDATED' "$H/mods/office/draw.js"
+  check "6 settings the person made are not overridden by new layout props" test "$(doc office.send)" = "False"
+  check "6 the store survived a props change" test "$(store_val office.grants.v1)" = "$GR0"
+  check "6 same store files (props did not rename the store)" test "$(store_keys | wc -l | tr -d ' ')" = "$(printf '%s\n' "$K0" | wc -l | tr -d ' ')"
+  ha do layout.switch '{"name":"main"}' >/dev/null; sleep 2
+  inst_live --reload | grep -q "not showing" && ok "8 --reload with another layout showing says so and does nothing" || bad "8 --reload on another layout"
+  win_stop "$H"
+  inst_live >/dev/null; check "8 install with the window closed is fine" links_ok
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 3
+  inst_live --uninstall >/dev/null; inst_live >/dev/null; sleep 3
+  check "8 uninstall and install with the window open leave no errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
+  win_stop "$H"
+fi
+
+echo
+if [ "$FAILS" = 0 ]; then echo "all checks passed"; else echo "$FAILS check(s) failed: something is lost or reset on upgrade"; fi
+[ "$FAILS" = 0 ]

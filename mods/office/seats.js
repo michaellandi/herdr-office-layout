@@ -1,22 +1,38 @@
 // Home desks stick. A new agent takes the next free number in their space.
 // Walking off to the couch does not give the desk away, and a later arrival
 // does not slide everyone down the row.
+//
+// An agent that is not listed right now keeps its seat: at start, or while
+// the layout loads, the agent list can be empty for a moment, and dropping
+// seats then would undo every reorder. A seat is let go only after KEEP_MS
+// without its agent (`seen` is when it was last listed).
+export const SEAT_KEEP_MS = 14 * 86400000;
 
-export function assignSeats(addressesBySpace, saved = {}) {
+export function assignSeats(addressesBySpace, saved = {}, now = Date.now()) {
   const next = {};
   const order = [];
+  const listed = new Set();
+  for (const [, addresses] of addressesBySpace) for (const a of addresses) listed.add(a);
+  const valid = (e) => e && typeof e === "object" && Number.isInteger(e.n);
+  // Unlisted seats that are still kept hold their numbers.
+  for (const [addr, e] of Object.entries(saved || {})) {
+    if (listed.has(addr) || !valid(e)) continue;
+    const seen = Number.isFinite(e.seen) ? e.seen : now;
+    if (now - seen < SEAT_KEEP_MS) next[addr] = { space: e.space, n: e.n, seen };
+  }
   for (const [space, addresses] of addressesBySpace) {
     const known = addresses
-      .filter((a) => saved[a] && saved[a].space === space && Number.isInteger(saved[a].n))
+      .filter((a) => valid(saved[a]) && saved[a].space === space)
       .sort((a, b) => saved[a].n - saved[b].n || String(a).localeCompare(String(b)));
-    let n = known.reduce((m, a) => Math.max(m, saved[a].n), -1) + 1;
+    const held = Object.values(next).filter((e) => e.space === space).map((e) => e.n);
+    let n = [...held, ...known.map((a) => saved[a].n)].reduce((m, v) => Math.max(m, v), -1) + 1;
     for (const addr of known) {
-      next[addr] = { space, n: saved[addr].n };
+      next[addr] = { space, n: saved[addr].n, seen: now };
       order.push(addr);
     }
-    const fresh = addresses.filter((a) => !next[a]).sort();
+    const fresh = addresses.filter((a) => !known.includes(a)).sort();
     for (const addr of fresh) {
-      next[addr] = { space, n };
+      next[addr] = { space, n, seen: now };
       n += 1;
       order.push(addr);
     }
@@ -38,7 +54,7 @@ export function moveSeat(saved, space, address, toAddress) {
   if (from < 0 || to < 0) return next;
   inSpace.splice(from, 1);
   inSpace.splice(to, 0, address);
-  inSpace.forEach((a, n) => { next[a] = { space, n }; });
+  inSpace.forEach((a, n) => { next[a] = { ...next[a], space, n }; });
   return next;
 }
 

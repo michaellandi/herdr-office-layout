@@ -5,7 +5,7 @@ import { askFingerprint } from "../mods/office/ask.js";
 import { notices } from "../mods/office/notices.js";
 import { Clocks } from "../mods/office/punch.js";
 import { assignCasts, CAST } from "../mods/office/identity.js";
-import { assignSeats } from "../mods/office/seats.js";
+import { assignSeats, moveSeat, SEAT_KEEP_MS } from "../mods/office/seats.js";
 import { assignRooms } from "../mods/office/rooms.js";
 import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/place.js";
 import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/send.js";
@@ -85,6 +85,34 @@ assert.equal(second.order[2], "c");
 assert.equal(second.saved.a.n, first.saved.a.n);
 assert.equal(second.saved.b.n, first.saved.b.n);
 assert.ok(second.saved.c.n > first.saved.a.n && second.saved.c.n > first.saved.b.n);
+
+// A reorder survives the agent list being empty for a moment (start, layout
+// load): seats of agents not listed are kept, and come back in the same order.
+{
+  const t = 1_000_000;
+  let seats = assignSeats(new Map([["s", ["t1", "t3", "t11"]]]), {}, t).saved;
+  seats = moveSeat(seats, "s", "t11", "t1");
+  const order = (m) => Object.keys(m).filter((a) => m[a].space === "s").sort((a, b) => m[a].n - m[b].n);
+  assert.deepEqual(order(seats), ["t11", "t1", "t3"]);
+  const empty = assignSeats(new Map(), seats, t + 1000).saved;
+  assert.deepEqual(order(empty), ["t11", "t1", "t3"]);
+  const back = assignSeats(new Map([["s", ["t1", "t3", "t11"]]]), empty, t + 2000);
+  assert.deepEqual(back.order, ["t11", "t1", "t3"]);
+  // One agent gone for a while keeps its place; a newcomer goes after everyone.
+  const partly = assignSeats(new Map([["s", ["t1", "t3", "t20"]]]), back.saved, t + 3000);
+  assert.deepEqual(partly.order, ["t1", "t3", "t20"]);
+  const again = assignSeats(new Map([["s", ["t1", "t3", "t11", "t20"]]]), partly.saved, t + 4000);
+  assert.deepEqual(again.order, ["t11", "t1", "t3", "t20"]);
+  // Moving among the listed desks with an unlisted one held in between.
+  const moved = moveSeat(partly.saved, "s", "t20", "t1");
+  assert.deepEqual(order(moved), ["t11", "t20", "t1", "t3"]);
+  // Let go after SEAT_KEEP_MS unseen; an old entry without `seen` gets the full wait.
+  assert.ok(!assignSeats(new Map(), back.saved, t + 2000 + SEAT_KEEP_MS).saved.t11);
+  assert.ok(assignSeats(new Map(), { x: { space: "s", n: 0 } }, t).saved.x);
+  // An agent moved to another space takes a new seat there.
+  const elsewhere = assignSeats(new Map([["s", ["t1", "t3"]], ["s2", ["t11"]]]), back.saved, t + 5000).saved;
+  assert.deepEqual(elsewhere.t11, { space: "s2", n: 0, seen: t + 5000 });
+}
 
 const rooms = assignRooms([{ id: "one", name: "One" }]);
 assert.equal(rooms.size, 0);

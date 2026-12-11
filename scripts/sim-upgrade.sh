@@ -141,11 +141,11 @@ if [ "$LIVE" = 1 ]; then
 import json,glob
 for f in sorted(glob.glob('$H/data/office/store-*.json')):
     print(f.split('/')[-1], ','.join(sorted(json.load(open(f)).keys())))"; }
-  store_val() { python3 -c "
-import json,glob
-for f in glob.glob('$H/data/office/store-*.json'):
-    d=json.load(open(f))
-    if '$1' in d: print(d['$1'])" | sort | tail -n 1; }
+  store_val() { # a key from the store the running office writes: the newest store file
+    f=$(ls -t "$H"/data/office/store-*.json 2>/dev/null | head -n 1)
+    [ -n "$f" ] && python3 -c "
+import json
+print(json.load(open('$f')).get('$1'))"; }
   desks() { # make a space with 3 shell desks
     ha do space.new '{"name":"alpha","folder":"/tmp"}' >/dev/null 2>&1; sleep 2
     for t in 1 2 3; do ha do tab.new '{"focus":false}' >/dev/null 2>&1; done

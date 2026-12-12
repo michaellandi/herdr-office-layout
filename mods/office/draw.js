@@ -682,23 +682,47 @@ function consoleRow(view, m, i, thread) {
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
-// The dialog is a window the person can drag; this draws it plus a grip in the
-// bottom-right corner that resizes it. While dragging, an outline and a readout
-// show the size it will take on release (the window itself is reopened then;
-// Herdr has no live resize, and an outline larger than the window is clipped).
+// The dialog is a window the person can drag; this draws it plus handles on
+// all four sides and corners that resize it (the left and top ones move its
+// top-left too). While dragging, an outline and a readout show the size it
+// will take on release (the window itself is reopened then; Herdr has no live
+// resize, and an outline larger than the window is clipped).
+const EDGE = 6;
+const CORNER = 14;
+function sizeHandle(view, dir, box, cursor) {
+  return cursor(box(div().id(`threads-size-${dir}`).absolute()))
+    .on_mouse_down("left", (e, cx) => {
+      cx.stop_propagation();
+      view.startSizing(e, cx, dir);
+    });
+}
+
 export function drawThreads(view) {
-  const to = view.sizing?.to;
+  const s = view.sizing;
+  const to = s?.to;
+  const handles = [
+    sizeHandle(view, "t", (el) => el.top(0).left(CORNER).right(CORNER).h(EDGE), (el) => el.cursor_ns_resize()),
+    sizeHandle(view, "b", (el) => el.bottom(0).left(CORNER).right(CORNER).h(EDGE), (el) => el.cursor_ns_resize()),
+    sizeHandle(view, "l", (el) => el.left(0).top(CORNER).bottom(CORNER).w(EDGE), (el) => el.cursor_ew_resize()),
+    sizeHandle(view, "r", (el) => el.right(0).top(CORNER).bottom(CORNER).w(EDGE), (el) => el.cursor_ew_resize()),
+    sizeHandle(view, "tl", (el) => el.top(0).left(0).size(CORNER), (el) => el.cursor_nwse_resize()),
+    sizeHandle(view, "tr", (el) => el.top(0).right(0).size(CORNER), (el) => el.cursor_nesw_resize()),
+    sizeHandle(view, "bl", (el) => el.bottom(0).left(0).size(CORNER), (el) => el.cursor_nesw_resize()),
+  ];
   return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
     .child(threadsBody(view))
-    .when(!!to, (el) => el.child(div().absolute().top(0).left(0).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
+    // The outline sits where the window will be: shifted left or up when a
+    // left or top handle grows it (that part is clipped until release).
+    .when(!!to, (el) => el.child(div().absolute().top(to.y - s.oy).left(to.x - s.ox).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
     .when(!!to, (el) => el.child(div().absolute().bottom(34).right(12).px(6).py(2).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.ink).child(`${to.w} × ${to.h}`)))
+    .children(handles)
     .child(div().id("threads-grip").absolute().bottom(0).right(0).w(22).h(22).flex().items_end().justify_end().cursor_nwse_resize()
-      .tooltip("Drag to resize")
+      .tooltip("Drag any edge or corner to resize")
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
-        view.startSizing(e, cx);
+        view.startSizing(e, cx, "br");
       })
       .child(div().pr(5).pb(2).text_size(ts("sm")).text_color(C.dim).child("◢")));
 }
@@ -1085,7 +1109,7 @@ function threadsBody(view) {
   const chosen = view.withPending(chosenThread(view, list));
   const right = [
     ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
-    headButton("threads-close", "×", "Close", () => view.closeHire()),
+    iconButton("threads-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
   const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view)], right, body });
   if (view.newForm) return frame(newThreadForm(view));
@@ -1113,6 +1137,8 @@ export function drawThreadsDocked(view) {
   const list = threadsShared();
   const chosen = view.withPending(list.find((t) => t.id === view.dockedId()) || null);
   const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
+  // Puts the column away, as the rail's Threads button does.
+  const close = () => iconButton("threads-dock-close", "mods/office/close.svg", "Close", () => view.closeThreadsDock());
   if (!chosen) {
     const body = view.newForm
       ? newThreadForm(view)
@@ -1120,7 +1146,7 @@ export function drawThreadsDocked(view) {
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
         : EMPTY_THREADS();
-    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout()], body, narrow: true });
+    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout(), close()], body, narrow: true });
   }
   view.followNewest(chosen);
   const look = threadLook(chosen);
@@ -1130,7 +1156,7 @@ export function drawThreadsDocked(view) {
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!consoleFrame()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
       .child(threadMeta(chosen));
     return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
   }
@@ -1140,7 +1166,7 @@ export function drawThreadsDocked(view) {
       .child(threadMeta(chosen)))
     .children(messagesArea(view, chosen))
     .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
 }
 
 // ----------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import { briefText, briefTarget } from "./brief.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
+import { clampThreads, sizedFrom } from "./winsize.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
 import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
@@ -41,13 +42,6 @@ const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
-const THREADS_MIN = { w: 560, h: 360 };
-const THREADS_MAX = { w: 1800, h: 1200 };
-const THREADS_DEFAULT = { w: 1000, h: 620 };
-const clampThreads = (w, h) => ({
-  w: Math.round(Math.min(THREADS_MAX.w, Math.max(THREADS_MIN.w, Number.isFinite(w) ? w : THREADS_DEFAULT.w))),
-  h: Math.round(Math.min(THREADS_MAX.h, Math.max(THREADS_MIN.h, Number.isFinite(h) ? h : THREADS_DEFAULT.h))),
-});
 const GRANT_STORE = "office.grants.v1";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
@@ -1732,10 +1726,10 @@ export default class Office extends View {
   // A window, not a dialog: only windows can be dragged and remember where they
   // were put. Opening the same key again replaces the open one in its place,
   // which is how a resize takes effect (Herdr has no resize option).
-  openThreads(size) {
+  openThreads(size, at) {
     const saved = shared("office.threadsSize");
     const { w, h } = size || clampThreads(saved?.w, saved?.h);
-    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none" });
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none", ...(at ? { at } : {}) });
   }
 
   // Called while drawing the chosen thread. The scroll handle can only reveal a
@@ -1936,15 +1930,22 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  startSizing(e, cx) {
-    this.sizing = { x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, to: { ...this.winSize } };
+  // Resizing the Threads window from an edge or corner: `dir` holds the
+  // sides that move (t, b, l, r). Left and top move the window's top-left as
+  // well, so the opposite side stays put. The window's place comes from the
+  // root's box (moveSizing sees it on every pointer move).
+  startSizing(e, cx, dir = "br") {
+    const box = this.winBox || { x: e.position.x - (e.local_position?.x ?? 0), y: e.position.y - (e.local_position?.y ?? 0) };
+    this.sizing = { dir, x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, ox: box.x, oy: box.y,
+      to: { w: this.winSize.w, h: this.winSize.h, x: box.x, y: box.y } };
     cx.notify();
   }
 
   moveSizing(e, cx) {
+    if (e?.bounds) this.winBox = { x: e.bounds.x, y: e.bounds.y };
     const s = this.sizing;
     if (!s) return;
-    s.to = clampThreads(s.w + e.position.x - s.x, s.h + e.position.y - s.y);
+    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y);
     cx.notify();
   }
 
@@ -1952,9 +1953,15 @@ export default class Office extends View {
     const s = this.sizing;
     if (!s) return;
     this.sizing = null;
-    if (s.to.w === this.winSize.w && s.to.h === this.winSize.h) return;
-    setShared("office.threadsSize", s.to);
-    this.openThreads(s.to);
+    const { w, h, x, y } = s.to;
+    if (w === this.winSize.w && h === this.winSize.h) return;
+    setShared("office.threadsSize", { w, h });
+    const moved = x !== s.ox || y !== s.oy;
+    this.openThreads({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+  }
+
+  closeThreadsDock() {
+    run("layout.hide", { id: "threads-dock" });
   }
 
   // The chosen thread is shared, so the docked tab and the floating window

@@ -1149,3 +1149,25 @@ console.log("exit ok");
   assert.equal(parseStepCommand("theme-dark"), undefined);
   console.log("demo steps ok");
 }
+
+// Threads window resize from any side: the opposite sides stay put, the size
+// is clamped, and only left/top handles move the top-left.
+{
+  const { sizedFrom, THREADS_MIN, THREADS_MAX } = await import("../mods/office/winsize.js");
+  const s = (dir) => ({ dir, w: 1000, h: 620, ox: 100, oy: 50 });
+  assert.deepEqual(sizedFrom(s("br"), 40, 30), { w: 1040, h: 650, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("r"), 40, 30), { w: 1040, h: 620, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("b"), 40, 30), { w: 1000, h: 650, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("l"), -40, 30), { w: 1040, h: 620, x: 60, y: 50 });
+  assert.deepEqual(sizedFrom(s("t"), 40, -30), { w: 1000, h: 650, x: 100, y: 20 });
+  assert.deepEqual(sizedFrom(s("tl"), 40, 30), { w: 960, h: 590, x: 140, y: 80 });
+  assert.deepEqual(sizedFrom(s("tr"), 40, 30), { w: 1040, h: 590, x: 100, y: 80 });
+  assert.deepEqual(sizedFrom(s("bl"), 40, 30), { w: 960, h: 650, x: 140, y: 50 });
+  // Clamped at the minimum: the right edge still stays where it was.
+  const small = sizedFrom(s("l"), 900, 0);
+  assert.equal(small.w, THREADS_MIN.w);
+  assert.equal(small.x + small.w, 100 + 1000);
+  const big = sizedFrom(s("t"), 0, -5000);
+  assert.equal(big.h, THREADS_MAX.h);
+  assert.equal(big.y + big.h, 50 + 620);
+}

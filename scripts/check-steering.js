@@ -1,0 +1,179 @@
+// Threads steering (mods/office/steering.js) and the office-say commands that
+// carry it: the first-contact brief, check, the sender rule and the skill
+// installer. office-say runs for real against a stand-in for hc that keeps
+// documents, labels and sends in a JSON file, so no Herdr is needed.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  THREADS_STEERING, steeringText, skillMarkdown, skillPlan, healthLabel, threadsHealth, needsSteering, sayPath,
+  SKILL_NAME, SKILL_DESCRIPTION, THREADS_LABEL, BRIEFED_LABEL,
+} from "../mods/office/steering.js";
+import { briefText } from "../mods/office/brief.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// One source: the brief, help and the skill all carry the same lines.
+{
+  const say = "/h/.config/herdr-app/mods/office/office-say";
+  assert.equal(sayPath("/h/.config/herdr-app/"), say);
+  assert.ok(THREADS_STEERING.length <= 8, "the steering stays short");
+  const text = steeringText(say);
+  assert.ok(!text.includes("{say}"));
+  for (const word of [" check", " new ", " say ", " show", "@all", "[office thread"]) assert.ok(text.includes(word), word);
+  const brief = briefText(say);
+  for (const l of THREADS_STEERING.slice(1)) assert.ok(brief.includes(l.split("{say}").join(say)), "the brief carries every line");
+  assert.ok(/not from another agent/.test(brief), "the brief says who it is from");
+  const skill = skillMarkdown(say);
+  assert.ok(skill.startsWith(`---\nname: ${SKILL_NAME}\ndescription: `), "front matter first");
+  assert.ok(SKILL_DESCRIPTION.length <= 1024 && !SKILL_DESCRIPTION.includes("\n"));
+  assert.ok(/^[a-z0-9-]+$/.test(SKILL_NAME));
+  for (const l of THREADS_STEERING.slice(1)) assert.ok(skill.includes(l.split("{say}").join(say)), "the skill carries every line");
+  // The copy in the repo is the same skill with the default install path.
+  const shipped = readFileSync(join(root, "skills", SKILL_NAME, "SKILL.md"), "utf8");
+  assert.equal(shipped, skillMarkdown("~/.config/herdr-app/mods/office/office-say"), "skills/ is in step with steering.js (regenerate with office-say skill)");
+}
+
+// Health on the card, and who still needs telling.
+{
+  const now = 10 * 60 * 1000;
+  assert.equal(threadsHealth(null, now).state, "unknown");
+  assert.equal(threadsHealth({ [BRIEFED_LABEL]: "5" }, now).state, "told");
+  const ok = threadsHealth({ [THREADS_LABEL]: healthLabel(true, now - 5 * 60 * 1000) }, now);
+  assert.equal(ok.state, "ok");
+  assert.equal(ok.text, "works, checked 5m ago");
+  const bad = healthLabel(false, now, "cannot run hc: ENOENT; rm -rf / \u001b[31m");
+  assert.ok(/^fail:\d+:[A-Za-z0-9 ._\/-]+$/.test(bad), "a label-safe reason");
+  assert.equal(threadsHealth({ [THREADS_LABEL]: bad }, now).state, "failed");
+  assert.ok(threadsHealth({ [THREADS_LABEL]: bad }, now).text.startsWith("failed: cannot run hc"));
+  assert.equal(threadsHealth({ [THREADS_LABEL]: "garbage" }, now).state, "unknown");
+  assert.equal(needsSteering({}), true);
+  assert.equal(needsSteering({ [BRIEFED_LABEL]: "1" }), false);
+  assert.equal(needsSteering({ [THREADS_LABEL]: "ok:1" }), false);
+  assert.equal(needsSteering({ [THREADS_LABEL]: "fail:1:x" }), true);
+}
+
+// Which skills folders to write.
+{
+  const have = new Set([".claude", ".codex", ".config/goose"]);
+  const plan = skillPlan((rel) => have.has(rel), null);
+  assert.deepEqual(plan.targets.map((t) => t.dir), [".claude/skills", ".agents/skills"]);
+  assert.deepEqual(plan.targets[1].harnesses, ["codex", "goose"], "one folder, written once, for both");
+  const named = skillPlan(() => false, ["Kiro", "nope"]);
+  assert.deepEqual(named.targets.map((t) => t.dir), [".kiro/skills"]);
+  assert.deepEqual(named.unknown, ["nope"]);
+}
+
+// office-say against a stand-in hc.
+const dir = mkdtempSync(join(tmpdir(), "office-say-"));
+const state = join(dir, "state.json");
+const fakeHc = join(dir, "hc");
+writeFileSync(state, JSON.stringify({ docs: {}, terminals: { t1: { labels: {} }, t2: { labels: {} } }, sends: [] }));
+writeFileSync(fakeHc, `#!/usr/bin/env node
+const fs = require("fs");
+const file = process.env.FAKE_HC_STATE;
+const st = JSON.parse(fs.readFileSync(file, "utf8"));
+const save = () => fs.writeFileSync(file, JSON.stringify(st));
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === "--version") { console.log("hc 0.0.0-test"); process.exit(0); }
+if (cmd === "get") { const t = st.terminals[rest[0]]; if (!t) process.exit(1); console.log(JSON.stringify({ state: "live", address: rest[0], labels: t.labels })); process.exit(0); }
+if (cmd === "label") { const t = st.terminals[rest[0]]; if (!t) process.exit(1); for (const kv of rest.slice(1)) { const i = kv.indexOf("="); t.labels[kv.slice(0, i)] = kv.slice(i + 1); } save(); process.exit(0); }
+if (cmd === "send") { st.sends.push({ to: rest[0], text: rest[1] }); save(); process.exit(0); }
+if (cmd === "connect") {
+  const req = JSON.parse(fs.readFileSync(0, "utf8").trim());
+  const d = st.docs[req.params.name] || { value: null, version: 0 };
+  let out;
+  if (req.method === "doc.get") out = { result: d };
+  else if (req.params.version !== d.version) out = { error: { message: "conflict", data: { kind: "conflict" } } };
+  else { st.docs[req.params.name] = { value: req.params.value, version: d.version + 1 }; save(); out = { result: {} }; }
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: 1, ...out }));
+  process.exit(0);
+}
+process.exit(2);
+`);
+chmodSync(fakeHc, 0o755);
+const launcher = join(root, "mods/office/office-say");
+// Run through sh, as the Threads view does, so the test does not depend on the
+// file mode (the floor sets the bit on start, for agents that run it directly).
+const say = (argv, env = {}, input = "") => spawnSync("sh", [launcher, ...argv], {
+  encoding: "utf8", input, env: { ...process.env, HC_BIN: fakeHc, FAKE_HC_STATE: state, HC_TERMINAL_ID: "", ...env },
+});
+const read = () => JSON.parse(readFileSync(state, "utf8"));
+
+// No $HC_TERMINAL_ID and no --from, from a non-interactive shell: refused, not posted as "you".
+{
+  const r = say(["new", "Anon", "--to", "t2"]);
+  assert.equal(r.status, 1);
+  assert.ok(/HC_TERMINAL_ID is not set/.test(r.stderr), r.stderr);
+  assert.deepEqual(read().docs, {});
+}
+
+// check: ok marks the card; a missing id fails and says why.
+{
+  const r = say(["check"], { HC_TERMINAL_ID: "t1" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(/check: ok/.test(r.stdout));
+  assert.ok(/^ok:\d+$/.test(read().terminals.t1.labels[THREADS_LABEL]));
+  const no = say(["check"]);
+  assert.equal(no.status, 1);
+  assert.ok(/FAILED: HC_TERMINAL_ID/.test(no.stdout));
+  const broken = say(["check"], { HC_TERMINAL_ID: "t2", HC_BIN: join(dir, "missing-hc") });
+  assert.equal(broken.status, 1);
+  assert.ok(/FAILED: cannot run/.test(broken.stdout));
+}
+
+// First contact (t1 owns the thread, so it @mentions t2 to reach it): t2 was never told, so the first message carries the steering
+// and labels it; the second one does not. t1 passed the check, so it is not told.
+{
+  const made = say(["new", "Steering test", "--to", "t2"], { HC_TERMINAL_ID: "t1" });
+  assert.equal(made.status, 0, made.stderr);
+  const id = made.stdout.trim();
+  let r = say(["say", id, "ask", "Please look @t2", "--wait"], { HC_TERMINAL_ID: "t1" });
+  assert.equal(r.status, 0, r.stderr);
+  let st = read();
+  assert.equal(st.sends.length, 1);
+  assert.equal(st.sends[0].to, "t2");
+  assert.ok(st.sends[0].text.includes(" check") && st.sends[0].text.includes("not from another agent"), "the steering went along");
+  assert.ok(st.sends[0].text.includes(launcher), "replies go through the launcher");
+  assert.ok(st.terminals.t2.labels[BRIEFED_LABEL]);
+  r = say(["say", id, "note", "Again @t2", "--wait"], { HC_TERMINAL_ID: "t1" });
+  st = read();
+  assert.equal(st.sends.length, 2);
+  assert.ok(!st.sends[1].text.includes("not from another agent"), "told once");
+  r = say(["say", id, "answer", "Done here", "--wait"], { HC_TERMINAL_ID: "t2" });
+  st = read();
+  assert.equal(st.sends[2].to, "t1");
+  assert.ok(!st.sends[2].text.includes("not from another agent"), "t1 passed the check");
+}
+
+// The skill installer: only into CLIs set up in this home, only this skill's folder.
+{
+  const home = join(dir, "home");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  let r = say(["install-skill", "--dry-run"], { HOME: home });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(/would write/.test(r.stdout));
+  assert.ok(!existsSync(join(home, ".claude/skills")));
+  r = say(["install-skill"], { HOME: home });
+  const a = join(home, ".claude/skills", SKILL_NAME, "SKILL.md");
+  const b = join(home, ".agents/skills", SKILL_NAME, "SKILL.md");
+  assert.ok(existsSync(a) && existsSync(b), r.stdout);
+  assert.ok(readFileSync(a, "utf8").includes(launcher));
+  assert.ok(!existsSync(join(home, ".gemini")), "no folder for a CLI that is not there");
+  // Someone else's skill by that name is left alone.
+  const other = join(home, ".kiro/skills", SKILL_NAME, "SKILL.md");
+  mkdirSync(dirname(other), { recursive: true });
+  writeFileSync(other, "---\nname: something-else\n---\n");
+  r = say(["install-skill", "--for", "kiro"], { HOME: home });
+  assert.ok(/skipped/.test(r.stdout));
+  assert.ok(readFileSync(other, "utf8").includes("something-else"));
+  r = say(["uninstall-skill"], { HOME: home });
+  assert.ok(!existsSync(a) && !existsSync(b), r.stdout);
+}
+
+rmSync(dir, { recursive: true, force: true });
+console.log("steering ok");

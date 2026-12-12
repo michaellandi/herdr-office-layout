@@ -1708,6 +1708,7 @@ function detailCard(model, view) {
     .child(renameRow("tab", person.tabName || "—", `rename-${id}`, () => view.renameTab(person.address)))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
+    .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address))))
     .child(line("branch", person.branch || "—"))
     .child(line("changes", dirtWords(person.dirt) || "not read yet"))
     .child(line("context", headWords(person.head) || "not read yet"))
@@ -1859,6 +1860,19 @@ function renameRow(k, v, id, action) {
     .child(skinKey(div().id(id).on_click((_e, cx) => { cx.stop_propagation(); action(); cx.notify(); }), { under: C.card, h: 18, px: 6 },
       (sk) => [skinText(sk, "Rename", "xs", 600)],
       (el) => el.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.bg(C.hover)).child("Rename")));
+}
+
+// Can this agent use Threads (steering.js threadsHealth)? Green once
+// office-say check passed from its own shell, red with the reason when it
+// failed, dim with what to do while it has not run.
+function threadsLine(h) {
+  const color = h.state === "ok" ? C.good : h.state === "failed" ? C.bad : C.dim;
+  return v_flex().gap(1)
+    .child(h_flex().gap(8)
+      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
+      .child(div().flex_1().text_size(ts("xs")).text_color(color).child(String(h.text || "—"))))
+    .when(h.state !== "ok", (el) => el.child(div().pl(72).text_size(ts("xs")).text_color(C.dim)
+      .child("Ask it to run: office-say check (full path in office-say help)")));
 }
 
 // Keys in a fixed-width column so every value starts at the same x.

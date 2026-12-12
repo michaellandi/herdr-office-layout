@@ -14,6 +14,16 @@
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say demo | demo-clear                            a made-up floor's worth
+//   office-say check                                        can this shell reach Threads? marks the card
+//   office-say help                                         how Threads work (the steering agents get)
+//   office-say skill                                        print the skill (SKILL.md) for agent CLIs
+//   office-say install-skill [--for claude,codex,...] [--dry-run]
+//                                                           write it into each installed agent CLI's
+//                                                           skills folder (only when the person asks)
+//   office-say uninstall-skill [--for ...] [--dry-run]      remove what install-skill wrote
+//
+// Agents should run it through the launcher beside this file,
+// mods/office/office-say, which finds node when it is not on PATH.
 //
 // @name in the text mentions a terminal: if it is live it joins the thread
 // (this message and later ones reach it), else "no terminal @name" is printed.
@@ -21,8 +31,10 @@
 // missing is off) still goes through but the message gets a flags entry.
 //
 // Kinds: ask, question, answer, status, note, result (a result closes the
-// thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
-// "you" (--from overrides). A message is also delivered with `hc send` to
+// thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal; --from
+// overrides it. Without either it is "you" only when a person runs it at a
+// prompt; from a script or an agent's shell tool it refuses, so an agent whose
+// shell lost $HC_TERMINAL_ID cannot post as the person by mistake. A message is also delivered with `hc send` to
 // the members chosen by the channel rules, unless --quiet; the document is the
 // record, `hc send` is the delivery. Each delivery runs as a detached child, so
 // the command returns at once and prints "delivering to t39, t3b"; --wait
@@ -32,17 +44,26 @@
 // members it @mentions, whoever sends it, the person ("you") included. @all in
 // the text, or --all, sends to every member; "all" is reserved, not a terminal.
 // The office's Conversations view (the rail's Threads button) shows every message.
+// The first message delivered to a terminal that was never told how Threads
+// work (no office.briefed label, no passing check) carries the full steering
+// (steering.js) instead of the one reply line, and labels it office.briefed.
 
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync, rmdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
 } from "./threads.js";
+import { steeringText, skillMarkdown, skillPlan, healthLabel, needsSteering, SKILL_NAME, THREADS_LABEL, BRIEFED_LABEL } from "./steering.js";
 
 const HC = process.env.HC_BIN || "hc";
-// How a recipient runs this script to reply: its full path, since it is not on PATH.
-const SELF = fileURLToPath(import.meta.url);
+// How a recipient runs this script to reply: its full path, since it is not on
+// PATH; the launcher beside it when it is there, since that finds node itself.
+const SCRIPT = fileURLToPath(import.meta.url);
+const LAUNCHER = join(dirname(SCRIPT), "office-say");
+const SELF = existsSync(LAUNCHER) ? LAUNCHER : SCRIPT;
 
 function rpc(method, params) {
   const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
@@ -86,22 +107,38 @@ function args(argv) {
     else if (a === "--quiet") out.quiet = true;
     else if (a === "--all") out.all = true;
     else if (a === "--wait") out.wait = true;
+    else if (a === "--for") out.for = String(argv[++i] || "").split(",");
+    else if (a === "--dry-run") out.dry = true;
     else out._.push(a);
   }
   return out;
 }
 
-const me = (o) => o.from || process.env.HC_TERMINAL_ID || "you";
+// Who is sending. A person at a prompt outside Herdr is "you"; an agent whose
+// shell tool dropped $HC_TERMINAL_ID (a sandbox, a cleaned environment) is
+// told so instead of posting under the person's name.
+const NO_SENDER = "cannot tell who is sending: $HC_TERMINAL_ID is not set in this shell (an agent CLI's sandbox or a cleaned environment can drop it). Pass --from <your terminal address, like t7>; hc ls lists them.";
+function me(o) {
+  if (o.from) return o.from;
+  if (process.env.HC_TERMINAL_ID) return process.env.HC_TERMINAL_ID;
+  if (process.stdin.isTTY && process.stdout.isTTY) return "you";
+  throw new Error(NO_SENDER);
+}
 
-function isTerminal(name) {
+// A terminal's state and labels, or null if hc does not know it.
+function terminal(name) {
   const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
-  if (r.status !== 0) return false;
+  if (r.status !== 0) return null;
   try {
-    return JSON.parse(r.stdout).state === "live";
+    const d = JSON.parse(r.stdout);
+    return { live: d.state === "live", address: d.address || name, labels: d.labels || {}, parent: d.parent || null };
   } catch {
-    return false;
+    return null;
   }
 }
+
+const isTerminal = (name) => !!terminal(name)?.live;
+const label = (t, kv) => spawnSync(HC, ["label", t, kv], { encoding: "utf8", timeout: 5000 });
 
 function deliver(thread, msg, o, found) {
   if (o.quiet) return [];
@@ -111,10 +148,17 @@ function deliver(thread, msg, o, found) {
   const sent = [];
   const started = [];
   for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
-    if (!isTerminal(to)) continue;
+    const t = terminal(to);
+    if (!t?.live) continue;
     const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
     const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
-    const text = `${head}: ${msg.text}\n${reply}`;
+    // First contact: a terminal nobody has told about Threads (a helper started
+    // with hc run, an agent started outside the Hire dialog, one whose CLI
+    // reports no status so the hire brief never went) gets the whole steering.
+    const first = needsSteering(t.labels);
+    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(SELF)}` : "";
+    const text = `${head}: ${msg.text}\n${reply}${intro}`;
+    if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
     if (o.wait) {
       const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });
       sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
@@ -327,12 +371,95 @@ function cmdDemoClear() {
   console.log("demo threads removed");
 }
 
+// Can this shell reach Threads? Run by the agent itself, from its own shell
+// tool, so it tests what matters: node, $HC_TERMINAL_ID, hc on PATH, the core
+// reachable past any sandbox, documents readable, its own terminal live. The
+// result goes on its terminal as the office.threads label, which the card
+// shows ("works" or "failed: why"); a check that cannot reach hc at all
+// cannot write the label, and the card keeps saying "not checked".
+function cmdCheck(o) {
+  const who = o.from || process.env.HC_TERMINAL_ID || "";
+  const fail = (why) => {
+    if (who) label(who, `${THREADS_LABEL}=${healthLabel(false, Date.now(), why)}`);
+    console.log(`office-say check: FAILED: ${why}`);
+    process.exit(1);
+  };
+  console.log(`node ${process.version}, office-say at ${SELF}`);
+  if (!who) fail("HC_TERMINAL_ID is not set in this shell, so messages cannot say who sent them (pass --from <address> to check anyway)");
+  const v = spawnSync(HC, ["--version"], { encoding: "utf8", timeout: 5000 });
+  if (v.error || v.status !== 0) fail(`cannot run ${HC}: ${v.error ? v.error.code || v.error.message : String(v.stderr || "").trim().slice(0, 80)}`);
+  let count = 0;
+  try {
+    count = readIndex(getDoc(INDEX_DOC).value).length;
+  } catch (e) {
+    fail(`cannot reach herdr-core documents (a sandbox may block its socket): ${e.message}`);
+  }
+  const t = terminal(who);
+  if (!t?.live) fail(`${who} is not a live terminal`);
+  const w = label(who, `${THREADS_LABEL}=${healthLabel(true, Date.now())}`);
+  if (w.error || w.status !== 0) fail("cannot write labels on this terminal");
+  console.log(`office-say check: ok. You are ${t.address}; ${count} thread${count === 1 ? "" : "s"} exist. You can post, and messages can reach you.`);
+}
+
+function cmdHelp() {
+  console.log(steeringText(SELF));
+  console.log("\nAll commands: the top of " + SCRIPT);
+}
+
+function cmdSkill() {
+  process.stdout.write(skillMarkdown(SELF));
+}
+
+// Write (or remove) the skill in each agent CLI's own skills folder: the
+// ones named with --for, else every CLI set up in this home. Only this
+// skill's own folder is touched, and an existing SKILL.md is replaced only if
+// it is ours. Run by the person, never by the office on its own.
+function skillFolders(o) {
+  const home = process.env.HOME || homedir();
+  const { targets, unknown } = skillPlan((rel) => existsSync(join(home, rel)), o.for || null);
+  for (const n of unknown) console.log(`unknown agent CLI "${n}" (known: claude, codex, goose, gemini, kiro, cursor, amp, opencode, copilot)`);
+  if (!targets.length) console.log("no agent CLI folders found; name them with --for claude,codex,...");
+  return targets.map((t) => ({ ...t, folder: join(home, t.dir, SKILL_NAME) }));
+}
+const ours = (file) => existsSync(file) && readFileSync(file, "utf8").includes(`name: ${SKILL_NAME}\n`);
+
+function cmdInstallSkill(o) {
+  const body = skillMarkdown(SELF);
+  for (const t of skillFolders(o)) {
+    const file = join(t.folder, "SKILL.md");
+    if (existsSync(file) && !ours(file)) {
+      console.log(`skipped ${file}: a different skill is there`);
+      continue;
+    }
+    if (!o.dry) {
+      mkdirSync(t.folder, { recursive: true });
+      writeFileSync(file, body);
+    }
+    console.log(`${o.dry ? "would write" : "wrote"} ${file} (${t.harnesses.join(", ")})`);
+  }
+}
+
+function cmdUninstallSkill(o) {
+  for (const t of skillFolders(o)) {
+    const file = join(t.folder, "SKILL.md");
+    if (!ours(file)) continue;
+    if (!o.dry) {
+      rmSync(file);
+      if (!readdirSync(t.folder).length) rmdirSync(t.folder);
+    }
+    console.log(`${o.dry ? "would remove" : "removed"} ${file}`);
+  }
+}
+
 const o = args(process.argv.slice(2));
-const commands = { new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear };
+const commands = {
+  new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear,
+  check: cmdCheck, help: cmdHelp, skill: cmdSkill, "install-skill": cmdInstallSkill, "uninstall-skill": cmdUninstallSkill,
+};
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|owner|show|demo|demo-clear (see the top of this file)");
+    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
   run(o);

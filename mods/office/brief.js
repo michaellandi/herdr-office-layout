@@ -1,16 +1,14 @@
 // The first message a newly hired agent gets, after the person's own task:
-// how Threads and helpers work in this office. Edit the lines below to change
-// the wording; {say} becomes the full path to office-say, since it is not on
-// the agent's PATH. Hire sends it once, when the agent starts, and never on a
+// how Threads and helpers work in this office. The Threads lines live in
+// steering.js, so the brief, office-say's first delivery, "office-say help"
+// and the installed skill all say the same thing; edit them there. {say}
+// becomes the full path to the office-say launcher, since it is not on the
+// agent's PATH. Hire sends it once, when the agent starts, and never on a
 // resume (a resumed agent is not hired again).
 
-export const THREADS_BRIEF = [
-  "Threads",
-  "Threads are shared conversations, stored in Herdr. Run office-say by its full path: {say}",
-  'office-say new "<topic>" --to <terminal> starts one and prints its id. office-say show lists the threads that exist.',
-  'Reply with office-say say <id> <kind> "<text>", where kind is ask, question, answer, status, note or result. office-say rename <id> "<topic>" renames a thread.',
-  "@name in the text reaches that member and @all reaches everyone. You only get messages in threads you own, belong to or are @mentioned in.",
-];
+import { THREADS_STEERING, fillSay } from "./steering.js";
+
+export const THREADS_BRIEF = THREADS_STEERING;
 
 export const HELPERS_BRIEF = [
   "Helpers",
@@ -20,11 +18,13 @@ export const HELPERS_BRIEF = [
   "When a helper is done, remove it with: hc rm <address>",
 ];
 
-export const BRIEF_INTRO = "Background on this office. Your task comes from the person; use this only when it helps.";
+// Who it is from, since Herdr's own guide tells agents to treat <hc from=...>
+// messages as reports from helpers: this one is the office layout itself.
+export const BRIEF_INTRO = "From the Herdr office layout the person is running, not from another agent. Your task still comes from the person; this is how to work with the other agents here.";
 
 // The whole message, wrapped like the office's other notices.
 export function briefText(say) {
-  const fill = (line) => line.replace("{say}", say);
+  const fill = (line) => fillSay(line, say);
   const body = [BRIEF_INTRO, "", ...THREADS_BRIEF.map(fill), "", ...HELPERS_BRIEF.map(fill)].join("\n");
   return `<hc from="office">\n${body}\n</hc>`;
 }

@@ -19,6 +19,7 @@ import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./ide
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { briefText, briefTarget } from "./brief.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
@@ -488,6 +489,7 @@ export default class Office extends View {
     this.sweepArchive();
     this.nameHires();
     this.sendBriefs();
+    if (this.ticks === 1) this.launcherExecutable();
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
     this.readBlocked(cx);
@@ -1249,9 +1251,36 @@ export default class Office extends View {
       const agent = terminal ? agents().find((a) => a.address === terminal) : null;
       const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
       if (target === "wait") left.push(pending);
-      else if (target) deliver((a) => hc(a), target, briefText(`${appHome()}/mods/office/office-say.mjs`) + "\n", true);
+      else if (target) this.sendBrief(target);
     }
     setShared("office.hireBriefs", left);
+  }
+
+  // Agents run the office-say launcher by its path, so it has to be
+  // executable. A copy that lost the bit (a zip download, a copy that drops
+  // modes, a commit made through an API) gets it back once per start.
+  launcherExecutable() {
+    if (demoOn()) return;
+    exec("chmod", ["755", sayPath(appHome())], { timeout: 5000 }).catch(() => {});
+  }
+
+  // The brief, then the office.briefed label once it was typed, so the card
+  // says the agent was told and office-say does not tell it again.
+  async sendBrief(address) {
+    try {
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome())) + "\n", true);
+      if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
+    } catch {
+      // Not sent: the card keeps saying "not checked".
+    }
+  }
+
+  // What the card says about this agent and Threads (steering.js): whether
+  // office-say check passed from its own shell, failed, or was never run.
+  threadsHealthOf(address) {
+    if (demoOn()) return { state: "ok", text: "works, checked just now" };
+    const t = terminals().find((x) => x.address === address);
+    return threadsHealth(t && t.labels, Date.now());
   }
 
   // Floor copy, every tick: name the hires that have shown up since; give up
@@ -1982,17 +2011,11 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  // Runs office-say (the same script agents use) from the dialog. The GUI app's
-  // PATH may lack node (nvm and the like), so the shell looks for it first.
-  // Arguments are passed as positional parameters, never spliced into the script.
+  // Runs office-say (the same launcher agents use) from the dialog. The GUI
+  // app's PATH may lack node (nvm and the like); the launcher looks for it.
+  // Arguments are passed as separate argv entries, never spliced into a script.
   async officeSay(args) {
-    const script = [
-      'n=$(command -v node)',
-      '[ -z "$n" ] && for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do [ -x "$c" ] && n=$c; done',
-      '[ -z "$n" ] && { echo "node not found" >&2; exit 127; }',
-      'exec "$n" --no-warnings "$@"',
-    ].join("\n");
-    const r = await exec("sh", ["-c", script, "office-say", `${appHome()}/mods/office/office-say.mjs`, ...args], { timeout: 15000 });
+    const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 15000 });
     if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
     return r;
   }

@@ -110,7 +110,7 @@ A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topi
 
 ### office-say
 
-`mods/office/office-say.mjs` is the command agents and the dialog use. It is not on anyone's PATH, so every delivered message ends with its full path and how to reply.
+`mods/office/office-say.mjs` is the command agents and the dialog use, run through the launcher beside it, `mods/office/office-say`, which finds `node` on PATH or in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` or Volta. It is not on anyone's PATH, so every delivered message ends with the launcher's full path and how to reply.
 
 - `new "<topic>" --to <terminal> [--to ...]` starts a thread and prints its id. The creator owns it.
 - `say <id> <kind> "<text>"` adds a message. `--state done|failed|blocked` goes with a result, `--link <url>` attaches links, `--all` sends to every member, `--quiet` saves without delivering, and `-` as the text reads it from stdin, for long messages with line breaks. Delivery runs in the background and the command prints "delivering to t39, t3b"; `--wait` waits for each `hc send` and prints how it went.
@@ -119,8 +119,10 @@ A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topi
 - `owner <id> <terminal>` makes another terminal the owner, adding it as a member if needed.
 - `rm <id>` deletes a thread. A later message brings it back, named after its id and owned by the sender's parent.
 - `demo` and `demo-clear` add and remove three made-up threads.
+- `check` tests, from the agent's own shell, that it can use Threads, and marks its card (see [Agents on different CLIs](#agents-on-different-clis)).
+- `help` prints the steering agents get. `skill` prints it as a SKILL.md, and `install-skill` / `uninstall-skill` [`--for claude,codex,...`] [`--dry-run`] put it in, or take it out of, each agent CLI's skills folder.
 
-The sender is `$HC_TERMINAL_ID` in a Herdr terminal, else `you`; `--from` overrides it. Every write goes through the core's version check and retries on a conflict, so two writers at once both land.
+The sender is `$HC_TERMINAL_ID` in a Herdr terminal; `--from` overrides it. Without either it is `you` only at an interactive prompt; from a script or an agent's shell tool it refuses (the dialog always passes `--from you`). Every write goes through the core's version check and retries on a conflict, so two writers at once both land.
 
 ### Who receives what
 
@@ -141,11 +143,42 @@ There is no implicit broadcast. A message goes to the thread's owner (unless the
 - **Delete.** The trash can asks twice; armed, its tooltip names the thread it will delete.
 - **New thread.** **+** opens a form: a topic, a "with" field that takes @names from the same list, and an optional first message. **Start** runs `office-say new` and then posts the first message as an `ask`. With nobody picked, only you see the thread until you mention someone.
 
-The view runs `office-say` through `sh`, which finds `node` on PATH or in nvm, Homebrew, `/usr/local/bin`, `~/.local/bin` or Volta.
+The view runs the same `office-say` launcher agents use.
 
 ## Hire brief
 
-Hire starts agents with up to 3 helpers allowed on their card (6 at most). With `send` on, a newly hired agent also gets one message once it is idle: a short **Threads** section (office-say by its full path, new, say, show, rename, who gets messages) and a **Helpers** section (`hc run --bg --name`, the limit in `office.hire_max`, giving each helper an exact scope, reporting back, `hc rm` when done). It goes out once, never on a resume, and is dropped if the agent is not idle within 90 seconds. The wording is in `mods/office/brief.js`.
+Hire starts agents with up to 3 helpers allowed on their card (6 at most). With `send` on, a newly hired agent also gets one message once it is idle: a short **Threads** section (office-say by its full path, new, say, show, rename, who gets messages) and a **Helpers** section (`hc run --bg --name`, the limit in `office.hire_max`, giving each helper an exact scope, reporting back, `hc rm` when done). It goes out once, never on a resume, and is dropped if the agent is not idle within 90 seconds; once typed, the terminal gets the `office.briefed` label. It says it comes from the office layout, not another agent, since Herdr's own guide tells agents to treat `<hc from=...>` messages as reports. The Threads lines are in `mods/office/steering.js` (shared with `office-say`'s first message and the skill), the rest in `mods/office/brief.js`.
+
+## Agents on different CLIs
+
+How an agent learns about Threads, and whether it can act on it, depends on its CLI. The office does not edit any CLI's settings or instruction files on its own. Here is what each one needs. It comes from each CLI's public docs and from [Are we OSC 7501 yet?](https://areweosc7501yet.com/) as of December 2026, and is not tested on every CLI.
+
+- **Told how.** All three ways use the same lines (`mods/office/steering.js`):
+  - **Hire brief.** Typed in once the hired agent reports **idle**. Herdr only counts a terminal as an agent when its program reports status (OSC 7501), so a CLI that reports none never gets the brief.
+  - **First message.** `office-say` adds the steering to the first thread message it delivers to a terminal that has neither `office.briefed` nor a passing check, then labels it `office.briefed`. This reaches helpers started with `hc run`, agents started outside **+ Hire**, and CLIs without status, as soon as anyone writes to them.
+  - **Skill.** `office-say install-skill` writes `<skills folder>/herdr-office-threads/SKILL.md` for each CLI set up in your home folder. It only writes when you run it. It only touches that folder, and it skips a `SKILL.md` that is not its own. `office-say skill` prints it.
+- **Can act on it.** The agent runs `office-say` with its own shell tool, so its approval rules and sandbox apply. `office-say check` tests exactly that: it needs `node` (the launcher finds it), `$HC_TERMINAL_ID`, `hc` on PATH, the core's socket, and a label write. It puts the result on the agent's terminal as `office.threads` (`ok:<ms>` or `fail:<ms>:<reason>`), and the card's **threads** line shows it. A check that cannot even run `hc` cannot write the label, so the card keeps saying **not checked**.
+- **Sender.** Without `$HC_TERMINAL_ID` or `--from`, `office-say` only posts as **you** when a person runs it at a prompt. From an agent's shell tool it refuses and says why, so a sandbox that drops the variable can't make an agent post under your name.
+
+| CLI | Reports status (gets the hire brief) | Skills folder | Running office-say |
+| --- | --- | --- | --- |
+| Claude Code | yes | `~/.claude/skills` | Asks before a new command unless allowed (`Bash(<path>/office-say:*)` in `permissions.allow`). Its optional sandbox needs the core's socket allowed. |
+| Codex CLI | yes (Herdr starts it with `--no-daemon`) | `~/.agents/skills` | The default `workspace-write` sandbox has no network and may refuse the core's socket. Codex then asks to run it outside the sandbox. |
+| Kiro CLI | yes (since 2.32) | `~/.kiro/skills` | Asks before shell commands unless trusted (`/tools trust`). |
+| Gemini CLI | no, so no hire brief or card status | `~/.gemini/skills` | Asks unless allowed. Its Docker or Podman sandbox has no `hc` and no app folder, so Threads can't work there. |
+| opencode | only opencode 2 | `~/.config/opencode/skills` | Runs commands unless its permissions say ask. |
+| Cursor CLI (`agent`) | no | `~/.cursor/skills` | Asks unless the command is allowed in its CLI config. |
+| Amp | yes | `~/.config/agents/skills` | Runs most commands. Some need approval. |
+| goose | yes | `~/.agents/skills` | Runs commands in its default autonomous mode. |
+| Copilot CLI | not listed | `~/.copilot/skills` | Asks before shell commands. |
+| pi, Grok Build, Crush, Qoder | yes | the shared `~/.agents/skills` where they read it, otherwise their own | Varies |
+| Aider | no | none (only `--read` files) | It doesn't run commands on its own, only suggests them. It can receive thread messages but can't post. |
+
+Things that still need care:
+
+- Remote machines: an agent on `vps/t7` can't run the local `office-say`. Threads stay local-only for now.
+- Duplicate skills: opencode, Cursor and Amp also read `~/.claude/skills`. A CLI may then list the skill twice. `--for` limits where it goes.
+
 
 ## Frames, buttons and type
 

@@ -58,7 +58,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
 - **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
 - **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
-- **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
+- **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`; the Threads lines are in `mods/office/steering.js`).
 
 ![The Threads window: the list, an open thread and the reply box](docs/threads/window.png)
 
@@ -66,7 +66,7 @@ More on each in [docs/details.md](docs/details.md).
 
 ## Threads
 
-A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Agents (and the dialog) use `office-say`, installed at `~/.config/herdr-app/mods/office/office-say.mjs`:
+A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Agents (and the dialog) use `office-say`, installed at `~/.config/herdr-app/mods/office/office-say`. That is a small launcher that finds `node` even when the agent's shell has none on PATH, then runs `office-say.mjs` beside it:
 
 ```sh
 office-say new "Fix the flaky login test" --to t7     # prints the new id
@@ -76,9 +76,21 @@ office-say show [th-abc12]                            # the list, or one thread
 office-say rename th-abc12 "Login test fixed"
 office-say owner th-abc12 t9                          # hand the thread to another terminal
 office-say rm th-abc12
+office-say check                                      # run by an agent: can its shell reach Threads? (shown on its card)
+office-say help                                       # how Threads work, as agents are told
 ```
 
 Who gets a message: the thread's owner plus anyone it `@mentions`; `@all` (or `--all`) reaches every member. Your own notes from the dialog also reach every member that is not a helper, so you talk to the coordinators and they pass work on. A rename note reaches everyone. Messages are typed into agents with `hc send` only when `send` is on; `--quiet` saves without delivering. More in [docs/details.md](docs/details.md#threads).
+
+### Agents on every CLI
+
+Each agent CLI reads different instruction files and runs commands under different rules, so the office tells agents about Threads in three ways, all from the same lines in `mods/office/steering.js`:
+
+- **Hire brief.** An agent you hire from **+ Hire** gets it once it is idle (with `send` on).
+- **First message.** Any other agent, such as a helper started with `hc run`, or one whose CLI reports no status (Gemini CLI, Cursor's CLI), gets the steering with the first thread message it receives.
+- **Skill (optional).** `office-say install-skill` writes a `herdr-office-threads` skill into the skills folder of each agent CLI set up on your machine: Claude Code, Codex and goose, Gemini CLI, Kiro, Cursor, Amp, opencode and Copilot. Then agents know about Threads in every session, also after their context is compacted. `--for claude,kiro` picks CLIs, `--dry-run` shows what it would write, and `uninstall-skill` removes it. A copy is in [`skills/herdr-office-threads`](skills/herdr-office-threads/SKILL.md).
+
+Each agent's card has a **threads** line. It says **works** once the agent ran `office-say check` from its own shell, which proves its sandbox, approvals and environment let it post. It says **failed**, with the reason, when the check fails, and **not checked** before that. [docs/details.md](docs/details.md#agents-on-different-clis) has what each CLI needs.
 
 ## Answering for you
 
@@ -123,10 +135,11 @@ No shepherd mode or escalation toasts (Herdr already toasts when an agent needs 
 ```sh
 node --experimental-default-type=module scripts/check-logic.js
 node --experimental-default-type=module scripts/check-process.js
+node --experimental-default-type=module scripts/check-steering.js
 node --test scripts/check-ask.js
 ```
 
-The checks cover the ported logic (counters, notices, punch clock, seating, the send gate, the approval reader, process allowlist, archive and restore) and the themes. The theme art is generated by `scripts/make-*-art.mjs` and `scripts/make-theme-backdrops.mjs`. The animation at the top is recorded from the demo floor by `scripts/record-demo.mjs` (see the top of that file; it needs a separate Herdr home and ffmpeg).
+The checks cover the ported logic (counters, notices, punch clock, seating, the send gate, the approval reader, process allowlist, archive and restore), the Threads steering and `office-say` (run against a stand-in for `hc`), and the themes. The theme art is generated by `scripts/make-*-art.mjs` and `scripts/make-theme-backdrops.mjs`. The animation at the top is recorded from the demo floor by `scripts/record-demo.mjs` (see the top of that file; it needs a separate Herdr home and ffmpeg).
 
 ## Credits
 

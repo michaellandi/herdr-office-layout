@@ -1730,9 +1730,17 @@ export default class Office extends View {
     const saved = shared("office.threadsSize");
     const { w, h } = size || clampThreads(saved?.w, saved?.h);
     // A keyed window that already has a place ignores `at` when reopened,
-    // so close it first; the new one then opens at `at`.
-    if (at) closeOverlay(props()?.overlay);
-    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none", ...(at ? { at } : {}) });
+    // even after closing it once it has been dragged. So a move (left or top
+    // resize) closes it and opens under a fresh key, which has no place yet.
+    // That key is shared and reused by every later open, so a plain resize or
+    // the rail's button replaces this window instead of opening a second one
+    // where the old key was left.
+    if (at) {
+      closeOverlay(props()?.overlay);
+      setShared("office.threadsKey", `office-threads-at-${Date.now()}`);
+    }
+    const key = shared("office.threadsKey") || "office-threads";
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
   }
 
   // Called while drawing the chosen thread. The scroll handle can only reveal a

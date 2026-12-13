@@ -1171,3 +1171,35 @@ console.log("exit ok");
   assert.equal(big.h, THREADS_MAX.h);
   assert.equal(big.y + big.h, 50 + 620);
 }
+
+// Labels: several per agent, saved as office.labels, and the filter's #words.
+{
+  const L = await import("../mods/office/labels.js");
+  const { matches } = await import("../mods/office/filter.js");
+  // Only letters, numbers, - and _; commas split several; a leading # is fine.
+  assert.deepEqual(L.parseLabels("auth, #UI_2 ,side-project"), { labels: ["auth", "UI_2", "side-project"], bad: [] });
+  assert.deepEqual(L.parseLabels("side project, ok, a.b, naïve"), { labels: ["ok"], bad: ["side project", "a.b", "naïve"] });
+  assert.deepEqual(L.parseLabels(" , "), { labels: [], bad: [] });
+  assert.ok(!L.validLabel("x".repeat(L.LABEL_CHARS + 1)));
+  assert.deepEqual(L.addLabels(["auth"], ["ui", "Auth", "bad label"]), ["auth", "ui"]);
+  assert.equal(L.addLabels([], Array.from({ length: 12 }, (_, i) => `l${i}`)).length, L.LABEL_MAX);
+  // Stored labels are read leniently: older ones with spaces show as one word.
+  assert.deepEqual(L.readLabels({ "office.labels": "auth, UI ,auth,,#infra,side project,a.b" }), ["auth", "UI", "infra", "side-project", "ab"]);
+  assert.deepEqual(L.readLabels(null), []);
+  assert.deepEqual(L.removeLabel(["auth", "UI"], "ui"), ["auth"]);
+  assert.equal(L.labelArg(["a", "b"]), "office.labels=a,b");
+  assert.equal(L.labelArg([]), "office.labels=");
+  assert.equal(L.toggleLabelTerm("bo", "code-review"), "bo #code-review");
+  assert.equal(L.toggleLabelTerm("bo #code-review", "Code-Review"), "bo");
+  assert.deepEqual(L.labelTerms("#auth bo #ui #"), ["auth", "ui"]);
+  const ada = { name: "Ada", status: "working", labels: ["auth", "code-review"] };
+  const bo = { name: "Bo", status: "idle", labels: ["ui"] };
+  assert.ok(matches(ada, "#auth", ""));
+  assert.ok(!matches(bo, "#auth", ""));
+  assert.ok(matches(ada, "#auth #code-review", ""));
+  assert.ok(!matches(ada, "#auth #ui", ""));
+  assert.ok(matches(ada, "#auth ada", ""));
+  assert.ok(!matches(ada, "#auth bo", ""));
+  assert.ok(matches(bo, "ui", ""), "plain words match labels too");
+  assert.ok(matches({ name: "Cy" }, "", ""));
+}

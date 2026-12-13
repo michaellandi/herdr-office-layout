@@ -2,6 +2,7 @@
 // `cwd` and `machine` stay on the object for git and for notice grouping.
 // Draw code uses `dir`, the last segment, and must not print `cwd`.
 
+import { readLabels } from "./labels.js";
 import { officeStatus, clockStatus } from "./theme.js";
 import { dirBase, sanitize } from "./text.js";
 import { castByIndex } from "./identity.js";
@@ -84,7 +85,8 @@ export function helpersByParent(terminals, panes, max = 3) {
   return out;
 }
 
-export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, heads, commands, now }) {
+export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, heads, commands, now, terminals }) {
+  const termByAddress = new Map((terminals || []).filter((t) => t && t.address).map((t) => [t.address, t]));
   const spaceById = new Map((spaces || []).map((s) => [s.id, s]));
   const paneByTerminal = new Map();
   for (const pane of panes || []) {
@@ -123,6 +125,9 @@ export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, 
       machine: space ? space.machine ?? null : null,
       tab: agent.tab,
       tabName: agent.tab_name || "",
+      // How many panes its tab has: alone, its name and the tab's go together.
+      tabPanes: ((space?.tabs || []).find((t) => t.id === agent.tab) || {}).panes ?? 1,
+      labels: readLabels(termByAddress.get(agent.address)?.labels),
       programName: agent.program?.name || "",
       programKey: agent.program?.key || "",
       icon: agent.program?.icon || null,

@@ -23,6 +23,7 @@ import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
 import { clampThreads, sizedFrom } from "./winsize.js";
+import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
 import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
@@ -219,9 +220,20 @@ export default class Office extends View {
         this.replyEnter(cx2);
       });
     }
+    if (this.role === "floor") {
+      // The card's "+ label" box: Enter adds (commas for several), Esc cancels.
+      this.labelInput = InputState.new({ placeholder: "label, or a few: auth, ui" });
+      this.labelInput.on("submit", (_e, cx2) => this.submitLabel(cx2));
+      this.labelInput.on("change", (_e, cx2) => cx2.notify());
+      this.labelFor = null;
+      this.labelPending = new Map();
+      this.tabSync = new Map();
+    }
     if (this.role === "hire") {
       this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
       this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
+      this.hireLabelsInput = InputState.new({ placeholder: "labels (optional): auth, ui" });
+      this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
     }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
@@ -418,6 +430,7 @@ export default class Office extends View {
       heads: this.heads,
       commands: this.commands,
       now: Date.now(),
+      terminals: terminals(),
     });
   }
 
@@ -481,6 +494,7 @@ export default class Office extends View {
     this.ticks += 1;
     this.sweepArchive();
     this.nameHires();
+    this.syncTabNames();
     this.sendBriefs();
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
@@ -775,6 +789,7 @@ export default class Office extends View {
     if (this.selected === address) return;
     this.selected = address;
     this.disarmExit();
+    this.labelFor = null;
     this.note = null;
     cx.notify();
   }
@@ -998,6 +1013,12 @@ export default class Office extends View {
     const key = e?.keystroke || e?.key || "";
     const address = this.drill || this.selected;
     if (!address) return;
+    // Typing a label: every key is the box's (y, n and s are answers
+    // otherwise); Esc only closes the box.
+    if (this.labelFor) {
+      if (key === "escape") { cx.stop_propagation(); this.cancelLabel(cx); }
+      return;
+    }
     if (key === "escape") { this.clear(cx); cx.stop_propagation(); return; }
     const kind = key === "y" ? "approve" : key === "n" ? "deny" : key === "s" ? "s" : null;
     if (kind) { cx.stop_propagation(); this.answer(address, kind, cx); return; }
@@ -1013,6 +1034,7 @@ export default class Office extends View {
     const open = card || !!this.selected || (who0 && who0.status === "blocked");
     this.selected = open ? address : null;
     this.disarmExit();
+    this.labelFor = null;
     this.drill = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then
@@ -1031,6 +1053,7 @@ export default class Office extends View {
   clear(cx) {
     this.selected = null;
     this.disarmExit();
+    this.labelFor = null;
     this.drill = null;
     this.replyFor = null;
     this.note = null;
@@ -1211,6 +1234,22 @@ export default class Office extends View {
     return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
   }
 
+  // The Hire dialog's labels; ones that break the rule are left out (the
+  // field's hint turns red while there are any).
+  hireLabels() {
+    return addLabels([], parseLabels(this.hireLabelsInput ? String(this.hireLabelsInput.value() || "") : "").labels);
+  }
+
+  // A hire's pane showed up: give it the agent name and labels it was hired
+  // with. False while its terminal is not there yet (try again next tick).
+  finishHire(paneId, pending) {
+    const pane = panes().find((p) => p.pane === paneId);
+    if (pending.labels && pending.labels.length && !pane?.terminal) return false;
+    if (pending.name) run("pane.rename", { pane: paneId, name: pending.name });
+    if (pending.labels && pending.labels.length) hc(["label", String(pane.terminal), labelArg(pending.labels)]).catch(() => {});
+    return true;
+  }
+
   // Start a hire with tab.new, then give its pane the agent name, if one was
   // typed. tab.new does not say which pane it made, so the space's tabs are
   // noted first and the new one is found after. If it is not there yet, the
@@ -1222,11 +1261,11 @@ export default class Office extends View {
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
       setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
     }
-    if (!name || !space?.id || demoOn()) return;
-    const pending = { space: space.id, tabs, name, at: Date.now() };
+    const labels = this.hireLabels();
+    if ((!name && !labels.length) || !space?.id || demoOn()) return;
+    const pending = { space: space.id, tabs, name, labels, at: Date.now() };
     const pane = newHirePane(spaces(), panes(), pending);
-    if (pane) run("pane.rename", { pane, name });
-    else setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
+    if (!pane || !this.finishHire(pane, pending)) setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
   }
 
   // Floor copy, every tick: once a hired agent is up and idle, send it the
@@ -1257,20 +1296,124 @@ export default class Office extends View {
     const left = [];
     for (const pending of list) {
       const pane = newHirePane(spaces(), panes(), pending);
-      if (pane) run("pane.rename", { pane, name: pending.name });
-      else if (now - (pending.at || 0) < 30000) left.push(pending);
+      const done = !!pane && this.finishHire(pane, pending);
+      if (!done && now - (pending.at || 0) < 30000) left.push(pending);
     }
     setShared("office.hireNames", left);
   }
 
   // Herdr's own rename prompt for that person's pane: the name the floor,
   // the card and the pane header show. An empty name gives the cast name back.
+  // Alone in a tab nobody named (still "1", "2"…), renaming the agent names
+  // the tab too: the prompt renames the pane, and the floor's next tick gives
+  // the tab the same name (Herdr's prompt runs one command). A tab with a name
+  // of its own, say one shared by a group, keeps it.
   renameAgent(address, cx) {
     const person = this.personOf(address);
     if (person?.pane && !demoOn()) {
-      this.askName("Rename agent", person.name, { name: "pane.rename", args: { pane: person.pane } }, `Empty: ${person.castName} again.`);
+      const tab = spaces().flatMap((sp) => sp.tabs || []).find((t) => t.id === person.tab);
+      const alone = (person.tabPanes ?? 1) <= 1 && !!tab && !tab.named;
+      if (alone && this.tabSync) {
+        const pane = panes().find((p) => p.pane === person.pane);
+        this.tabSync.set(person.pane, { tab: person.tab, before: pane ? pane.name ?? null : null, until: Date.now() + 120000 });
+      }
+      this.askName("Rename agent", person.name, { name: "pane.rename", args: { pane: person.pane } },
+        alone ? `Names its tab too. Empty: ${person.castName} again.` : `Empty: ${person.castName} again.`);
     }
     if (cx) cx.notify();
+  }
+
+  // Floor copy, every tick: a rename that came through also names the tab.
+  syncTabNames() {
+    if (!this.tabSync || !this.tabSync.size) return;
+    const now = Date.now();
+    for (const [paneId, want] of this.tabSync) {
+      const pane = panes().find((p) => p.pane === paneId);
+      if (!pane || now > want.until) { this.tabSync.delete(paneId); continue; }
+      const name = pane.name ?? null;
+      if (name === want.before) continue;
+      run("tab.rename", { id: want.tab, name: name || "" });
+      this.tabSync.delete(paneId);
+    }
+  }
+
+  // Labels: what the card shows (a change still being saved wins), and
+  // saving them as the terminal's office.labels.
+  labelsOf(person) {
+    const pending = this.labelPending && this.labelPending.get(person.address);
+    return pending ? pending.list : person.labels || [];
+  }
+
+  setLabels(address, list, cx) {
+    if (!this.labelPending) this.labelPending = new Map();
+    this.labelPending.set(address, { list, at: Date.now() });
+    if (cx) cx.notify();
+    if (demoOn() || !cx) return;
+    cx.spawn(async (cx2) => {
+      let ok = false;
+      try {
+        const r = await hc(["label", String(address), labelArg(list)]);
+        ok = !!r && r.code === 0;
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        this.labelPending.delete(address);
+        this.note = "Could not save that label.";
+      }
+      // terminals() carries the labels soon; drop the optimistic copy then.
+      else setTimeout(() => { if (this.labelPending?.get(address)?.list === list) this.labelPending.delete(address); }, 4000);
+      cx2.notify();
+    });
+  }
+
+  openLabel(address, cx) {
+    this.labelFor = address;
+    if (this.labelInput) {
+      this.labelInput.set_value("");
+      this.labelInput.focus();
+    }
+    if (cx) cx.notify();
+  }
+
+  // Enter in the card's label box. A label with a space or another character
+  // outside the rule is not added: the box stays open, with what was typed.
+  submitLabel(cx) {
+    const address = this.labelFor;
+    const person = address ? this.personOf(address) : null;
+    const text = this.labelInput ? this.labelInput.value() : "";
+    const { labels, bad } = parseLabels(text);
+    if (bad.length) {
+      this.note = `Not added: ${bad.map((b) => `"${b}"`).join(", ")}. Labels use ${LABEL_RULE}.`;
+      if (cx) cx.notify();
+      return;
+    }
+    this.labelFor = null;
+    this.note = null;
+    if (person && labels.length) this.setLabels(address, addLabels(this.labelsOf(person), labels), cx);
+    else if (cx) cx.notify();
+  }
+
+  cancelLabel(cx) {
+    this.labelFor = null;
+    if (cx) cx.notify();
+  }
+
+  dropLabel(address, label, cx) {
+    const person = this.personOf(address);
+    if (person) this.setLabels(address, removeLabel(this.labelsOf(person), label), cx);
+  }
+
+  // Rail copy: a chip changed the shared filter, so the box shows it too.
+  syncFilterInput(query) {
+    if (!this.filterInput) return;
+    if ((this.filterInput.value() || "") !== query) this.filterInput.set_value(query);
+  }
+
+  // A label chip (card or rail): show only agents with it, or stop.
+  toggleLabelFilter(label) {
+    const now = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    setShared("office.filter", toggleLabelTerm(now, label));
   }
 
   // The card's Look row: give this agent that look (and its cast name, unless

@@ -905,7 +905,8 @@ const headButton = (id, label, tip, action) => skinKey(div().id(id).tooltip(tip)
   (sk) => [skinText(sk, label.toUpperCase(), "sm", 800)],
   (el) => el.px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).child(label));
 
-// Same footprint as the × beside it, with a drawn icon instead of a glyph.
+// A header key with a drawn icon (+, pop-out, dock, close): the same footprint
+// as headButton, so a row of them lines up.
 const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
   (sk) => [svg(icon).size(14).text_color(sk.ink)],
   (el) => el.px(6).h(22).flex().items_center().cursor_pointer().child(svg(icon).size(16).text_color(C.dim)));

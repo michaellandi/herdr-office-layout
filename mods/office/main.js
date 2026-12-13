@@ -1729,6 +1729,9 @@ export default class Office extends View {
   openThreads(size, at) {
     const saved = shared("office.threadsSize");
     const { w, h } = size || clampThreads(saved?.w, saved?.h);
+    // A keyed window that already has a place ignores `at` when reopened,
+    // so close it first; the new one then opens at `at`.
+    if (at) closeOverlay(props()?.overlay);
     openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none", ...(at ? { at } : {}) });
   }
 

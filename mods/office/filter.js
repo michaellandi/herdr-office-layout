@@ -16,5 +16,6 @@ export function matches(person, query, status) {
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
-  return q.split(/\s+/).filter((w) => !(w.startsWith("#") && w.length > 1)).every((word) => hay.includes(word));
+  // #label words were checked above; a bare "#" (half typed) matches everyone.
+  return q.split(/\s+/).filter((w) => !w.startsWith("#")).every((word) => hay.includes(word));
 }

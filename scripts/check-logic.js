@@ -1202,6 +1202,21 @@ console.log("exit ok");
   assert.ok(!matches(ada, "#auth bo", ""));
   assert.ok(matches(bo, "ui", ""), "plain words match labels too");
   assert.ok(matches({ name: "Cy" }, "", ""));
+  assert.ok(matches(ada, "#", "") && matches(bo, "# ", ""), "a bare # (half typed) hides nobody");
+
+  // Desk chips stay within three lines; the rest is a +N chip.
+  const { deskLabelFit } = L;
+  assert.deepEqual(deskLabelFit([]), { shown: 0, more: 0, rows: 0 });
+  assert.deepEqual(deskLabelFit(["auth", "ui"]), { shown: 2, more: 0, rows: 1 });
+  const long = Array.from({ length: 8 }, (_, i) => `a-very-long-label-${i}`);
+  const fit = deskLabelFit(long);
+  assert.ok(fit.rows <= 3 && fit.shown + fit.more === 8 && fit.more > 0, JSON.stringify(fit));
+  const short = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.equal(deskLabelFit(short).more, 0, "eight short labels all fit");
+  for (let n = 0; n <= 8; n += 1) {
+    const f = deskLabelFit(Array.from({ length: n }, (_, i) => `label${i}`));
+    assert.ok(f.rows <= 3 && f.shown + f.more === n, `n=${n} ${JSON.stringify(f)}`);
+  }
 }
 
 // The mod shell has no setTimeout or setInterval: a call would throw where it

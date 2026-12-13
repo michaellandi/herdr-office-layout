@@ -238,7 +238,9 @@ export default class Office extends View {
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
       this.filterInput.on("change", () => {
-        setShared("office.filter", this.filterInput.value() || "");
+        const query = this.filterInput.value() || "";
+        this.filterSeen = query;
+        setShared("office.filter", query);
       });
     }
     if (checking()) return;
@@ -249,6 +251,7 @@ export default class Office extends View {
       // Can Herdr read the folder its Files and Changes panels show (access.js)?
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
+      cx.timer.every(200, (cx2) => this.syncFilterInput(cx2));
       // Conversations between agents (threads.js), for the Threads view.
       // The dialog cannot reach this copy's storage, so it hands its size over
       // as shared state and the rail keeps it.
@@ -438,7 +441,8 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-    const visible = all.filter((person) => matches(person, query, ""));
+    // Labels being saved count already, so a label just added shows under its #filter.
+    const visible = all.filter((person) => matches({ ...person, labels: this.labelsOf(person) }, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
@@ -837,6 +841,7 @@ export default class Office extends View {
     this.selected = parent;
     this.drill = address;
     this.note = null;
+    this.labelFor = null;
     this.takeKeys(address || parent);
     if (cx) cx.notify();
   }
@@ -1013,9 +1018,10 @@ export default class Office extends View {
     const key = e?.keystroke || e?.key || "";
     const address = this.drill || this.selected;
     if (!address) return;
-    // Typing a label: every key is the box's (y, n and s are answers
-    // otherwise); Esc only closes the box.
-    if (this.labelFor) {
+    // Typing a label on this card: every key is the box's (y, n and s are
+    // answers otherwise); Esc only closes the box. A box left open on another
+    // card (the parent, when a helper is drilled into) pauses nothing here.
+    if (this.labelFor && this.labelFor === address) {
       if (key === "escape") { cx.stop_propagation(); this.cancelLabel(cx); }
       return;
     }
@@ -1247,7 +1253,20 @@ export default class Office extends View {
     const pane = panes().find((p) => p.pane === paneId);
     if (pending.labels && pending.labels.length && !pane?.terminal) return false;
     if (pending.name) run("pane.rename", { pane: paneId, name: pending.name });
-    if (pending.labels && pending.labels.length) hc(["label", String(pane.terminal), labelArg(pending.labels)]).catch(() => {});
+    if (pending.labels && pending.labels.length) {
+      hc(["label", String(pane.terminal), labelArg(pending.labels)])
+        .then((r) => !!r && r.code === 0, () => false)
+        .then((ok) => {
+          if (ok) return;
+          // Not saved: the floor copy tries again (labels only, the name is
+          // done) until the hire's 30 seconds are up, then says so.
+          if (Date.now() - (pending.at || 0) < 30000) {
+            setShared("office.hireNames", [...(shared("office.hireNames") || []), { ...pending, name: null }]);
+          } else {
+            this.note = `Could not save the new agent's labels: ${pending.labels.join(", ")}.`;
+          }
+        });
+    }
     return true;
   }
 
@@ -1305,18 +1324,22 @@ export default class Office extends View {
 
   // Herdr's own rename prompt for that person's pane: the name the floor,
   // the card and the pane header show. An empty name gives the cast name back.
-  // Alone in a tab nobody named (still "1", "2"…), renaming the agent names
-  // the tab too: the prompt renames the pane, and the floor's next tick gives
+  // Alone in a tab nobody named (still "1", "2"…), or one the office named
+  // after this agent, renaming the agent names the tab too: the prompt renames the pane, and the floor's next tick gives
   // the tab the same name (Herdr's prompt runs one command). A tab with a name
   // of its own, say one shared by a group, keeps it.
   renameAgent(address, cx) {
     const person = this.personOf(address);
     if (person?.pane && !demoOn()) {
       const tab = spaces().flatMap((sp) => sp.tabs || []).find((t) => t.id === person.tab);
-      const alone = (person.tabPanes ?? 1) <= 1 && !!tab && !tab.named;
+      // A tab the office named after this agent before still follows it.
+      const alone = (person.tabPanes ?? 1) <= 1 && !!tab && (!tab.named || tab.name === person.name);
+      if (this.tabSync) this.tabSync.delete(person.pane);
       if (alone && this.tabSync) {
         const pane = panes().find((p) => p.pane === person.pane);
-        this.tabSync.set(person.pane, { tab: person.tab, before: pane ? pane.name ?? null : null, until: Date.now() + 120000 });
+        // Herdr's prompt does not say when it closes, so a cancelled rename is
+        // only forgotten when this short window ends.
+        this.tabSync.set(person.pane, { tab: person.tab, before: pane ? pane.name ?? null : null, until: Date.now() + 30000 });
       }
       this.askName("Rename agent", person.name, { name: "pane.rename", args: { pane: person.pane } },
         alone ? `Names its tab too. Empty: ${person.castName} again.` : `Empty: ${person.castName} again.`);
@@ -1350,7 +1373,15 @@ export default class Office extends View {
     this.labelPending.set(address, { list, at: Date.now() });
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
+    // One write at a time per agent, in the order they were made: each sends
+    // the whole list, so an older one finishing last would bring back a label.
+    if (!this.labelChain) this.labelChain = new Map();
+    const before = this.labelChain.get(address) || null;
+    let finished = () => {};
+    const mine = new Promise((resolve) => { finished = resolve; });
+    this.labelChain.set(address, mine);
     cx.spawn(async (cx2) => {
+      if (before) await before;
       let ok = false;
       try {
         const r = await hc(["label", String(address), labelArg(list)]);
@@ -1358,8 +1389,10 @@ export default class Office extends View {
       } catch {
         ok = false;
       }
+      finished();
+      if (this.labelChain.get(address) === mine) this.labelChain.delete(address);
       if (!ok) {
-        this.labelPending.delete(address);
+        if (this.labelPending.get(address)?.list === list) this.labelPending.delete(address);
         this.note = "Could not save that label.";
       }
       // terminals() carries the labels soon; drop the optimistic copy then.
@@ -1420,10 +1453,18 @@ export default class Office extends View {
     if (person) this.setLabels(address, removeLabel(this.labelsOf(person), label), cx);
   }
 
-  // Rail copy: a chip changed the shared filter, so the box shows it too.
-  syncFilterInput(query) {
+  // Rail copy, on a timer (set_value is not for render): a chip changed the
+  // shared filter, so the box shows it too. Only a change of the shared value
+  // moves the box, so it never undoes what is being typed.
+  syncFilterInput(cx) {
     if (!this.filterInput) return;
-    if ((this.filterInput.value() || "") !== query) this.filterInput.set_value(query);
+    const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    if (query === this.filterSeen) return;
+    this.filterSeen = query;
+    if ((this.filterInput.value() || "") !== query) {
+      this.filterInput.set_value(query);
+      if (cx) cx.notify();
+    }
   }
 
   // A label chip (card or rail): show only agents with it, or stop.
@@ -1603,13 +1644,6 @@ export default class Office extends View {
     });
   }
 
-  renameTab(address, cx) {
-    const person = this.personOf(address);
-    if (person?.tab && !demoOn()) {
-      this.askName("Rename tab", person.tabName, { name: "tab.rename", args: { id: person.tab } }, "Empty: called by its number again.");
-    }
-    if (cx) cx.notify();
-  }
 
   // A shell in the space's folder, no agent: the hire picks their own directory.
   pickTerminal() {

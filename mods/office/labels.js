@@ -79,3 +79,34 @@ export function toggleLabelTerm(query, label) {
 export function labelKey(label) {
   return cleanLabel(label).toLowerCase();
 }
+
+// Desk chips: how many of a desk's labels fit in its few lines (about 5px a
+// character at 8px, plus the chip's padding and gap; names are cut at 14).
+// When they do not all fit, the last line keeps room for a "+N" chip.
+export const DESK_LABEL_ROWS = 3;
+const DESK_LABEL_W = 160;
+const chipW = (text) => Math.min(15, String(text).length + 1) * 5 + 11;
+
+function rowsFor(widths) {
+  if (!widths.length) return 0;
+  let rows = 1;
+  let used = 0;
+  for (const w of widths) {
+    if (used && used + w > DESK_LABEL_W) { rows += 1; used = 0; }
+    used += w;
+  }
+  return rows;
+}
+
+export function deskLabelFit(labels, maxRows = DESK_LABEL_ROWS) {
+  const list = Array.isArray(labels) ? labels : [];
+  const widths = list.map(chipW);
+  for (let shown = list.length; shown > 0; shown -= 1) {
+    const more = list.length - shown;
+    const row = widths.slice(0, shown);
+    if (more) row.push(chipW(`+${more}`));
+    const rows = rowsFor(row);
+    if (rows <= maxRows) return { shown, more, rows };
+  }
+  return { shown: 0, more: list.length, rows: list.length ? 1 : 0 };
+}

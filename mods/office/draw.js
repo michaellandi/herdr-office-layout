@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
-import { labelTerms, labelKey, parseLabels, LABEL_MAX, LABEL_RULE } from "./labels.js";
+import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
@@ -211,8 +211,6 @@ function railButton(id, label, opts, action) {
 }
 
 export function drawRail(view) {
-  // A label chip on a card or desk changes the shared filter: the box shows it.
-  view.syncFilterInput(typeof shared("office.filter") === "string" ? shared("office.filter") : "");
   const active = spaces().find((s) => s.active);
   const tab = active?.tabs?.find((t) => t.active);
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
@@ -1562,10 +1560,11 @@ function deskArt(desk, person, view, helpers = [], space = null) {
   // tactical station in the slot of its long rail.
   const readout = desk.role === "tactical" ? { left: 28, top: 23, w: 108 } : { left: 32, top: 55, w: 100 };
   const themedMonitor = !!monitorPic && !flat;
-  // Labels get their own line(s) under the tab: the name moves up a little
-  // and the desk grows to hold them, up to the slot's height (148).
-  const tagRows = deskLabelRows(typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || []);
-  const nameTop = tagRows > 1 ? 86 : 93;
+  // Labels get their own lines under the name (three at most, then "+N"):
+  // the name moves up a little and the desk grows to hold them, up to the
+  // slot's height (148), so they never reach the desk below.
+  const tagRows = deskLabelFit(typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || []).rows;
+  const nameTop = tagRows >= 3 ? 79 : tagRows === 2 ? 86 : 93;
   const deskH = Math.min(148, Math.max(128, nameTop + 20 + tagRows * 15 + 4));
   return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(deskH).cursor_pointer()
     // Desks slide to their new seat after a drop.
@@ -1585,7 +1584,7 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
-    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(deskH + 24).rounded(12)
+    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(Math.min(deskH + 20, 162)).rounded(12)
       .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : C.faint)
       .bg(person.focused ? "#e0a15a12" : "#00000000")))
     // A theme's own monitor (a CRT, a slim console display) is drawn around
@@ -1629,31 +1628,18 @@ function deskArt(desk, person, view, helpers = [], space = null) {
       .child(deskTags(person, view, id)));
 }
 
-// How many lines a desk's label chips take in its 160px (about 5px a
-// character at 8px, plus the chip's padding and gap).
-function deskLabelRows(labels) {
-  if (!labels.length) return 0;
-  let rows = 1;
-  let used = 0;
-  for (const l of labels) {
-    const w = Math.min(15, l.length + 1) * 5 + 11;
-    if (used && used + w > 160) { rows += 1; used = 0; }
-    used += w;
-  }
-  return rows;
-}
-
-// Under a desk's name: every label (the tab is not shown for now, see
-// issue #44). On a line of its own (it
-// wraps; eight short labels take two lines, inside the desk's slot). A chip
+// Under a desk's name: its labels (the tab is not shown for now, see issue
+// #44), wrapping onto up to three lines inside the desk's slot; what does not
+// fit is a "+N" chip that opens the card, where all of them are. A chip
 // filters the floor to that label, as on the card.
 function deskTags(person, view, id) {
   const labels = typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || [];
   const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
   const on = new Set(labelTerms(query));
+  const fit = deskLabelFit(labels);
   return v_flex().items_center().gap(2).w(160)
     .when(labels.length > 0, (col) => col.child(h_flex().flex_wrap().justify_center().gap(3).w(160)
-      .children(labels.map((label) => {
+      .children(labels.slice(0, fit.shown).map((label) => {
         const k = labelKey(label);
         const lit = on.has(k);
         return stop(div().id(`desk-label-${id}-${safeId(k)}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
@@ -1661,7 +1647,11 @@ function deskTags(person, view, id) {
           .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
           .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
           .child(`#${truncate(label, 14)}`));
-      }))));
+      }))
+      .when(fit.more > 0, (row) => row.child(stop(div().id(`desk-label-more-${id}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
+        .bg(C.chip).text_size(8).text_color(C.soft).tooltip(labels.slice(fit.shown).map((l) => `#${l}`).join(" "))
+        .on_click((_e, cx) => { cx.stop_propagation(); view.focusAgent(person.address, cx, true); })
+        .child(`+${fit.more}`))))));
 }
 
 
@@ -2236,7 +2226,7 @@ export function drawHire(view) {
     .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.hireLabelsInput, (el) => el.child(Input.new(view.hireLabelsInput).id("hire-labels").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.hireLabelsInput, (el) => el.child(((typed) => labelHint(typed.bad,
-      typed.labels.length > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
+      new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 

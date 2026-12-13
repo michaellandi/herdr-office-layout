@@ -1203,3 +1203,14 @@ console.log("exit ok");
   assert.ok(matches(bo, "ui", ""), "plain words match labels too");
   assert.ok(matches({ name: "Cy" }, "", ""));
 }
+
+// The mod shell has no setTimeout or setInterval: a call would throw where it
+// runs (cx.timer.after / every instead). Comments may name them.
+{
+  const fs = await import("node:fs");
+  const dir = new URL("../mods/office/", import.meta.url);
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    const code = fs.readFileSync(new URL(file, dir), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\bset(Timeout|Interval)\s*\(/.test(code), `${file} uses setTimeout/setInterval`);
+  }
+}

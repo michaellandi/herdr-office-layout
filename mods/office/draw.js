@@ -1660,7 +1660,7 @@ function deskTags(person, view, id) {
           .bg(lit ? C.accent : C.chip).text_size(8).text_color(lit ? C.accentInk : C.soft)
           .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
           .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
-          .child(`#${truncate(k, 14)}`));
+          .child(`#${truncate(label, 14)}`));
       }))));
 }
 
@@ -1956,13 +1956,15 @@ function labelsRow(person, view, id) {
     .child(div().w(64).flex_none().pt(2).text_size(ts("xs")).text_color(C.dim).child("labels"))
     .child(v_flex().flex_1().gap(2)
       .child(h_flex().flex_wrap().gap(4).items_center().children(chips).child(add))
-      .when(editing, (el) => el.child(labelHint(bad))));
+      .when(editing, (el) => el.child(labelHint(bad, view.labelError))));
 }
 
-// Under a label box: the rule, red while something typed breaks it.
-function labelHint(bad) {
-  return div().text_size(ts("xs")).text_color(bad.length ? C.bad : C.dim)
-    .child(bad.length ? `Only ${LABEL_RULE}: ${truncate(bad[0], 16)}` : `${LABEL_RULE}; commas for several`);
+// Under a label box: the rule, red while something typed breaks it, or why
+// the last Enter added nothing.
+function labelHint(bad, error = null) {
+  const red = !!error || bad.length > 0;
+  return div().text_size(ts("xs")).text_color(red ? C.bad : C.dim)
+    .child(error || (bad.length ? `Only ${LABEL_RULE}: ${truncate(bad[0], 16)}` : `${LABEL_RULE}; commas for several`));
 }
 
 // A card row with a Rename key: Herdr asks for the new name.
@@ -2233,7 +2235,8 @@ export function drawHire(view) {
     .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.hireLabelsInput, (el) => el.child(Input.new(view.hireLabelsInput).id("hire-labels").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .when(!!view.hireLabelsInput, (el) => el.child(labelHint(parseLabels(view.hireLabelsInput.value() || "").bad)))
+    .when(!!view.hireLabelsInput, (el) => el.child(((typed) => labelHint(typed.bad,
+      typed.labels.length > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 

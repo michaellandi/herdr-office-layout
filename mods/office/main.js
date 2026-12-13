@@ -23,7 +23,7 @@ import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
 import { clampThreads, sizedFrom } from "./winsize.js";
-import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE } from "./labels.js";
+import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
 import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
@@ -224,7 +224,7 @@ export default class Office extends View {
       // The card's "+ label" box: Enter adds (commas for several), Esc cancels.
       this.labelInput = InputState.new({ placeholder: "label, or a few: auth, ui" });
       this.labelInput.on("submit", (_e, cx2) => this.submitLabel(cx2));
-      this.labelInput.on("change", (_e, cx2) => cx2.notify());
+      this.labelInput.on("change", (_e, cx2) => { this.labelError = null; cx2.notify(); });
       this.labelFor = null;
       this.labelPending = new Map();
       this.tabSync = new Map();
@@ -1043,9 +1043,10 @@ export default class Office extends View {
     if (!demoOn()) run("agent.focus", { terminal: address });
     const who = this.personOf(address);
     if (this.cardFocus && who && who.status === "blocked") {
-      setTimeout(() => {
+      // The shell has no setTimeout: the view's own timer.
+      if (cx) cx.timer.after(250, () => {
         if (this.selected === address && !this.drill) this.takeKeys(address);
-      }, 250);
+      });
     }
     if (cx) cx.notify();
   }
@@ -1362,13 +1363,17 @@ export default class Office extends View {
         this.note = "Could not save that label.";
       }
       // terminals() carries the labels soon; drop the optimistic copy then.
-      else setTimeout(() => { if (this.labelPending?.get(address)?.list === list) this.labelPending.delete(address); }, 4000);
+      else cx2.timer.after(4000, (cx3) => {
+        if (this.labelPending?.get(address)?.list === list) this.labelPending.delete(address);
+        cx3.notify();
+      });
       cx2.notify();
     });
   }
 
   openLabel(address, cx) {
     this.labelFor = address;
+    this.labelError = null;
     if (this.labelInput) {
       this.labelInput.set_value("");
       this.labelInput.focus();
@@ -1383,19 +1388,30 @@ export default class Office extends View {
     const person = address ? this.personOf(address) : null;
     const text = this.labelInput ? this.labelInput.value() : "";
     const { labels, bad } = parseLabels(text);
+    // Said beside the box (labelError), where the eye is, not at the card's foot.
     if (bad.length) {
-      this.note = `Not added: ${bad.map((b) => `"${b}"`).join(", ")}. Labels use ${LABEL_RULE}.`;
+      this.labelError = `Not added: ${bad.map((b) => `"${b}"`).join(", ")}. Labels use ${LABEL_RULE}.`;
+      if (cx) cx.notify();
+      return;
+    }
+    const have = person ? this.labelsOf(person) : [];
+    const next = addLabels(have, labels);
+    const fresh = labels.filter((l) => !have.some((h) => h.toLowerCase() === l.toLowerCase()));
+    const dropped = fresh.filter((l) => !next.some((n) => n.toLowerCase() === l.toLowerCase()));
+    if (dropped.length) {
+      this.labelError = `At most ${LABEL_MAX} labels: ${dropped.map((b) => `"${b}"`).join(", ")} not added. Remove one first.`;
       if (cx) cx.notify();
       return;
     }
     this.labelFor = null;
-    this.note = null;
-    if (person && labels.length) this.setLabels(address, addLabels(this.labelsOf(person), labels), cx);
+    this.labelError = null;
+    if (person && labels.length) this.setLabels(address, next, cx);
     else if (cx) cx.notify();
   }
 
   cancelLabel(cx) {
     this.labelFor = null;
+    this.labelError = null;
     if (cx) cx.notify();
   }
 
@@ -1507,7 +1523,10 @@ export default class Office extends View {
         this.note = text ? "Saved. Sending is off, so the agent was not told." : "Saved.";
       }
       // terminals() now carries the labels; drop the optimistic copy.
-      setTimeout(() => { if (this.permPending) this.permPending.delete(address); }, 4000);
+      cx2.timer.after(4000, (cx3) => {
+        if (this.permPending) this.permPending.delete(address);
+        cx3.notify();
+      });
       cx2.notify();
     });
   }

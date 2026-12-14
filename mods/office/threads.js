@@ -149,6 +149,30 @@ export function sortThreads(threads) {
   return [...threads].sort((a, b) => last(b) - last(a));
 }
 
+// Each helper right after its parent when the parent is in the same list;
+// everything else keeps its place.
+export function helpersAfterParents(list, parentOf) {
+  const has = new Set(list);
+  const kids = new Map();
+  const top = [];
+  for (const a of list) {
+    const p = parentOf(a);
+    if (p && p !== a && has.has(p)) kids.set(p, [...(kids.get(p) || []), a]);
+    else top.push(a);
+  }
+  const out = [];
+  const seen = new Set();
+  const put = (a) => {
+    if (seen.has(a)) return;
+    seen.add(a);
+    out.push(a);
+    for (const k of kids.get(a) || []) put(k);
+  };
+  top.forEach(put);
+  list.forEach(put);
+  return out;
+}
+
 // Everyone in a thread except the sender: who a message is delivered to.
 export function recipients(thread, from) {
   return (thread?.members || []).filter((m) => m && m !== from && m !== "you");

@@ -18,7 +18,7 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
-import { threadState, savedName, savedLabel } from "./threads.js";
+import { threadState, savedName, savedLabel, helpersAfterParents } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 
@@ -731,11 +731,15 @@ export function drawThreads(view) {
       .child(div().pr(5).pb(2).text_size(ts("sm")).text_color(C.dim).child("◢")));
 }
 
-// Who an @ can name: the thread's members first, then every other live
-// terminal. Read from Herdr's own lists; nothing is run.
-// What to show dimmed after a name: an agent's tab, a helper's parent
-// ("of Bo"), else the address.
+// Who an @ can name: live terminals only (a removed helper that is still a
+// thread member reaches nobody; its saved name still shows in messages), the
+// thread's live members first, then everyone else. Within each group a helper
+// follows its parent. Read from Herdr's own lists; nothing is run.
+// The dimmed hint is the same kind of thing for every row: a helper says
+// "helper of <parent>", anything else its tab, else its address.
 function mentionHint(address) {
+  const term = terminals().find((t) => t && t.address === address);
+  if (term && term.parent) return `helper of ${speaker(String(term.parent)).plain}`;
   const agent = agents().find((a) => a.address === address);
   if (agent && agent.tab_name) return String(agent.tab_name);
   const pane = panes().find((p) => p.terminal === address);
@@ -745,25 +749,27 @@ function mentionHint(address) {
       if (tab && tab.name) return String(tab.name);
     }
   }
-  const term = terminals().find((t) => t && t.address === address);
-  if (term && term.parent) return `of ${speaker(String(term.parent)).plain}`;
   return address;
 }
 
 export function mentionCandidates(thread) {
-  const out = [];
-  const seen = new Set();
-  const add = (address, saved = null) => {
-    if (!address || address === "you" || seen.has(address)) return;
-    seen.add(address);
-    const who = speaker(address, saved);
-    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) });
+  const live = [];
+  const add = (address) => {
+    if (address && address !== "you" && !live.includes(address)) live.push(address);
   };
-  for (const m of thread?.members || []) add(m, savedName(thread, m));
   for (const a of agents()) add(a.address);
   for (const p of panes()) if (p.terminal) add(p.terminal);
   for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
-  return out;
+  const parentOf = (a) => {
+    const t = terminals().find((x) => x && x.address === a);
+    return t && t.parent ? String(t.parent) : null;
+  };
+  const members = (thread?.members || []).filter((m) => live.includes(m));
+  const order = [...helpersAfterParents(members, parentOf), ...helpersAfterParents(live.filter((a) => !members.includes(a)), parentOf)];
+  return order.map((address) => {
+    const who = speaker(address, savedName(thread, address));
+    return { address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) };
+  });
 }
 
 function mentionMenu(view, input) {
@@ -771,7 +777,9 @@ function mentionMenu(view, input) {
   if (!mt || !mt.items.length || (mt.input || view.threadInput) !== input) return null;
   return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
     .children(mt.items.map((it, i) => h_flex().id(`mention-${i}`).on_mouse_down("left", (_e, cx) => { view.menuPress = Date.now(); cx.stop_propagation(); }).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
+      .border(1).border_color("#00000000")
+      .when(i === mt.sel, (x) => x.bg(C.pick).border_l(3).border_color(C.accent))
+      .when(i !== mt.sel, (x) => x.hover((y) => y.border_color(C.soft)))
       .on_click((_e, cx) => view.acceptMention(i, cx))
       .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
       .child(div().flex_1().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(it.hint || it.address))));

@@ -1027,6 +1027,13 @@ console.log("exit ok");
   assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");
   assert.deepEqual(T.parseMentions("@t9 see @docs, and @t9 again; a@b.com no; (@x) no; x\n@api-2 ok @_no"), ["t9", "docs", "api-2"]);
   assert.deepEqual(T.parseMentions(null), []);
+  {
+    const par = { h1: "a", h2: "a", h3: "zz", g: "h1" };
+    const po = (x) => par[x] || null;
+    assert.deepEqual(T.helpersAfterParents(["a", "b", "h1", "c", "h2"], po), ["a", "h1", "h2", "b", "c"], "helpers follow their parent, others keep their place");
+    assert.deepEqual(T.helpersAfterParents(["h3", "a", "g", "h1"], po), ["h3", "a", "h1", "g"], "a helper whose parent is absent stays put; nested helpers follow");
+    assert.deepEqual(T.helpersAfterParents([], po), []);
+  }
   assert.deepEqual(T.parseMentions('ask `@t9` or "@docs" or \'@api\' or \u201c@x\u201d, then @t7'), ["t7"], "quoted and backticked @words are text");
   assert.deepEqual(T.parseMentions("```\n@t9 in a block\n```\n@t8 outside"), ["t8"], "fenced code is skipped");
   assert.deepEqual(T.parseMentions("don't forget @t9, it's @t8's turn"), ["t9", "t8"], "apostrophes do not open a quote");

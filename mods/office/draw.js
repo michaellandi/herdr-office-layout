@@ -827,7 +827,7 @@ function newThreadForm(view) {
     .child(formLabel("First message (optional)"))
     .child(stop(div().child(fieldLook(Textarea.new(view.newFirst).id("new-first").py(6)))))
     .when(!!f.note, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed|^Nobody|^Give/.test(f.note) ? C.bad : C.dim).child(f.note)))
-    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("The send prop is off: the first message is saved, not typed into anyone.")))
+    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("Answer for me is off (◐ menu): the first message is saved, not typed into anyone.")))
     .child(h_flex().gap(8)
       .child(key("new-start", "Start", C.accent, C.accentInk, (cx) => view.startNewThread(cx)))
       .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));

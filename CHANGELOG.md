@@ -8,6 +8,9 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 - **Switches in the ◐ menu.** **Answer for me** and **End extra helpers** are kept in Herdr shared documents (`office.send`, `office.enforce`), so replacing `layouts/office.json` no longer resets them. The `send` and `enforce` props on the floor block are only the starting values, read once when a switch has never been set.
 - **Landing page** (#38) in `docs/`, with link-preview tags (#39).
 - **Threads links** (#40) wrap in short pieces, after a slash or in a long segment, never inside a word, and stay inside the card.
+- **Labels on agents** (#45): several per agent, on the card and the desks, and a `#label` filter.
+- **Threads window** (#42): a close key on the docked column, and the pop-out resizes from any side.
+- **New space** (#47) asks which machine when Herdr knows more than one.
 - **Desk order** survives the agent list being empty (#41), and Exit no longer closes a space the confirm did not name (#30).
 
 ## 1.1.0

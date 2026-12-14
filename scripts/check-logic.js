@@ -994,10 +994,46 @@ console.log("exit ok");
   assert.equal(T.readThread({ id: "th-1" }), null);
   assert.deepEqual(T.readIndex({ ids: ["a-1", "a-1", "../x", 7, "b"] }), ["a-1", "b"]);
   assert.match(T.newId(1700000000000, () => 0.5), /^th-[a-z0-9]+$/);
+  // Names kept with messages and members, so a removed helper keeps its name.
+  {
+    const m = T.makeMessage({ from: "t3b", kind: "note", text: "hi", name: "hire-limit", helper: true, at: 1 });
+    assert.equal(m.name, "hire-limit");
+    assert.equal(m.helper, true);
+    assert.equal(T.makeMessage({ from: "t3b", kind: "note", text: "x", name: "a".repeat(100) }).name.length, 64, "name is cut at 64");
+    assert.equal("name" in T.makeMessage({ from: "t3b", kind: "note", text: "x" }), false, "no name stored when none is given");
+    assert.equal("helper" in T.makeMessage({ from: "t3b", kind: "note", text: "x", helper: true }), false, "helper needs a name");
+    assert.equal(T.savedLabel(T.savedName(null, m), "t3b"), "Helper: hire-limit", "stored name keeps the helper prefix");
+    assert.equal(T.savedLabel(T.savedName(null, T.makeMessage({ from: "t4", kind: "note", text: "x", name: "docs" })), "t4"), "docs", "a non-helper has no prefix");
+    assert.equal(T.savedLabel(T.savedName(null, T.makeMessage({ from: "t3b", kind: "note", text: "x" })), "t3b"), "t3b", "a message with no stored name falls back to the address");
+    const th = T.makeThread({ id: "th-n", topic: "n", from: "t1", members: ["t3b"], at: 1 });
+    T.rememberName(th, "t3b", "hire-limit", true);
+    T.rememberName(th, "t1", "Bo");
+    T.rememberName(th, "you", "Mike");
+    T.rememberName(th, "t9", "  ");
+    th.messages.push(m);
+    const back = T.readThread(JSON.parse(JSON.stringify(th)));
+    assert.deepEqual(back.names, { t3b: { name: "hire-limit", helper: true }, t1: { name: "Bo" } }, "names round trip; you and blanks are not kept");
+    assert.deepEqual(back.messages[0], m, "a message round trips with its name");
+    assert.equal(T.savedLabel(T.savedName(back, "t3b"), "t3b"), "Helper: hire-limit", "member name used for the members line");
+    assert.equal(T.savedName(back, "t7"), null, "an unknown member has no stored name");
+    const old = T.readThread({ id: "th-o", topic: "o", from: "t1", members: ["t3b"], created: 1, messages: [{ from: "t3b", kind: "note", text: "x", at: 1 }] });
+    assert.equal("names" in old, false, "an old thread reads without names");
+    assert.equal(T.savedName(old, old.messages[0]), null);
+    assert.deepEqual(T.readThread({ id: "th-b", messages: [], names: { t1: 5, t2: { name: "" }, t3: { name: "ok" } } }).names, { t3: { name: "ok" } }, "bad name entries are dropped");
+    assert.equal("names" in T.readThread({ id: "th-c", messages: [], names: "x" }), false);
+    assert.deepEqual(T.setOwner(back, "t1", "you", 5).names, back.names, "owner change keeps names");
+  }
   const older = T.makeThread({ id: "old", topic: "o", from: "x", at: 0 });
   assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");
   assert.deepEqual(T.parseMentions("@t9 see @docs, and @t9 again; a@b.com no; (@x) no; x\n@api-2 ok @_no"), ["t9", "docs", "api-2"]);
   assert.deepEqual(T.parseMentions(null), []);
+  {
+    const par = { h1: "a", h2: "a", h3: "zz", g: "h1" };
+    const po = (x) => par[x] || null;
+    assert.deepEqual(T.helpersAfterParents(["a", "b", "h1", "c", "h2"], po), ["a", "h1", "h2", "b", "c"], "helpers follow their parent, others keep their place");
+    assert.deepEqual(T.helpersAfterParents(["h3", "a", "g", "h1"], po), ["h3", "a", "h1", "g"], "a helper whose parent is absent stays put; nested helpers follow");
+    assert.deepEqual(T.helpersAfterParents([], po), []);
+  }
   assert.deepEqual(T.parseMentions('ask `@t9` or "@docs" or \'@api\' or \u201c@x\u201d, then @t7'), ["t7"], "quoted and backticked @words are text");
   assert.deepEqual(T.parseMentions("```\n@t9 in a block\n```\n@t8 outside"), ["t8"], "fenced code is skipped");
   assert.deepEqual(T.parseMentions("don't forget @t9, it's @t8's turn"), ["t9", "t8"], "apostrophes do not open a quote");

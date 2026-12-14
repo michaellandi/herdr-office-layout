@@ -37,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -155,10 +155,19 @@ function info(name) {
     const d = JSON.parse(r.stdout);
     if (d.state !== "live" || !d.address) return null;
     const l = d.labels || {};
-    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"] };
+    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
   } catch {
     return null;
   }
+}
+
+// The display name to keep with something a terminal wrote or joined:
+// { name, helper } for a live terminal that has a name other than its address,
+// else {} (the person, a gone terminal, an unnamed one): nothing is invented.
+function who(address) {
+  if (!address || address === "you") return {};
+  const i = info(address);
+  return i && i.name && i.name !== i.address ? { name: i.name, helper: !!i.parent } : {};
 }
 
 // Resolve each @mention; live ones are returned (with the flags for any the
@@ -185,6 +194,10 @@ function cmdNew(o) {
   if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
   const id = newId();
   const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
+  for (const m of thread.members) {
+    const w = who(m);
+    if (w.name) rememberName(thread, m, w.name, w.helper);
+  }
   rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
   addToIndex(id);
   console.log(id);
@@ -198,7 +211,8 @@ function cmdSay(o) {
   const text = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\r\n?/g, "\n").trim() : words.join(" ");
   if (!text) throw new Error("empty message");
   const { found, flags } = mentions(text, me(o));
-  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags });
+  const w = who(me(o));
+  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags, ...w });
   let thread = null;
   update(threadDoc(id), (v) => {
     // A deleted thread comes back on its next message, named after its id.
@@ -209,6 +223,12 @@ function cmdSay(o) {
     thread.messages.push(msg);
     if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
     for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
+    // Keep names for the sender and anyone mentioned, so they survive the terminal.
+    if (w.name) rememberName(thread, msg.from, w.name, w.helper);
+    for (const a of found) {
+      const x = who(a);
+      if (x.name) rememberName(thread, a, x.name, x.helper);
+    }
     return thread;
   });
   addToIndex(id);

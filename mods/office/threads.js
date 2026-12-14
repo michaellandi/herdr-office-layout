@@ -25,9 +25,17 @@ export function newId(now = Date.now(), rand = Math.random) {
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max);
 
 // One message, made safe to store and draw.
-export function makeMessage({ from, kind, text, state, links, flags, at }) {
+// `name` is the author's display name when it was written, and `helper` is
+// true if the author was a helper (had a parent), so the label survives the
+// terminal: speaker() prefers a live lookup, then these, then the address.
+export function makeMessage({ from, kind, text, state, links, flags, at, name, helper }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
+  const nm = clean(name, 64).trim();
+  if (nm) {
+    msg.name = nm;
+    if (helper === true) msg.helper = true;
+  }
   if (k === "result") msg.state = RESULT_STATES.includes(state) ? state : "done";
   const kept = (Array.isArray(links) ? links : []).map((l) => clean(l, 400)).filter(Boolean).slice(0, 8);
   if (kept.length) msg.links = kept;
@@ -35,6 +43,44 @@ export function makeMessage({ from, kind, text, state, links, flags, at }) {
   if (fl.length) msg.flags = fl;
   return msg;
 }
+
+// The names a thread keeps for its members: { address: { name, helper? } }.
+// Only well-formed entries survive; anything else is dropped.
+export function cleanNames(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [addr, v] of Object.entries(value).slice(0, 200)) {
+    const key = clean(addr, 64);
+    const name = clean(v && typeof v === "object" ? v.name : "", 64).trim();
+    if (!key || !name) continue;
+    out[key] = v.helper === true ? { name, helper: true } : { name };
+  }
+  return out;
+}
+
+// The thread with `address` remembered as `name` (a helper if `helper`).
+// Blank names change nothing. The thread given is changed and returned.
+export function rememberName(thread, address, name, helper = false) {
+  const nm = clean(name, 64).trim();
+  const key = clean(address, 64);
+  if (!thread || !nm || !key || key === "you") return thread;
+  thread.names = { ...cleanNames(thread.names), [key]: helper ? { name: nm, helper: true } : { name: nm } };
+  return thread;
+}
+
+// What to show for an author when the terminal cannot be looked up: the name
+// kept with the message, else the thread's name for that member, else null.
+export function savedName(thread, msgOrAddress) {
+  if (msgOrAddress && typeof msgOrAddress === "object") {
+    return msgOrAddress.name ? { name: msgOrAddress.name, helper: msgOrAddress.helper === true } : null;
+  }
+  const e = thread?.names?.[msgOrAddress];
+  return e && e.name ? { name: e.name, helper: e.helper === true } : null;
+}
+
+// The label for a stored name: "Helper: name" for a helper, else the name;
+// the address when nothing was stored.
+export const savedLabel = (saved, address) => (saved && saved.name ? (saved.helper ? `Helper: ${saved.name}` : saved.name) : address);
 
 export function makeThread({ id, topic, from, members, at }) {
   const by = clean(from || "you", 64);
@@ -87,6 +133,7 @@ export function readThread(value) {
     from: clean(value.from, 64),
     members: (Array.isArray(value.members) ? value.members : []).map((m) => clean(m, 64)).filter(Boolean),
     created: Number(value.created) || 0,
+    ...(Object.keys(cleanNames(value.names)).length ? { names: cleanNames(value.names) } : {}),
     messages: value.messages.filter((m) => m && typeof m === "object").map((m) => makeMessage(m)),
   };
 }

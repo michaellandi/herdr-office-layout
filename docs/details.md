@@ -108,7 +108,7 @@ The plan behind this, including blocking through each agent CLI's own tool permi
 
 ## Threads
 
-A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topic, an owner, its members and an ordered list of messages. Each message has a sender, a time, the text and a kind: `ask`, `question`, `answer`, `status`, `note`, or `result`, which closes the thread as done, failed or blocked (a later message opens it again). `office.threads` lists the ids, since the core cannot list documents. The office reads them every four seconds. On the demo floor only the made-up `demo-` threads show.
+A thread is one shared document in Herdr Core, `office.thread.<id>`, with a topic, an owner, its members and an ordered list of messages. Each message has a sender, a time, the text and a kind: `ask`, `question`, `answer`, `status`, `note`, or `result`, which closes the thread as done, failed or blocked (a later message opens it again). `office.threads` lists the ids, since the core cannot list documents. The office reads them every four seconds. `office-say` also stores the sender's display name on each message (`name`, plus `helper: true` for a helper) and in the thread's `names` map for members, so a helper that is gone (`hc rm`) keeps its name: the view looks the terminal up live first, then uses the stored name, then the address. Older messages without a name show the address. On the demo floor only the made-up `demo-` threads show.
 
 ### office-say
 

@@ -18,7 +18,7 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
-import { threadState } from "./threads.js";
+import { threadState, savedName, savedLabel } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 
@@ -289,7 +289,9 @@ function threadsButton(view) {
 // Who wrote a message: a desk's own person when it is one of the floor's
 // terminals, otherwise a stable pick from the cast, so a name always has the
 // same face. "you" is the person.
-function speaker(name) {
+// `saved` is the name kept when the message was written ({ name, helper } from
+// savedName): used when the terminal is gone, so a finished helper keeps its name.
+function speaker(name, saved = null) {
   if (name === "you") return { label: "you", plain: "you", art: null };
   const casts = shared("office.cast") || {};
   const known = agents().find((a) => a.address === name);
@@ -305,6 +307,7 @@ function speaker(name) {
     const plain = String(term.name || name);
     return { label: term.parent ? `Helper: ${plain}` : plain, plain, art: `${cast.id}-sit` };
   }
+  if (saved && saved.name) return { label: savedLabel(saved, name), plain: saved.name, art: `${cast.id}-sit` };
   return { label: name, plain: name, art: `${cast.id}-sit` };
 }
 
@@ -325,7 +328,7 @@ function threadRow(t, on, view) {
     .child(h_flex().gap(6).items_center()
       .child(div().size(7).flex_none().rounded(4).bg(look.color()))
       .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
-    .child(div().pl(13).truncate().text_size(ts("xs")).text_color(C.dim).child(t.members.map((m) => speaker(m).label).join(", ")))
+    .child(div().pl(13).truncate().text_size(ts("xs")).text_color(C.dim).child(t.members.map((m) => speaker(m, savedName(t, m)).label).join(", ")))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
       .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
@@ -543,7 +546,7 @@ function messageBubble(view, m, i, thread) {
   if (consoleFrame()) return consoleRow(view, m, i, thread);
   if (neon()) return neonRow(view, m, i, thread);
   if (crt()) return crtRow(view, m, i, thread);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
   return h_flex().id(`msg-${i}`).w_full().gap(6).items_start()
@@ -606,7 +609,7 @@ function bracketTag(m) {
 function crtRow(view, m, i, thread) {
   const mine = m.from === "you";
   const amber = bar(0);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
   const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
   return v_flex().id(`msg-${i}`).w_full().gap(3).pl(8).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
@@ -626,7 +629,7 @@ function crtRow(view, m, i, thread) {
 function neonRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
   const inner = v_flex().relative().min_w(0).gap(4).px(9).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
@@ -650,9 +653,9 @@ function neonRow(view, m, i, thread) {
 function consoleRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const term = mine ? null : terminals().find((t) => t && t.address === m.from);
-  const helper = !!(term && term.parent);
+  const helper = term ? !!term.parent : m.helper === true;
   // The name bar: the plain name in uppercase, a small "helper" tag after it.
   const name = h_flex().flex_none().max_w(180).h(22).px(8).gap(5).items_center().bg(col)
     .when(!mine, (el) => el.rounded_tl(12))
@@ -750,13 +753,13 @@ function mentionHint(address) {
 export function mentionCandidates(thread) {
   const out = [];
   const seen = new Set();
-  const add = (address) => {
+  const add = (address, saved = null) => {
     if (!address || address === "you" || seen.has(address)) return;
     seen.add(address);
-    const who = speaker(address);
+    const who = speaker(address, saved);
     out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) });
   };
-  for (const m of thread?.members || []) add(m);
+  for (const m of thread?.members || []) add(m, savedName(thread, m));
   for (const a of agents()) add(a.address);
   for (const p of panes()) if (p.terminal) add(p.terminal);
   for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
@@ -935,7 +938,7 @@ function threadTitle(view, chosen) {
     .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
 }
 
-const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
+const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m, savedName(chosen, m)).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
 
 // The bottom padding is a last child of its own, not padding on the box:
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the

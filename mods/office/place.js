@@ -32,7 +32,13 @@ function placeKind(status) {
 }
 
 export const LOUNGE_MIN = 150;
-export const loungeMax = (w) => Math.round(Math.max(LOUNGE_MIN, Math.min(460, w * 0.45)));
+export const loungeMax = (w) => Math.round(Math.max(LOUNGE_MIN, Math.min(640, w * 0.5)));
+// The couch spreads whoever is on it over its width, up to this far apart, so
+// dragging the lounge wider gives each name more room (nameW on the spot).
+const COUCH_STEP_MAX = 112;
+// Room for a name under someone in the lounge: their spacing, less a gap, and
+// never wider than the person's own 108 box.
+export const nameRoom = (step) => Math.max(48, Math.min(104, Math.round(step) - 6));
 
 // A person token is 108 wide; the body is about 58 wide in its middle and
 // the token about 90 tall with its name tag. Spots are the token's top-left.
@@ -361,20 +367,24 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
   // The couch first, side by side, then the coffee machine, then scattered
 // spots on the open floor (scatterSpots). Couch seats are
   // measured from the bottom when the floor fits its pane (the couch is pinned
-  // there), and are LOUNGE_STEP apart so two people never overlap.
+  // there), at least LOUNGE_STEP apart so two people never overlap. As many
+  // seats as there are people to sit (up to what fits), spread evenly over the
+  // couch, so a wider lounge means more room between them and their names.
   const idleSpots = [];
+  const loungersN = list.flatMap((g) => g.people).filter((p) => p.status === "idle" || p.status === "done").length;
   // Seats keep clear of the couch's arms (18 wide each end).
-  const couchN = Math.max(1, Math.floor((couch.w - 40) / LOUNGE_STEP));
+  const couchRoom = Math.max(0, couch.w - 40);
+  const couchN = Math.max(1, Math.min(Math.floor(couchRoom / LOUNGE_STEP), loungersN));
+  const couchStep = Math.max(LOUNGE_STEP, Math.min(COUCH_STEP_MAX, couchRoom / couchN));
   const couchCenters = [];
   for (let i = 0; i < couchN; i += 1) {
-    const center = Math.round(couch.x + couch.w / 2 + (i - (couchN - 1) / 2) * LOUNGE_STEP);
+    const center = Math.round(couch.x + couch.w / 2 + (i - (couchN - 1) / 2) * couchStep);
     couchCenters.push(center);
-    idleSpots.push({ x: center - 54, y: couch.y - 8, kind: "couch", bottom: couchBottom + 2 });
+    idleSpots.push({ x: center - 54, y: couch.y - 8, kind: "couch", bottom: couchBottom + 2, nameW: nameRoom(couchN > 1 ? couchStep : COUCH_STEP_MAX) });
   }
   // The open floor above the couch: scattered spots, spaced so nobody
   // overlaps, tall enough for everyone who will not fit on the couch or at
   // the coffee machine, and always at least one row so there is room to walk.
-  const loungersN = list.flatMap((g) => g.people).filter((p) => p.status === "idle" || p.status === "done").length;
   const extra = Math.max(0, loungersN - couchN - 1);
   const perRow = Math.max(1, Math.floor((lounge.w + 44 - PERSON_W) / SPACING) + 1);
   const base = couchBottom + couch.h - 4;
@@ -511,6 +521,9 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
       pose: person.status === "done" ? "sit" : "doze",
       where: "lounge",
       seat: away ? "errand" : home.spot.kind,
+      // How wide their name may be: a visit stands closer than anyone else;
+      // a crowd (lap) stands half a step over.
+      nameW: home.lap ? nameRoom(SPACING / 2 + 34) : away && run.kind === "visit" ? nameRoom(58) : spot.nameW || nameRoom(SPACING),
       // Seat number: neighbours on the couch are i and i+1 (draw.js small talk).
       chat: home.i,
       errand: away ? run : run && !run.away ? run : null,

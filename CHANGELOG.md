@@ -11,6 +11,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 - **Labels on agents** (#45): several per agent, on the card and the desks, and a `#label` filter.
 - **Threads window** (#42): a close key on the docked column, and the pop-out resizes from any side.
 - **New space** (#47) asks which machine when Herdr knows more than one.
+- **Lounge** (#46): names fit their seat, a wider lounge spreads the couch, and every couch seat is kept.
 - **Desk order** survives the agent list being empty (#41), and Exit no longer closes a space the confirm did not name (#30).
 
 ## 1.1.0

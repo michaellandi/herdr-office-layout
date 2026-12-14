@@ -1121,6 +1121,20 @@ console.log("exit ok");
     assert.equal(workingLabel(["Bo", "mentions", "Fen"]), "Bo, mentions and Fen are working");
     assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working");
   }
+  {
+    const { defaultMachine, newSpaceArgs } = await import("../mods/office/spaces-machine.js");
+    const two = [{ name: null, ready: true }, { name: "dev-server", ready: true }, { name: "lab", ready: false }];
+    assert.equal(defaultMachine(two, "dev-server"), "dev-server", "starts on the shown space's machine");
+    assert.equal(defaultMachine(two, null), null, "this computer when the shown space is here");
+    assert.equal(defaultMachine(two, undefined), null);
+    assert.equal(defaultMachine(two, "lab"), null, "a machine that cannot take a space falls back to this computer");
+    assert.equal(defaultMachine(two, "gone"), null, "an unknown machine falls back to this computer");
+    assert.equal(defaultMachine(null, "dev-server"), null);
+    assert.deepEqual(newSpaceArgs({ name: "  api  ", machine: null, folder: "/Users/you/work" }), { machine: "", name: "api", folder: "/Users/you/work" }, "this computer: empty machine, the folder is sent");
+    assert.deepEqual(newSpaceArgs({ name: "", machine: "dev-server", folder: "/Users/you/work" }), { machine: "dev-server" }, "a remote space never gets this computer's folder");
+    assert.deepEqual(newSpaceArgs({ name: "x", machine: "dev-server" }), { machine: "dev-server", name: "x" });
+    assert.deepEqual(newSpaceArgs({ name: undefined, machine: undefined, folder: null }), { machine: "" });
+  }
   console.log("threads ok");
 }
 

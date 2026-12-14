@@ -2261,6 +2261,42 @@ function catalogBody(catalog, view) {
   return v_flex().gap(4).children(rows);
 }
 
+// New space, when Herdr knows more than one machine: a name and where it goes.
+// The machines are Herdr's own names (this computer first). The buttons are
+// the frame's, like every other dialog's.
+export function drawNewSpace(view) {
+  const choices = view.machineChoices();
+  const remote = view.machinePick !== null && view.machinePick !== undefined;
+  const root = v_flex().id("office-newspace").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? "NEW SPACE" : "New space"))
+      .child(skinKey(div().id("newspace-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
+    .child(stop(div().child(Input.new(view.spaceNameInput).id("newspace-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Machine"))
+    .child(v_flex().gap(6).children(choices.map((c, i) => {
+      const on = view.machinePick === c.name;
+      const label = c.name === null ? "This computer" : c.name;
+      const note = c.ready ? null : c.layout === "loading" ? "connecting" : "offline";
+      return skinKey(h_flex().id(`newspace-machine-${i}`).on_click((_e, cx) => { if (c.ready) view.pickMachine(c.name, cx); }), { on, under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, `${on ? "● " : "○ "}${label}`, "sm", 700), ...(note ? [skinText(sk, note, "xs", 500)] : [])],
+        (el) => el.h(30).px(12).gap(8).flex().items_center().rounded(6).bg(on ? C.pick : C.chip).border(1).border_color(on ? C.accent : C.line).text_color(c.ready ? C.ink : C.dim).cursor_pointer()
+          .child(div().text_size(ts("sm")).font_weight(on ? 700 : 500).child(`${on ? "● " : "○ "}${label}`))
+          .when(!!note, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.dim).child(note))));
+    })))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(remote ? "Starts in that machine's home. Empty name: named after where it starts." : "Empty name: named after its folder."))
+    .child(div().flex_1())
+    .child(h_flex().gap(8).justify_end()
+      .child(skinKey(div().id("newspace-cancel").on_click(() => view.closeHire()), { under: C.card, h: 30, px: 14 },
+        (sk) => [skinText(sk, "Cancel", "sm", 700)],
+        (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Cancel")))
+      .child(skinKey(div().id("newspace-create").on_click(() => view.createSpace()), { go: true, under: C.card, h: 30, px: 14 },
+        (sk) => [skinText(sk, "Create", "sm", 700)],
+        (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.accent).text_size(ts("sm")).font_weight(700).text_color(C.accentInk).cursor_pointer().child("Create"))));
+}
+
 export function drawStandup(view) {
   const idle = agents().filter((a) => a.status === "idle");
   const casts = shared("office.cast") || {};

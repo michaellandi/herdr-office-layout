@@ -2015,7 +2015,7 @@ export function drawFloor(model, view) {
   // normal size K, unless the pane is too short for the office: then the
   // floor shrinks (down to MIN_K) until it fits, and grows back when there
   // is room. Twice, because a smaller scale fits more desks per row.
-  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
+  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, roomShares: view.roomShares, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
@@ -2216,7 +2216,17 @@ export function drawFloor(model, view) {
     .flex().justify_center().cursor_col_resize()
     .hover((s2) => s2.bg(C.line))
     .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.startLoungeDrag(e, scene.lounge.w, cx); })
-    .child(div().w(2).h_full().rounded(1).bg(view.drag ? "#e0a15a" : C.line))));
+    .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "lounge" ? "#e0a15a" : C.line))));
+  // The edges between neighbouring rooms drag the same way: the room on the
+  // left and the one on the right trade width, and a double-click puts the row
+  // back to its default split.
+  for (const edge of scene.edges || []) {
+    world.child(div().id(`room-grip-${safeId(edge.key)}`).absolute().left(edge.x).top(edge.y).w(edge.w).h(edge.h)
+      .flex().justify_center().cursor_col_resize()
+      .hover((s2) => s2.bg(alpha(C.line, "88")))
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.startRoomDrag(e, edge, cx); })
+      .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "room" && view.drag.row.ids.join("|") === edge.row.ids.join("|") ? "#e0a15a" : alpha(C.line, "66"))));
+  }
   if (!model.all.length) {
     world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. + Hire below starts one."));
   }

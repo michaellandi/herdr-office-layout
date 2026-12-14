@@ -1171,6 +1171,78 @@ console.log("exit ok");
     assert.deepEqual(newSpaceArgs({ name: "x", machine: "dev-server" }), { machine: "dev-server", name: "x" });
     assert.deepEqual(newSpaceArgs({ name: undefined, machine: undefined, folder: null }), { machine: "" });
   }
+  {
+    const R = await import("../mods/office/roomsize.js");
+    const { layoutFloor } = await import("../mods/office/place.js");
+    // rowWidths: nothing stored is the default split; stored shares fill the row; the minimum holds.
+    assert.deepEqual(R.rowWidths(1000, [600, 400], [null, null], 224), [600, 400], "nothing stored: the default split");
+    assert.deepEqual(R.rowWidths(1000, [600, 400], [0.25, 0.75], 224), [250, 750], "stored shares fill the row");
+    assert.equal(R.rowWidths(1001, [600, 401], [0.5, 0.5], 224).reduce((a, b) => a + b, 0), 1001, "always sums to the row");
+    assert.deepEqual(R.rowWidths(1000, [500, 500], [0.05, 0.95], 224), [224, 776], "a room never goes under the minimum");
+    const unk = R.rowWidths(1000, [500, 500], [0.6, null], 224);
+    assert.equal(unk[0] + unk[1], 1000);
+    assert.ok(unk[0] > unk[1], "the stored room is wider; the new one takes its share of what is left");
+    assert.deepEqual(R.rowWidths(400, [200, 200], [0.9, 0.1], 224), [200, 200], "a row too narrow for two minimums is the default");
+    // dragRoomEdge: the neighbours trade width, the minimum stops it, others are untouched.
+    assert.deepEqual(R.dragRoomEdge([500, 500, 300], 0, 100, 224), [600, 400, 300]);
+    assert.deepEqual(R.dragRoomEdge([500, 500, 300], 0, 900, 224), [776, 224, 300], "stops at the neighbour's minimum");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, -900, 224), [224, 776], "stops at its own minimum");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 1, 50, 224), [500, 500], "no edge after the last room");
+    // storage
+    assert.deepEqual(R.sharesOf(["a", "b"], [250, 750]), { a: 0.25, b: 0.75 });
+    assert.deepEqual(R.cleanShares({ a: 0.5, b: "x", c: -1, d: 2, "": 0.3 }), { a: 0.5 }, "only fractions in (0, 1]");
+    assert.deepEqual(R.cleanShares(null), {});
+    assert.deepEqual(R.forgetRow({ a: 0.4, b: 0.6, c: 0.5 }, ["a", "b"]), { c: 0.5 }, "reset forgets the row only");
+    assert.equal(Object.keys(R.pruneShares(Object.fromEntries(Array.from({ length: 70 }, (_, i) => ["s" + i, 0.5])), 60)).length, 60);
+    assert.ok("s69" in R.pruneShares(Object.fromEntries(Array.from({ length: 70 }, (_, i) => ["s" + i, 0.5])), 60), "the newest stay");
+    // layoutFloor: edges between neighbours, sizes by space id, reflow, no overlap.
+    const person = (a) => ({ address: a, status: "working" });
+    const groups = [
+      { id: "s1", name: "one", tint: null, people: [person("a1"), person("a2"), person("a3"), person("a4")] },
+      { id: "s2", name: "two", tint: null, people: [person("b1")] },
+      { id: "s3", name: "three", tint: null, people: [person("c1"), person("c2")] },
+    ];
+    const lay = (roomShares, g = groups) => layoutFloor({ width: 1400, height: 700, groups: g, roomShares });
+    const even = lay(null);
+    assert.equal(even.edges.length, 1, "two rooms in a row have one edge (the third is alone in its row)");
+    assert.equal(even.edges[0].row.ids.join(), "s1,s2");
+    const uneven = lay({ s1: 0.3, s2: 0.7 });
+    const w = (scene, id) => scene.rugs.find((r) => r.id === id).w;
+    assert.ok(w(uneven, "s1") < w(even, "s1") && w(uneven, "s2") > w(even, "s2"), "dragged sizes apply by space id");
+    assert.equal(w(uneven, "s1") + w(uneven, "s2") + 10, w(even, "s1") + w(even, "s2") + 10, "the row keeps its total width");
+    // reordered: the same ids keep their sizes
+    const swapped = lay({ s1: 0.3, s2: 0.7 }, [groups[1], groups[0], groups[2]]);
+    assert.ok(Math.abs(w(swapped, "s1") - w(uneven, "s1")) <= 1, "a room keeps its size when the order changes (to the pixel the last room takes up)");
+    // a closed space: the others keep their shares of the row, scaled
+    const closed = lay({ s1: 0.3, s2: 0.7 }, [groups[0], groups[2]]);
+    assert.equal(closed.rugs.length, 2);
+    assert.ok(closed.rugs.every((r) => r.w >= 224), "no room under the minimum");
+    // reflow: every desk stays inside its room, in every split
+    for (const shares of [null, { s1: 0.02, s2: 0.98 }, { s1: 0.98, s2: 0.02 }, { s1: 0.5, s2: 0.5 }]) {
+      const scene = lay(shares);
+      for (const rug of scene.rugs) {
+        assert.ok(rug.w >= 224, "minimum room width");
+        for (const d of rug.desks) assert.ok(d.x >= rug.x && d.x + d.w <= rug.x + rug.w + 1, `desk ${d.address} inside ${rug.id} (${JSON.stringify(shares)})`);
+      }
+      const row = scene.rugs.filter((r) => r.id === "s1" || r.id === "s2").sort((a, b) => a.x - b.x);
+      assert.ok(row[0].x + row[0].w <= row[1].x, "rooms do not overlap");
+    }
+    // per-room minimums: a bridge room with two or more desks keeps its front stations inside
+    assert.deepEqual(R.rowWidths(1000, [500, 500], [0.05, 0.95], [440, 224]), [440, 560], "a room's own minimum holds");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, -900, [440, 224]), [440, 560]);
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, 900, [440, 224]), [776, 224]);
+    {
+      const { BRIDGE_MIN_W } = await import("../mods/office/place.js");
+      const four = [{ id: "s1", name: "one", tint: null, people: [person("a1"), person("a2"), person("a3"), person("a4")] }, { id: "s2", name: "two", tint: null, people: [person("b1")] }];
+      const br = layoutFloor({ width: 1400, height: 700, groups: four, arrange: "bridge", roomShares: { s1: 0.05, s2: 0.95 } });
+      const r1 = br.rugs.find((r) => r.id === "s1");
+      assert.ok(r1.w >= BRIDGE_MIN_W, "a bridge room with four desks is at least the bridge minimum");
+      for (const d of r1.desks) assert.ok(d.x >= r1.x && d.x + 164 <= r1.x + r1.w, `bridge desk ${d.address} stays in its room`);
+      assert.equal(br.edges[0].row.minW[0], Math.max(BRIDGE_MIN_W, 224), "the edge carries the room's minimum");
+    }
+    // a narrow floor has one column, so no edges
+    assert.equal(layoutFloor({ width: 760, height: 700, groups, roomShares: { s1: 0.3 } }).edges.length, 0);
+  }
   console.log("threads ok");
 }
 

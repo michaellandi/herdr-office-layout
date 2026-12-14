@@ -162,3 +162,4 @@ Taken so far: `docs/threads/window.png`, `docs/threads/docked.png`, `docs/themes
 1. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
 2. `docs/threads/new-thread.png`, Dark: the + form filled in (topic, a "with" mention, a first message).
 3. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.
+With more than one machine (`hc machine ls`), **+ New space** opens the office's own form instead of Herdr's prompt: a name, and a choice of machine (this computer first, then each machine by the name Herdr gives it; one that is offline or still connecting is shown but cannot be picked). It starts on the machine of the shown space, else this computer. `space.new` gets that `machine` (empty for this computer), and the header's `spaceFolder` only goes with a space on this computer: a remote space starts in its machine's home. With only this computer the prompt is Herdr's, as before.

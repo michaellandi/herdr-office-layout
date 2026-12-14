@@ -6,10 +6,11 @@ import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.j
 import { theme as appTheme } from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
-  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
+  machines, knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
+import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
@@ -33,7 +34,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -229,6 +230,7 @@ export default class Office extends View {
       this.labelPending = new Map();
       this.tabSync = new Map();
     }
+    if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "hire") {
       this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
       this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
@@ -1131,11 +1133,63 @@ export default class Office extends View {
     run("space.close", { id });
   }
 
+  // The machines a new space can go to, in Herdr's own names: this computer
+  // first (name null), then each machine `machines()` lists (Herdr leaves out
+  // temporary ones). Only a machine whose layout is ready can take a space.
+  machineChoices() {
+    let list = [];
+    try {
+      list = machines();
+    } catch {
+      list = [];
+    }
+    return [{ name: null, ready: true }, ...list.filter((m) => m && m.name).map((m) => ({ name: m.name, ready: m.layout === "ready", layout: m.layout }))];
+  }
+
   newSpace() {
     const folder = props()?.folder;
     this.closePicker();
     if (demoOn()) return;
-    this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
+    const choices = this.machineChoices();
+    // With only this computer the form is Herdr's own prompt, as before.
+    if (choices.length < 2) {
+      this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
+      return;
+    }
+    openOverlay({
+      mod: "office",
+      props: { role: "newspace", folder: folder || null },
+      kind: "dialog",
+      width: 420,
+      height: Math.min(560, 250 + 38 * choices.length),
+      frame: "none",
+    });
+  }
+
+  // The form's own state: the name, and the machine picked. It starts on the
+  // machine of the shown space, as Herdr does for keys and clicks, else this
+  // computer.
+  startNewSpaceForm(cx) {
+    const given = props() || {};
+    this.spaceFolder = typeof given.folder === "string" ? given.folder : null;
+    this.machinePick = defaultMachine(this.machineChoices(), spaces().find((x) => x.active)?.machine ?? null);
+    this.spaceNameInput = InputState.new({ placeholder: "name (optional)" });
+    this.spaceNameInput.on("submit", () => this.createSpace());
+    this.spaceNameInput.focus();
+    cx.timer.after(600, () => this.spaceNameInput.focus());
+  }
+
+  pickMachine(name, cx) {
+    this.machinePick = name;
+    if (cx) cx.notify();
+  }
+
+  // space.new with the machine. `""` is this computer. The folder is this
+  // computer's, so it is only sent for a space here; a remote space starts in
+  // that machine's home.
+  createSpace() {
+    run("space.new", newSpaceArgs({ name: this.spaceNameInput?.value(), machine: this.machinePick, folder: this.spaceFolder }));
+    this.closeHire();
   }
 
   themeId() {
@@ -2666,6 +2720,7 @@ export default class Office extends View {
     if (this.role === "rail") return drawRail(this);
     if (this.role === "pane") return drawPane(this);
     if (this.role === "hire") return drawHire(this);
+    if (this.role === "newspace") return drawNewSpace(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

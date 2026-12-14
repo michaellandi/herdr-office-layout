@@ -5,6 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
+import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
@@ -1559,7 +1560,13 @@ function deskArt(desk, person, view, helpers = [], space = null) {
   // tactical station in the slot of its long rail.
   const readout = desk.role === "tactical" ? { left: 28, top: 23, w: 108 } : { left: 32, top: 55, w: 100 };
   const themedMonitor = !!monitorPic && !flat;
-  return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(128).cursor_pointer()
+  // Labels get their own lines under the name (three at most, then "+N"):
+  // the name moves up a little and the desk grows to hold them, up to the
+  // slot's height (148), so they never reach the desk below.
+  const tagRows = deskLabelFit(typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || []).rows;
+  const nameTop = tagRows >= 3 ? 79 : tagRows === 2 ? 86 : 93;
+  const deskH = Math.min(148, Math.max(128, nameTop + 20 + tagRows * 15 + 4));
+  return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(deskH).cursor_pointer()
     // Desks slide to their new seat after a drop.
     .transition("left", { duration: 260, easing: "ease-in-out" })
     .transition("top", { duration: 260, easing: "ease-in-out" })
@@ -1577,7 +1584,7 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
-    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(148).rounded(12)
+    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(Math.min(deskH + 20, 162)).rounded(12)
       .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : C.faint)
       .bg(person.focused ? "#e0a15a12" : "#00000000")))
     // A theme's own monitor (a CRT, a slim console display) is drawn around
@@ -1615,10 +1622,36 @@ function deskArt(desk, person, view, helpers = [], space = null) {
       .child(div().absolute().left(64).top(63).w(28).h(2).rounded(1).bg("#5a4630")))
     .children(helpers.slice(0, HELPERS_SHOWN).map((helper, i) => helperBlob(helper, i, view,
       i === HELPERS_SHOWN - 1 ? Math.max(0, helpers.length - HELPERS_SHOWN) : 0)))
-    // Name and tab at the bottom of the (taller) desk card.
-    .child(v_flex().absolute().left(0).top(93).w(164).items_center().pb(4)
+    // Name, then tab and labels on one line, at the bottom of the desk card.
+    .child(v_flex().absolute().left(0).top(nameTop).w(164).items_center().pb(4)
       .child(nameTag(person, false, view))
-      .when(!!person.tabName, (row) => row.child(div().text_size(9).text_color(C.dim).child(truncate(person.tabName, 20)))));
+      .child(deskTags(person, view, id)));
+}
+
+// Under a desk's name: its labels (the tab is not shown for now, see issue
+// #44), wrapping onto up to three lines inside the desk's slot; what does not
+// fit is a "+N" chip that opens the card, where all of them are. A chip
+// filters the floor to that label, as on the card.
+function deskTags(person, view, id) {
+  const labels = typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || [];
+  const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+  const on = new Set(labelTerms(query));
+  const fit = deskLabelFit(labels);
+  return v_flex().items_center().gap(2).w(160)
+    .when(labels.length > 0, (col) => col.child(h_flex().flex_wrap().justify_center().gap(3).w(160)
+      .children(labels.slice(0, fit.shown).map((label) => {
+        const k = labelKey(label);
+        const lit = on.has(k);
+        return stop(div().id(`desk-label-${id}-${safeId(k)}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
+          .bg(lit ? C.accent : C.chip).text_size(8).text_color(lit ? C.accentInk : C.soft)
+          .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
+          .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
+          .child(`#${truncate(label, 14)}`));
+      }))
+      .when(fit.more > 0, (row) => row.child(stop(div().id(`desk-label-more-${id}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
+        .bg(C.chip).text_size(8).text_color(C.soft).tooltip(labels.slice(fit.shown).map((l) => `#${l}`).join(" "))
+        .on_click((_e, cx) => { cx.stop_propagation(); view.focusAgent(person.address, cx, true); })
+        .child(`+${fit.more}`))))));
 }
 
 
@@ -1732,7 +1765,7 @@ function detailCard(model, view) {
       () => view.renameAgent(person.address)))
     .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
     .when(!!shift, (el) => el.child(line("clock", `${formatDuration(shift.onShift)} on shift`)))
-    .child(renameRow("tab", person.tabName || "—", `rename-${id}`, () => view.renameTab(person.address)))
+    .child(labelsRow(person, view, id))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
     .child(line("branch", person.branch || "—"))
@@ -1876,6 +1909,52 @@ function lookRow(person, view) {
         .on_click((_e, cx) => { cx.stop_propagation(); view.pickLook(person.address, i, cx); })
         .child(image(art(`${cast.id}-sit`)).w(20).h(23).ml(1)));
     })));
+}
+
+// Labels: chips that filter the floor to that label, each with × to remove,
+// and "+ label" for a box (Enter adds, commas for several, Esc cancels).
+function labelsRow(person, view, id) {
+  const list = view.labelsOf(person);
+  const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+  const on = new Set(labelTerms(query));
+  const chips = list.map((label) => {
+    const k = labelKey(label);
+    const lit = on.has(k);
+    return h_flex().id(`label-${id}-${safeId(k)}`).h(18).pl(6).pr(2).gap(2).items_center().rounded(9)
+      .bg(lit ? C.accent : C.chip).border(1).border_color(lit ? C.accent : C.line)
+      .child(stop(div().id(`label-pick-${id}-${safeId(k)}`).cursor_pointer().text_size(ts("xs")).text_color(lit ? C.accentInk : C.ink)
+        .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
+        .child(truncate(label, 16))))
+      .child(stop(div().id(`label-drop-${id}-${safeId(k)}`).px(3).cursor_pointer().text_size(ts("xs")).text_color(lit ? C.accentInk : C.dim)
+        .tooltip("Remove label")
+        .on_click((_e, cx) => { cx.stop_propagation(); view.dropLabel(person.address, label, cx); })
+        .child("×")));
+  });
+  const editing = view.labelFor === person.address && !!view.labelInput;
+  const add = editing
+    ? div().w(120).on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); view.cancelLabel(cx); } })
+      .child(Input.new(view.labelInput).id(`label-input-${id}`).h(20).px(6).rounded(6).border(1).border_color(C.accent).bg(C.input).text_size(ts("xs")).text_color(C.ink))
+    : stop(div().id(`label-add-${id}`).px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
+      .hover((s2) => s2.bg(C.hover))
+      .when(list.length >= LABEL_MAX, (el) => el.opacity(0.5))
+      .tooltip(list.length >= LABEL_MAX ? `At most ${LABEL_MAX} labels` : "Add a label")
+      .on_click((_e, cx) => { cx.stop_propagation(); if (list.length < LABEL_MAX) view.openLabel(person.address, cx); })
+      .child("+ label"));
+  const bad = editing ? parseLabels(view.labelInput.value() || "").bad : [];
+  return h_flex().gap(8).items_start()
+    .child(div().w(64).flex_none().pt(2).text_size(ts("xs")).text_color(C.dim).child("labels"))
+    .child(v_flex().flex_1().gap(2)
+      .child(h_flex().flex_wrap().gap(4).items_center().children(chips).child(add))
+      .when(editing, (el) => el.child(labelHint(bad, view.labelError))));
+}
+
+// Under a label box: the rule, red while something typed breaks it, or why
+// the last Enter added nothing.
+function labelHint(bad, error = null) {
+  const red = !!error || bad.length > 0;
+  return div().text_size(ts("xs")).text_color(red ? C.bad : C.dim)
+    .child(error || (bad.length ? `Only ${LABEL_RULE}: ${truncate(bad[0], 16)}` : `${LABEL_RULE}; commas for several`));
 }
 
 // A card row with a Rename key: Herdr asks for the new name.
@@ -2145,6 +2224,9 @@ export function drawHire(view) {
     .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
     .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
     .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+    .when(!!view.hireLabelsInput, (el) => el.child(Input.new(view.hireLabelsInput).id("hire-labels").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+    .when(!!view.hireLabelsInput, (el) => el.child(((typed) => labelHint(typed.bad,
+      new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 

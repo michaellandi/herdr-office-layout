@@ -1171,3 +1171,61 @@ console.log("exit ok");
   assert.equal(big.h, THREADS_MAX.h);
   assert.equal(big.y + big.h, 50 + 620);
 }
+
+// Labels: several per agent, saved as office.labels, and the filter's #words.
+{
+  const L = await import("../mods/office/labels.js");
+  const { matches } = await import("../mods/office/filter.js");
+  // Only letters, numbers, - and _; commas split several; a leading # is fine.
+  assert.deepEqual(L.parseLabels("auth, #UI_2 ,side-project"), { labels: ["auth", "UI_2", "side-project"], bad: [] });
+  assert.deepEqual(L.parseLabels("side project, ok, a.b, naïve"), { labels: ["ok"], bad: ["side project", "a.b", "naïve"] });
+  assert.deepEqual(L.parseLabels(" , "), { labels: [], bad: [] });
+  assert.ok(!L.validLabel("x".repeat(L.LABEL_CHARS + 1)));
+  assert.deepEqual(L.addLabels(["auth"], ["ui", "Auth", "bad label"]), ["auth", "ui"]);
+  assert.equal(L.addLabels([], Array.from({ length: 12 }, (_, i) => `l${i}`)).length, L.LABEL_MAX);
+  // Stored labels are read leniently: older ones with spaces show as one word.
+  assert.deepEqual(L.readLabels({ "office.labels": "auth, UI ,auth,,#infra,side project,a.b" }), ["auth", "UI", "infra", "side-project", "ab"]);
+  assert.deepEqual(L.readLabels(null), []);
+  assert.deepEqual(L.removeLabel(["auth", "UI"], "ui"), ["auth"]);
+  assert.equal(L.labelArg(["a", "b"]), "office.labels=a,b");
+  assert.equal(L.labelArg([]), "office.labels=");
+  assert.equal(L.toggleLabelTerm("bo", "code-review"), "bo #code-review");
+  assert.equal(L.toggleLabelTerm("bo #code-review", "Code-Review"), "bo");
+  assert.deepEqual(L.labelTerms("#auth bo #ui #"), ["auth", "ui"]);
+  const ada = { name: "Ada", status: "working", labels: ["auth", "code-review"] };
+  const bo = { name: "Bo", status: "idle", labels: ["ui"] };
+  assert.ok(matches(ada, "#auth", ""));
+  assert.ok(!matches(bo, "#auth", ""));
+  assert.ok(matches(ada, "#auth #code-review", ""));
+  assert.ok(!matches(ada, "#auth #ui", ""));
+  assert.ok(matches(ada, "#auth ada", ""));
+  assert.ok(!matches(ada, "#auth bo", ""));
+  assert.ok(matches(bo, "ui", ""), "plain words match labels too");
+  assert.ok(matches({ name: "Cy" }, "", ""));
+  assert.ok(matches(ada, "#", "") && matches(bo, "# ", ""), "a bare # (half typed) hides nobody");
+
+  // Desk chips stay within three lines; the rest is a +N chip.
+  const { deskLabelFit } = L;
+  assert.deepEqual(deskLabelFit([]), { shown: 0, more: 0, rows: 0 });
+  assert.deepEqual(deskLabelFit(["auth", "ui"]), { shown: 2, more: 0, rows: 1 });
+  const long = Array.from({ length: 8 }, (_, i) => `a-very-long-label-${i}`);
+  const fit = deskLabelFit(long);
+  assert.ok(fit.rows <= 3 && fit.shown + fit.more === 8 && fit.more > 0, JSON.stringify(fit));
+  const short = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.equal(deskLabelFit(short).more, 0, "eight short labels all fit");
+  for (let n = 0; n <= 8; n += 1) {
+    const f = deskLabelFit(Array.from({ length: n }, (_, i) => `label${i}`));
+    assert.ok(f.rows <= 3 && f.shown + f.more === n, `n=${n} ${JSON.stringify(f)}`);
+  }
+}
+
+// The mod shell has no setTimeout or setInterval: a call would throw where it
+// runs (cx.timer.after / every instead). Comments may name them.
+{
+  const fs = await import("node:fs");
+  const dir = new URL("../mods/office/", import.meta.url);
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    const code = fs.readFileSync(new URL(file, dir), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\bset(Timeout|Interval)\s*\(/.test(code), `${file} uses setTimeout/setInterval`);
+  }
+}

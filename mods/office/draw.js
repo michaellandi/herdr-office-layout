@@ -1334,12 +1334,22 @@ function permMarks(view, address) {
   return `${p.hire !== "off" ? " +" : ""}${p.talk !== "off" ? " ⇄" : ""}${outside ? " ?" : ""}`;
 }
 
-function nameTag(person, selected, view) {
+// `room`: in the lounge, how wide the tag may be before it reaches the
+// neighbour's (place.js nameW). There the text is smaller and cut to fit; the
+// full name is in the tooltip.
+function nameTag(person, selected, view, room = null) {
   const st = statusOf(person.status);
-  return div().px(8).h(18).flex().items_center().rounded(9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
+  const marks = permMarks(view, person.address);
+  const small = Number.isFinite(room);
+  // About 5.4px a character at 9px bold, after the padding and border.
+  const chars = small ? Math.max(4, Math.floor((room - 12) / 5.4) - marks.length) : 16;
+  const text = truncate(person.name, Math.min(16, chars));
+  return div().px(small ? 5 : 8).h(small ? 15 : 18).flex().items_center().rounded(small ? 8 : 9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
     .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : st.fg)
-    .text_size(11).font_weight(700).text_color(selected ? C.ink : C.soft)
-    .child(truncate(person.name, 16) + permMarks(view, person.address));
+    .text_size(small ? 9 : 11).font_weight(700).text_color(selected ? C.ink : C.soft)
+    .when(small, (el) => el.max_w(room).overflow_hidden())
+    .when(small && text !== person.name, (el) => el.id(`name-${safeId(person.address)}`).tooltip(person.name))
+    .child(text + marks);
 }
 
 function wavingArm(person, id) {
@@ -1400,7 +1410,7 @@ function personToken(person, spot, model, view) {
     // Just the name off the desk: the tab name is already under their desk
     // (deskArt), and seated people have both there instead.
     .when(!seated, (el) => el
-      .child(nameTag(person, model.selected?.address === person.address, view)));
+      .child(nameTag(person, model.selected?.address === person.address, view, lounging ? spot.nameW ?? 72 : null)));
   // Lounge spots are measured up from the floor's bottom. "bottom" cannot be
   // animated, so the token sits on the bottom edge and is lifted by a
   // relative top offset, which can.

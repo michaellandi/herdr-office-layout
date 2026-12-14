@@ -52,7 +52,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 ## Using it
 
 - **Desks.** Each agent has a home desk in a room for its space. The monitor shows what it is running, `APPROVE?` while it needs you, and a screensaver while idle. Drag a desk onto another seat to reorder. Plain terminals get a desk too.
-- **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its edge to resize it.
+- **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its right edge to resize it: the couch spreads everyone over its width, so a wider lounge gives long names more room. Names there are smaller and cut to fit their seat; hover one for the full name.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.

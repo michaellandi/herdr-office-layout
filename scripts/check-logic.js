@@ -1186,6 +1186,59 @@ console.log("exit ok");
   assert.equal(big.y + big.h, 50 + 620);
 }
 
+// The couch spreads its sitters over its width: a wider lounge gives each
+// name more room, and names never reach the neighbour's.
+{
+  const loungers = (n) => [{ id: "s", name: "s", tint: null, people: Array.from({ length: n }, (_, i) => ({ address: `p${i}`, status: "idle" })) }];
+  const couchOf = (loungeW, n) => {
+    const sc = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW });
+    return Object.values(sc.spots).filter((sp) => sp.seat === "couch").sort((a, b) => a.x - b.x);
+  };
+  for (const [w, n] of [[230, 3], [400, 3], [640, 3], [640, 8], [150, 2]]) {
+    const seats = couchOf(w, n);
+    assert.ok(seats.length >= 1, `w=${w} n=${n}`);
+    for (let i = 1; i < seats.length; i += 1) {
+      const gap = seats[i].x - seats[i - 1].x;
+      assert.ok(gap >= 76, `w=${w} n=${n} gap ${gap}`);
+      assert.ok(seats[i].nameW <= gap - 4 && seats[i - 1].nameW <= gap - 4, `w=${w} n=${n} names fit ${gap}`);
+    }
+    for (const sp of seats) assert.ok(sp.nameW >= 48 && sp.nameW <= 104);
+  }
+  assert.ok(couchOf(400, 3)[0].nameW > couchOf(230, 3)[0].nameW, "a wider lounge gives names more room");
+  assert.equal(couchOf(640, 3)[0].nameW, 104, "wide enough: the full 16 characters");
+
+  // Sticky seats: when someone leaves, everyone else keeps their seat
+  // (couch stays couch, coffee stays coffee), at every width.
+  for (const w of [150, 230, 400, 640]) {
+    for (const n of [2, 4, 6, 8]) {
+      const seats = new Map();
+      const before = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW: w, loungeSeats: seats });
+      const kept = new Map(seats);
+      const people = loungers(n)[0].people.slice(1);
+      const after = layoutFloor({ width: 1600, height: 700, groups: [{ id: "s", name: "s", tint: null, people }], loungeW: w, loungeSeats: seats });
+      for (const p of people) {
+        assert.equal(seats.get(p.address), kept.get(p.address), `w=${w} n=${n} ${p.address} seat`);
+        assert.equal(after.spots[p.address].seat, before.spots[p.address].seat, `w=${w} n=${n} ${p.address} stays ${before.spots[p.address].seat}`);
+      }
+    }
+  }
+
+  // Standing with nobody beside them, a name gets the full width.
+  const alone = layoutFloor({ width: 1600, height: 700, groups: loungers(1), loungeW: 230 });
+  assert.equal(alone.spots.p0.nameW, 104);
+  // Names never reach a neighbour's at the same height, anywhere in the lounge.
+  for (const w of [150, 230, 640]) {
+    for (const n of [3, 8, 12]) {
+      const sc = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW: w });
+      const all = Object.values(sc.spots);
+      for (const a of all) for (const b of all) {
+        if (a === b || Math.abs((a.bottom ?? a.y) - (b.bottom ?? b.y)) >= 18) continue;
+        assert.ok(Math.abs(a.x - b.x) >= Math.min(a.nameW, b.nameW) + 4 || a.nameW === 48, `w=${w} n=${n} names touch`);
+      }
+    }
+  }
+}
+
 // Labels: several per agent, saved as office.labels, and the filter's #words.
 {
   const L = await import("../mods/office/labels.js");

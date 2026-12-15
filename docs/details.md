@@ -26,7 +26,7 @@ new_cwd = "~/workspace"
 
 ### About office-peek
 
-`mods/office-peek` is a clone of Herdr's `peek` mod (made with `mod.clone`) whose button reads "Promote to desk" instead of "keep". The office opens it when you peek at a helper.
+`mods/office-peek` is a clone of Herdr's `peek` mod (made with `mod.clone`) whose button reads "Promote to desk" instead of "keep". The office used it to peek at a helper; a helper's own window (see Cards) has taken its place, so nothing in the office opens it now.
 
 ## Cards
 
@@ -46,7 +46,9 @@ For a blocked agent it adds what they are stuck on, the tool call it is about (f
 
 Clicking someone who needs you switches the pane below to their terminal, like any other agent, and keeps the keyboard on the card, so a bare Y or N answers them. The line under the buttons says exactly which keys each one sends.
 
-A card lists its agent's helpers (name, command, status, how long). Click one to drill into its own card (← goes back), with **Peek at terminal**, **Promote to desk** (gives it its own tab, and so its own desk) and **End** (stops and removes it, after a confirm).
+A card lists its agent's helpers (name, command, status, how long). Click one there, or the helper itself on the floor, and its live terminal comes up at once in a window over the office, with its card along the top: name, status and for how long, its parent, its branch and what it runs (or what it asks, when it needs you), and **Promote to desk** (gives it its own tab, and so its own desk), **End** (stops and removes it, after a confirm), **Allow this one** for a helper started against the rules, and **×**. Click in the terminal to type into it. The window sits over the layout, so closing it leaves the layout as it was; drag it by the card. It takes the look's frame, and one helper window is open at a time (another click replaces it in place).
+
+In front of a desk stand up to three helpers, the most active first: one that needs you, then busy ones (working, or running a command), then done, then the rest. Within each group they keep the order they started in, so a helper only moves when its status changes, and the ones left out (the **+N**) are the least active.
 
 ## Header and rail
 

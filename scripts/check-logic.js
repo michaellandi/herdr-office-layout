@@ -229,6 +229,41 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(newHirePane(after, panes, { ...pending, space: "nope" }), null);
 }
 
+// Helpers in front of a desk: needs-you, then busy, then done, then the rest;
+// start time within a group; the three shown are the most active.
+{
+  const { orderHelpers, helperRank } = await import("../mods/office/helperorder.js");
+  const { helpersByParent } = await import("../mods/office/people.js");
+  assert.equal(helperRank({ status: "blocked" }), 0);
+  assert.equal(helperRank({ status: "working" }), 1);
+  assert.equal(helperRank({ status: null }, "npm test"), 1, "a plain command running is busy");
+  assert.equal(helperRank({ status: "done" }, "npm test"), 2, "done stays done, as the floor draws it");
+  assert.equal(helperRank({ status: "done" }), 2);
+  assert.equal(helperRank({ status: "idle" }), 3);
+  assert.equal(helperRank({ status: null }), 3);
+  const t = (address, status, created) => ({ address, parent: "t1", state: "live", status, created_ms: created });
+  const terms = [t("t2", "idle", 100), t("t3", "idle", 200), t("t4", "done", 300), t("t5", "working", 400), t("t6", "working", 350), t("t7", "blocked", 500)];
+  const shown = helpersByParent(terms, [], 3).get("t1").map((h) => h.address);
+  assert.deepEqual(shown, ["t7", "t6", "t5"], "needs-you first, then working by start time; idle ones are cut");
+  const all = helpersByParent(terms, [], 12).get("t1").map((h) => h.address);
+  assert.deepEqual(all, ["t7", "t6", "t5", "t4", "t2", "t3"]);
+  // Stable: the same statuses give the same order, whatever order they come in.
+  const shuffled = helpersByParent([terms[3], terms[0], terms[5], terms[2], terms[4], terms[1]], [], 12).get("t1").map((h) => h.address);
+  assert.deepEqual(shuffled, all);
+  // Without a start time, the order they came in.
+  const plain = orderHelpers([{ address: "a", status: "idle" }, { address: "b", status: "idle" }, { address: "c", status: "working" }]).map((h) => h.address);
+  assert.deepEqual(plain, ["c", "a", "b"]);
+  // What a helper runs (read by the floor) counts.
+  const cmds = { t2: "cargo build" };
+  const withCmd = helpersByParent(terms.filter((x) => x.status === "idle"), [], 1, (a) => cmds[a] || null).get("t1").map((h) => h.address);
+  assert.deepEqual(withCmd, ["t2"]);
+  const withCmd3 = helpersByParent([t("t3", "idle", 200), t("t2", "idle", 100)], [], 1, (a) => (a === "t3" ? "npm test" : null)).get("t1").map((h) => h.address);
+  assert.deepEqual(withCmd3, ["t3"], "a busy helper started later still beats an idle one");
+  // Paned (promoted) and finished terminals are not helpers.
+  const mixed = helpersByParent([t("t2", "working", 1), { ...t("t3", "working", 2), state: "exited" }, t("t4", "idle", 3)], [{ terminal: "t2" }], 3).get("t1").map((h) => h.address);
+  assert.deepEqual(mixed, ["t4"]);
+}
+
 // The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
 {
   const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");

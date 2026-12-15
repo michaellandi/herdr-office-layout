@@ -53,6 +53,7 @@ Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders
 
 - **Desks.** Each agent has a home desk in a room for its space. The monitor shows what it is running, `APPROVE?` while it needs you, and a screensaver while idle. Drag a desk onto another seat to reorder. Plain terminals get a desk too.
 - **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its right edge to resize it: the couch spreads everyone over its width, so a wider lounge gives long names more room. Names there are smaller and cut to fit their seat; hover one for the full name.
+- **Rooms.** With two or more spaces, drag the edge between two neighbouring rooms to trade width between them. A room never gets narrower than one desk and its name pill. Double-click an edge to put that row back to an even split. Sizes are remembered per space.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
@@ -96,7 +97,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | `demo` | floor block | `false` | draws a made-up floor |
 | `enforce` | floor block | `"show"` | `"end"` removes helpers started against their parent's permissions |
 
-Looks, desk order, lounge seats and width, the punch clock and card permissions are kept in the mod's local storage.
+Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
 
 ## Demo floor
 

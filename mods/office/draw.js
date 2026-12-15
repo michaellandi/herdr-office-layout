@@ -2015,7 +2015,7 @@ export function drawFloor(model, view) {
   // normal size K, unless the pane is too short for the office: then the
   // floor shrinks (down to MIN_K) until it fits, and grows back when there
   // is room. Twice, because a smaller scale fits more desks per row.
-  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
+  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, roomShares: view.roomShares, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
@@ -2215,8 +2215,18 @@ export function drawFloor(model, view) {
     .when(scene.fits, (el) => el.bottom(16)).when(!scene.fits, (el) => el.h(Math.max(40, scene.lounge.h - 32)))
     .flex().justify_center().cursor_col_resize()
     .hover((s2) => s2.bg(C.line))
-    .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.startLoungeDrag(e, scene.lounge.w, cx); })
-    .child(div().w(2).h_full().rounded(1).bg(view.drag ? "#e0a15a" : C.line))));
+    .on_mouse_down("left", (e, cx) => view.startLoungeDrag(e, scene.lounge.w, cx))
+    .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "lounge" ? "#e0a15a" : C.line))));
+  // The edges between neighbouring rooms drag the same way: the room on the
+  // left and the one on the right trade width, and a double-click puts the row
+  // back to its default split.
+  for (const edge of scene.edges || []) {
+    world.child(div().id(`room-grip-${safeId(edge.key)}`).absolute().left(edge.x).top(edge.y).w(edge.w).h(edge.h)
+      .flex().justify_center().cursor_col_resize()
+      .hover((s2) => s2.bg(alpha(C.line, "88")))
+      .on_mouse_down("left", (e, cx) => view.startRoomDrag(e, edge, cx))
+      .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "room" && view.drag.row.ids.join("|") === edge.row.ids.join("|") ? "#e0a15a" : alpha(C.line, "66"))));
+  }
   if (!model.all.length) {
     world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. + Hire below starts one."));
   }
@@ -2224,9 +2234,18 @@ export function drawFloor(model, view) {
   // Clicking empty floor puts the card away; people and desks stop the click.
   const root = div().id("office-floor").relative().size_full().bg(C.floor)
     .on_size_change((size, cx) => view.resized(size, cx))
-    .on_click((_e, cx) => { if (view.consumeDragClick()) return; if (!view.endLoungeDrag(cx)) view.clear(cx); })
-    .on_mouse_move((e, cx) => view.moveLoungeDrag(e, cx))
-    .on_mouse_up("left", (_e, cx) => { view.endLoungeDrag(cx); view.dropDesk(cx); })
+    .on_click((_e, cx) => {
+      // Both are consumed on every click, so neither carries over to the next.
+      const afterDesk = view.consumeDragClick();
+      const afterEdge = view.consumeEdgeClick();
+      if (!afterDesk && !afterEdge) view.clear(cx);
+    })
+    // Edge drags follow the pointer through the whole window and end on a
+    // release anywhere (edgedrag.js), so none outlives its button. Passive:
+    // Herdr's own handling (its dividers, terminals) is untouched.
+    .on_window_mouse_move((e, cx) => view.moveLoungeDrag(e, cx))
+    .on_window_mouse_up("left", (_e, cx) => view.endLoungeDrag(cx))
+    .on_mouse_up("left", (_e, cx) => view.dropDesk(cx))
     .child(div().size_full().overflow_y_scrollbar().child(world));
   if (model.selected) {
     const body = detailCard(model, view);

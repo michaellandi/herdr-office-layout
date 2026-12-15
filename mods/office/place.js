@@ -6,6 +6,7 @@
 
 import { errands, ROUND_MS } from "./wander.js";
 import { fnv } from "./text.js";
+import { rowWidths, storedFor } from "./roomsize.js";
 
 const GAP = 12;
 // Centre-to-centre distance between people on the couch.
@@ -122,6 +123,11 @@ const BACK_STEP = 176;
 const BACK_STEP_MIN = 166;
 // How far in from the room's edges the back wall ends.
 const WALL_INSET = 12;
+// The narrowest a room can be and still hold its desks without one hanging
+// over its border: one desk's slot and margin, or in a bridge two front
+// stations 248 apart (a desk card is 164 wide) with 14 to spare each side.
+const BRIDGE_FRONT_STEP = 248;
+export const BRIDGE_MIN_W = BRIDGE_FRONT_STEP + 164 + 28;
 
 export function bridgeLayout(count, roomW, depth = 84) {
   const cx = roomW / 2;
@@ -189,7 +195,7 @@ export function wallDrop(points, x) {
   return points[points.length - 1][1];
 }
 
-export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
+export function layoutFloor({ width, height, groups, roomShares = null, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
   const w = Math.max(720, Math.round(width || 1200));
   const h = Math.max(320, Math.round(height || 460));
   // The person can drag the lounge wider or narrower (see draw.js); otherwise
@@ -208,6 +214,7 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
   // one desk's worth each), so a space of six is not squeezed into three rows
   // next to a space of one.
   const colX = new Map();
+  const roomRows = [];
   for (let r = 0; r < list.length; r += cols) {
     const row = list.slice(r, r + cols);
     const avail = workW - rugGap * (row.length - 1);
@@ -219,18 +226,23 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
     const spare = Math.max(0, avail - minW * row.length);
     const demand = want.map((wnt) => wnt - minW);
     const asked = demand.reduce((a, b) => a + b, 0);
-    let x = workX;
-    row.forEach((g, i) => {
+    const autoW = row.map((g, i) => {
       const extra = row.length === 1 ? spare
         : asked <= spare ? demand[i] + (spare - asked) * (want[i] / total)
           : spare * (demand[i] / Math.max(1, asked));
-      const w = Math.floor(minW + extra);
-      colX.set(r + i, { x, w });
-      x += w + rugGap;
+      return Math.floor(minW + extra);
     });
     // Whatever rounding left over goes to the last one in the row.
-    const last = colX.get(r + row.length - 1);
-    last.w = workX + workW - last.x;
+    autoW[row.length - 1] += avail - autoW.reduce((a, b) => a + b, 0);
+    // Sizes the person dragged (by space id), else the split above.
+    const mins = row.map((g) => (arrange === "bridge" && g.people.length >= 2 ? Math.max(minW, BRIDGE_MIN_W) : minW));
+    const widths = row.length > 1 ? rowWidths(avail, autoW, storedFor(roomShares, row.map((g) => g.id)), mins) : autoW;
+    let x = workX;
+    row.forEach((g, i) => {
+      colX.set(r + i, { x, w: widths[i] });
+      x += widths[i] + rugGap;
+    });
+    if (row.length > 1) roomRows.push({ ids: row.map((g) => g.id), widths, avail, minW: mins, gap: rugGap, first: r });
   }
 
   const rugs = [];
@@ -320,6 +332,17 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
     });
   });
   const rugsBottom = y + rowH;
+  // The edges between neighbouring rooms in a row, for dragging: each is the
+  // gap after room `i` of its row, as tall as the row's tallest room.
+  const edges = [];
+  for (const rr of roomRows) {
+    const members = rugs.filter((g) => rr.ids.includes(g.id));
+    const top = Math.min(...members.map((g) => g.y));
+    const bottom = Math.max(...members.map((g) => g.y + g.h));
+    members.forEach((g, i) => {
+      if (i < members.length - 1) edges.push({ key: `${g.id}|${members[i + 1].id}`, x: g.x + g.w, w: rr.gap, y: top, h: bottom - top, row: rr, i });
+    });
+  }
   for (const rug of rugs) if (rug.y === y) rug.bottomRow = true;
   // The floor fills its pane when everything fits; otherwise it is as tall as
   // the content and scrolls.
@@ -609,6 +632,7 @@ export function layoutFloor({ width, height, groups, loungeW: wanted, loungeSeat
     couch,
     board,
     rugs,
+    edges,
     spots,
     fits,
     frontY,

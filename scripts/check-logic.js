@@ -1246,6 +1246,78 @@ console.log("exit ok");
   console.log("threads ok");
 }
 
+// Edge drags (lounge edge, room edges): a drag always ends, wherever the
+// button comes up, and one drag never leaves state behind for the next.
+{
+  const E = await import("../mods/office/edgedrag.js");
+  const fs = await import("node:fs");
+  const down = (x, clicks = 1) => ({ position: { x, y: 10 }, click_count: clicks, button: "left" });
+  const held = (x) => ({ position: { x, y: 10 }, pressed_button: "left" });
+  const free = (x) => ({ position: { x, y: 10 } });
+  const row = { ids: ["s1", "s2"], widths: [500, 500], minW: 224 };
+
+  // down, move, up inside
+  let p = E.pressEdge({ kind: "room", row, i: 0 }, down(100));
+  assert.equal(p.reset, false);
+  assert.deepEqual([p.state.kind, p.state.x, p.state.moved], ["room", 100, false]);
+  let m = E.moveEdge(p.state, held(140));
+  assert.deepEqual([m.dx, m.ended, m.state.moved], [40, false, true], "a held move drags");
+  let r = E.releaseEdge(m.state);
+  assert.deepEqual([r.state, r.ended, r.moved, r.kind], [null, true, true, "room"], "the release ends it");
+  assert.deepEqual(E.releaseEdge(r.state), { state: null, ended: false, moved: false, kind: null }, "a second release is harmless");
+
+  // up outside the floor: no release event reached us, the next move has no button
+  p = E.pressEdge({ kind: "lounge", w: 300 }, down(50));
+  m = E.moveEdge(p.state, held(80));
+  assert.equal(m.dx, 30);
+  const lost = E.moveEdge(m.state, free(200));
+  assert.deepEqual([lost.state, lost.ended, lost.dx, lost.moved], [null, true, null, true], "a move with the button up ends the drag");
+  assert.deepEqual(E.moveEdge(lost.state, held(260)), { state: null, dx: null, ended: false }, "and nothing follows the pointer after");
+
+  // up outside the floor, the window saw the release (on_window_mouse_up)
+  p = E.pressEdge({ kind: "lounge", w: 300 }, down(50));
+  assert.equal(E.releaseEdge(E.moveEdge(p.state, held(400)).state).ended, true);
+
+  // down again after any of those starts fresh, from the new press
+  p = E.pressEdge({ kind: "room", row, i: 0 }, down(700));
+  assert.deepEqual([p.state.x, p.state.moved], [700, false], "a new press starts from its own position");
+  assert.equal(E.moveEdge(p.state, held(690)).dx, -10);
+
+  // a press and release with no move is not a drag
+  p = E.pressEdge({ kind: "room", row, i: 0 }, down(10));
+  assert.deepEqual([E.moveEdge(p.state, held(10)).state.moved, E.releaseEdge(p.state).moved], [false, false]);
+
+  // double-click a room edge: reset, no drag; the lounge edge has no reset
+  assert.deepEqual(E.pressEdge({ kind: "room", row, i: 0 }, down(10, 2)), { state: null, reset: true });
+  assert.equal(E.pressEdge({ kind: "lounge", w: 300 }, down(10, 2)).reset, false);
+  assert.deepEqual(E.pressEdge(null, down(1)), { state: null, reset: false });
+
+  // a resize between drags (the block changed, Herdr's divider moved) is not
+  // an edge drag: with no press there is no state, and moves do nothing
+  assert.deepEqual(E.moveEdge(null, held(500)), { state: null, dx: null, ended: false });
+  assert.equal(E.releaseEdge(null).ended, false);
+
+  // the floor's click after an edge press, in either order with the release
+  assert.equal(E.swallowsEdgeClick(true, null, 1000), true, "click before the window release");
+  assert.equal(E.swallowsEdgeClick(false, 900, 1000), true, "click just after the window release");
+  assert.equal(E.swallowsEdgeClick(false, 100, 5000), false, "a release long ago does not eat a later click");
+  assert.equal(E.swallowsEdgeClick(false, null, 1000), false);
+
+  // The floor wiring: edge grips must not stop the press (Herdr's layout sees
+  // it as it sees any press on a desk), and the drag ends from the window.
+  const draw = fs.readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  for (const marker of ['id("lounge-grip")', "id(`room-grip-"]) {
+    const at = draw.indexOf(marker);
+    assert.ok(at > 0, `${marker} is drawn`);
+    // The grip's own builder chain, up to its line child.
+    const grip = draw.slice(at, draw.indexOf(".child(div().w(2)", at));
+    assert.ok(grip.includes("on_mouse_down") && !grip.includes("stop_propagation"), `${marker}: the press is handled and not stopped`);
+  }
+  assert.ok(/on_window_mouse_up\("left", \(_e, cx\) => view\.endLoungeDrag\(cx\)\)/.test(draw), "a release anywhere ends an edge drag");
+  assert.ok(/on_window_mouse_move\(\(e, cx\) => view\.moveLoungeDrag\(e, cx\)\)/.test(draw), "an edge drag follows moves anywhere in the window");
+  console.log("edge drags ok");
+}
+
 {
   const { demoStep, parseStepCommand, DEMO_STEP_COUNT } = await import("../mods/office/demo-steps.js");
   assert.equal(demoStep(-1), null);

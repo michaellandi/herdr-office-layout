@@ -11,6 +11,7 @@ import {
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
+import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
@@ -120,8 +121,10 @@ export default class Office extends View {
     this.scene = null;
     // The card's own keyboard target: Y / N / S / A answer, Esc closes.
     this.cardFocus = this.role === "floor" && cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+    // An edge drag (edgedrag.js), and whether the current press began on an edge.
     this.drag = null;
-    this.dragged = false;
+    this.edgePressed = false;
+    this.edgeReleasedAt = null;
     this.replyFor = null;
     this.replyText = "";
     this.note = null;
@@ -764,44 +767,48 @@ export default class Office extends View {
     return swallow;
   }
 
-  // Dragging the lounge edge, or the edge between two rooms. Positions are
-  // window coordinates; only the difference from where the press started
-  // matters.
+  // Dragging the lounge edge, or the edge between two rooms (edgedrag.js).
+  // The press lands on the edge; the floor follows the pointer through the
+  // whole window and ends the drag on a release anywhere, or on the next move
+  // with the button no longer held, so a release outside the floor (over a
+  // terminal, Herdr's divider, outside the window) cannot leave it running.
   startLoungeDrag(e, width, cx) {
-    this.drag = { kind: "lounge", x: e?.position?.x ?? 0, w: width };
-    this.dragged = false;
+    this.edgePressed = true;
+    this.drag = pressEdge({ kind: "lounge", w: width }, e).state;
     cx.notify();
   }
 
   // A press on the edge after room `edge.i` of `edge.row`. A double-click puts
   // the row back to its default split.
   startRoomDrag(e, edge, cx) {
-    if ((e?.click_count || 1) >= 2) {
+    this.edgePressed = true;
+    const { state, reset } = pressEdge({ kind: "room", row: edge.row, i: edge.i }, e);
+    if (reset) {
       this.roomShares = forgetRow(this.roomShares, edge.row.ids);
       writeJson(ROOMS_STORE, this.roomShares);
-      this.drag = null;
-      this.dragged = true;
-      cx.notify();
-      return;
     }
-    this.drag = { kind: "room", x: e?.position?.x ?? 0, row: edge.row, i: edge.i };
-    this.dragged = false;
+    this.drag = state;
     cx.notify();
   }
 
+  // Every pointer move in the window (on_window_mouse_move on the floor).
   moveLoungeDrag(e, cx) {
     if (!this.drag) return;
-    const x = e?.position?.x;
-    if (!Number.isFinite(x)) return;
+    const step = moveEdge(this.drag, e);
+    if (step.ended) {
+      this.endLoungeDrag(cx);
+      return;
+    }
+    this.drag = step.state;
+    if (step.dx == null) return;
     // The pointer moves in real pixels; widths are in unscaled units.
-    const dx = (x - this.drag.x) / (this.scaleNow || K);
+    const dx = step.dx / (this.scaleNow || K);
     if (this.drag.kind === "room") {
       const { row, i } = this.drag;
       const widths = dragRoomEdge(row.widths, i, dx, row.minW);
       const next = { ...this.roomShares, ...sharesOf(row.ids, widths) };
       if (JSON.stringify(next) !== JSON.stringify(this.roomShares)) {
         this.roomShares = next;
-        this.dragged = true;
         cx.notify();
       }
       return;
@@ -809,22 +816,32 @@ export default class Office extends View {
     const w = Math.round(this.drag.w + dx);
     if (w !== this.loungeW) {
       this.loungeW = w;
-      this.dragged = true;
       cx.notify();
     }
   }
 
-  // True when a drag just ended, so the release is not also a click on the floor.
+  // A left release anywhere in the window (on_window_mouse_up on the floor),
+  // or a move that says the button is up. Saves what the drag changed.
   endLoungeDrag(cx) {
-    if (!this.drag) return false;
-    const was = this.dragged;
-    const kind = this.drag.kind;
-    this.drag = null;
-    this.dragged = false;
-    if (kind === "room") writeJson(ROOMS_STORE, pruneShares(this.roomShares));
+    if (this.edgePressed) {
+      this.edgePressed = false;
+      this.edgeReleasedAt = Date.now();
+    }
+    const done = releaseEdge(this.drag);
+    this.drag = done.state;
+    if (!done.ended) return false;
+    if (done.kind === "room") writeJson(ROOMS_STORE, pruneShares(this.roomShares));
     else if (Number.isFinite(this.loungeW)) writeJson(LOUNGE_STORE, { w: this.loungeW });
     if (cx) cx.notify();
-    return was;
+    return true;
+  }
+
+  // The click that follows a press on an edge (the release on the floor) is
+  // not a click on empty floor: it must not put the card away.
+  consumeEdgeClick() {
+    const swallow = swallowsEdgeClick(this.edgePressed, this.edgeReleasedAt, Date.now());
+    this.edgeReleasedAt = null;
+    return swallow;
   }
 
   pin(address, cx) {

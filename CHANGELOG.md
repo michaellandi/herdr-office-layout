@@ -12,6 +12,9 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 - **Threads window** (#42): a close key on the docked column, and the pop-out resizes from any side.
 - **New space** (#47) asks which machine when Herdr knows more than one.
 - **Lounge** (#46): names fit their seat, a wider lounge spreads the couch, and every couch seat is kept.
+- **Rooms** (#49): drag the edge between neighbouring rooms to resize them, double-click resets, widths are kept per space; edge drags always end, following the pointer and the release window-wide.
+- **Helper cards** (#50): helpers are listed most active first on the floor, and a click shows the helper's live terminal with its card on top.
+- **Hire form** (#51): the agent name comes first, then labels and tab, and Open with is one row; a not-installed list expands and says how to install each, and the install box and list fit without scrolling.
 - **Desk order** survives the agent list being empty (#41), and Exit no longer closes a space the confirm did not name (#30).
 
 ## 1.1.0

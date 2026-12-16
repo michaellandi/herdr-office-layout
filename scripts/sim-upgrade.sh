@@ -205,7 +205,7 @@ PY
   # the office's storage file differently and everything in it (cast, seats, card permissions,
   # punch clock, lounge and room widths) starts over. The old file stays on disk untouched.
   check "2 expected one-time reset: the office writes a new storage file (the props changed)" test "$(store_files | wc -l | tr -d ' ')" -ge 2
-  check "2 the old storage file is left on disk with the card permission record in it" grep -q '"t1"' "$(echo "$F0" | head -n 1)"
+  check "2 the old storage file is left on disk with the card permission record in it" grep -q 'office.grants.v1' "$(echo "$F0" | head -n 1)"
   check "2 expected one-time reset: the new store has no card permission record" test "$(store_val office.grants.v1)" != "$GR0"
   check "2 theme survived" test "$(doc office.theme)" = "cyberpunk"
   check "2 send stays off" test "$(doc office.send)" = "False"

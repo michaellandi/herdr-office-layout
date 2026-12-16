@@ -1,7 +1,10 @@
 #!/bin/sh
 # Simulates the upgrade from v1.0.0 and v1.1.0 to this checkout, in throwaway
 # Herdr homes (/tmp/sim-*), never your own home. Exits non-zero if anything is
-# lost or reset, and prints one PASS/FAIL line per check.
+# lost or reset, and prints one PASS/FAIL line per check. The one reset that is
+# expected, and checked as such: moving from a version whose floor block had
+# send and enforce props to this one renames the office's storage file (Herdr
+# names it after a hash of the block's props), once. Later updates keep it.
 #
 #   sh scripts/sim-upgrade.sh            files only: no Herdr window needed (scenarios 1, 4, 5, 7)
 #   sh scripts/sim-upgrade.sh --live     also runs a real Herdr window against a private
@@ -21,6 +24,8 @@
 #      install.sh --reload with the office open                                     (--live)
 #   7  odd states: mods/office already a link elsewhere, a stale .bak, a path with a space,
 #      HERDR_APP_HOME unset (default path under a temp HOME)
+#   9  the notice for a layout with edits (and none for a stock layout of any release),
+#      backups never inside mods/, a backup left in mods/ by an older install moved out
 #   8  Herdr closed during install, the window on another layout during --reload,  (--live)
 #      and an install with the window open
 # Not automated: looking at the window (the ◐ menu rows, seats as before). Take those
@@ -57,6 +62,8 @@ old_install() { # old_install <srcdir> <home>: the README's own steps for 1.0.0 
   ( cd "$1" && cp layouts/office.json layouts/office.svg "$2/layouts/" && cp -R mods/office mods/office-peek "$2/mods/" )
 }
 inst() { HERDR_APP_HOME="$H" sh "$NEW/scripts/install.sh" "$@"; }
+TODAY=$(date +%Y%m%d)
+nobak_in_mods() { ! ls "$H/mods" | grep -q bak; }
 isnewlink() { [ "$(readlink "$H/$1")" = "$NEW/$1" ]; }
 props() { # the floor block's props in $H/layouts/office.json
   python3 -c "
@@ -77,39 +84,41 @@ echo "== 1 fresh install"
 H=$W/h1; mkdir -p "$H"
 inst >/dev/null
 check "1 all four links point into the checkout" links_ok
-check "1 layout props are the defaults" test "$(props)" = '{"enforce": "show", "send": false}'
-check "1 no backups were made" test -z "$(ls "$H/layouts" "$H/mods" | grep bak)"
+check "1 the stock floor block has no send or enforce props" test "$(props)" = '{}'
+check "1 no backups were made" test ! -d "$H/data/office-backups" -a -z "$(ls "$H/layouts" "$H/mods" | grep bak)"
 
 echo "== 4 v1.0.0 copy install"
 H=$W/h4; old_install "$W/v100" "$H"
 echo "keep me" > "$H/mods/office/mine.txt"
-inst >/dev/null
+inst >"$W/out4"
 check "4 links in place" links_ok
-check "4 the old copies are backed up" test -d "$H/mods/office.bak-$(date +%Y%m%d)" -a -f "$H/layouts/office.json.bak-$(date +%Y%m%d)"
-check "4 a file the user added to the old mod folder is in the backup" test -f "$H/mods/office.bak-$(date +%Y%m%d)/mine.txt"
+check "4 the old copies are backed up in data/office-backups" test -d "$H/data/office-backups/$TODAY/mods/office" -a -f "$H/data/office-backups/$TODAY/layouts/office.json"
+check "4 nothing named .bak is left inside mods/" nobak_in_mods
+check "4 a file the user added to the old mod folder is in the backup" test -f "$H/data/office-backups/$TODAY/mods/office/mine.txt"
+check "4 a stock 1.0.0 layout gets no notice" test -z "$(grep NOTICE "$W/out4")"
 inst --uninstall >/dev/null
 check "4 uninstall puts the 1.0.0 copy back" test -f "$H/mods/office/mine.txt" -a ! -L "$H/mods/office"
 
 echo "== 5 twice, uninstall, install again"
 H=$W/h5; old_install "$W/v110" "$H"
-inst >/dev/null; n1=$(ls "$H/layouts" "$H/mods" | grep -c bak)
-inst >/dev/null; n2=$(ls "$H/layouts" "$H/mods" | grep -c bak)
+inst >/dev/null; n1=$(find "$H/data/office-backups" | wc -l)
+inst >/dev/null; n2=$(find "$H/data/office-backups" | wc -l)
 check "5 a second run changes nothing and adds no backup" test "$n1" = "$n2"
 inst --uninstall >/dev/null
 check "5 uninstall removes every link" test ! -L "$H/mods/office" -a ! -L "$H/layouts/office.json"
 check "5 and puts the 1.1.0 copies back" test -f "$H/mods/office/main.js" -a -f "$H/layouts/office.json"
 inst >/dev/null
 check "5 installing again links again" links_ok
-check "5 the second install backed the copies up under a new name" test "$(ls "$H/mods" | grep -c 'office.bak')" -ge 1
+check "5 the second install backed the copies up again, outside mods/" test -d "$H/data/office-backups/$TODAY/mods/office" && nobak_in_mods
 
 echo "== 7 odd states"
 H=$W/h7; mkdir -p "$H/mods" "$H/layouts" "$W/fork/mods/office"
 ln -s "$W/fork/mods/office" "$H/mods/office"
-mkdir "$H/mods/office-peek.bak-$(date +%Y%m%d)"        # a stale backup already in the way
+mkdir "$H/mods/office-peek.bak-$TODAY"        # a stale backup an older install left in mods/
 mkdir "$H/mods/office-peek"; echo x > "$H/mods/office-peek/mod.json"
 inst >/dev/null
-check "7 a link to a fork is backed up as a link, not deleted" test -L "$H/mods/office.bak-$(date +%Y%m%d)" -a -d "$W/fork/mods/office"
-check "7 a stale backup is never overwritten" test -d "$H/mods/office-peek.bak-$(date +%Y%m%d)" -a -d "$H/mods/office-peek.bak-$(date +%Y%m%d)-2"
+check "7 a link to a fork is backed up as a link, not deleted" test -L "$H/data/office-backups/$TODAY/mods/office" -a -d "$W/fork/mods/office"
+check "7 a stale backup is moved out of mods/ and never overwritten" test -d "$H/data/office-backups/$TODAY/mods/office-peek" -a -d "$H/data/office-backups/$TODAY-2/mods/office-peek" && nobak_in_mods
 check "7 links in place" links_ok
 inst --uninstall >/dev/null
 check "7 uninstall puts the fork link back" test "$(readlink "$H/mods/office")" = "$W/fork/mods/office"
@@ -122,6 +131,21 @@ check "7 and uninstalls" test ! -L "$H/mods/office"
 mkdir -p "$W/fakehome/.config/herdr-app"
 HOME="$W/fakehome" env -u HERDR_APP_HOME sh "$NEW/scripts/install.sh" >/dev/null 2>&1
 check "7 with HERDR_APP_HOME unset it uses ~/.config/herdr-app" test -L "$W/fakehome/.config/herdr-app/mods/office"
+
+echo "== 9 notices and backup places"
+H=$W/h9a; mkdir -p "$H/layouts" "$H/mods"; cp "$W/v110/layouts/office.json" "$H/layouts/office.json"
+inst >"$W/out9a"
+check "9 a stock v1.1.0 layout gets no notice" test -z "$(grep NOTICE "$W/out9a")"
+H=$W/h9b; mkdir -p "$H/layouts" "$H/mods"; sed 's/"send": false/"send": true/;s/"enforce": "show"/"enforce": "end"/' "$W/v110/layouts/office.json" > "$H/layouts/office.json"
+inst >"$W/out9b"
+check "9 a v1.1.0 layout with only send and enforce changed gets no notice" test -z "$(grep NOTICE "$W/out9b")"
+H=$W/h9c; mkdir -p "$H/layouts" "$H/mods"; sed 's/"weight": 1$/"weight": 3/' "$W/v110/layouts/office.json" > "$H/layouts/office.json"
+inst >"$W/out9c"
+check "9 a hand-edited layout gets the notice, naming the backup" test -n "$(grep NOTICE "$W/out9c")" -a -n "$(grep "data/office-backups/$TODAY/layouts/office.json" "$W/out9c")"
+check "9 and the edited file itself is in that backup" grep -q '"weight": 3' "$H/data/office-backups/$TODAY/layouts/office.json"
+H=$W/h9d; mkdir -p "$H/layouts" "$H/mods/office.bak-20240101" "$H/mods/office-peek.bak-20240101-2"
+inst >"$W/out9d"
+check "9 an old in-mods backup is moved out, with a line saying so" test -d "$H/data/office-backups/20240101/mods/office" -a -d "$H/data/office-backups/20240101-2/mods/office-peek" -a -n "$(grep 'out of mods/' "$W/out9d")" && nobak_in_mods
 
 if [ "$LIVE" = 1 ]; then
   command -v herdr-app >/dev/null || { echo "--live needs herdr-app"; exit 2; }

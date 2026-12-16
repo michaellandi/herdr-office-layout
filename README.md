@@ -43,9 +43,11 @@ scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'
 ```
 
-The script links the checkout into `~/.config/herdr-app` (or `$HERDR_APP_HOME`): `layouts/office.json`, `layouts/office.svg`, `mods/office` and `mods/office-peek`. It never overwrites anything. A real file or folder in the way is moved to `<name>.bak-<date>` first. Run it again at any time; it only reports what is already linked.
+The script links the checkout into `~/.config/herdr-app` (or `$HERDR_APP_HOME`): `layouts/office.json`, `layouts/office.svg`, `mods/office` and `mods/office-peek`. It never overwrites anything. A real file or folder in the way is moved to `~/.config/herdr-app/data/office-backups/<date>/` first (under `mods/` or `layouts/`; a second one the same day goes to `<date>-2`), never into `mods/`, because Herdr loads every folder there as a mod. If the `office.json` it moves aside has edits of your own, the script says so in a boxed notice: redo them in the new layout, or clone the layout to keep your own. Run it again at any time; it only reports what is already linked.
 
-Switch back with Ctrl+Shift+L. `scripts/install.sh --uninstall` removes the links and puts the newest backup back; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+Switch back with Ctrl+Shift+L. `scripts/install.sh --uninstall` removes the links and puts the newest backup back from `data/office-backups`; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+
+[herdr-pkg](https://github.com/manastalukdar/herdr-pkg) can also install this repo, as copies that it merges on update. Use it or `scripts/install.sh` for one install, not both.
 
 ## Update
 
@@ -100,7 +102,7 @@ Who gets a message: the thread's owner plus anyone it `@mentions`; `@all` (or `-
 
 ## Answering for you
 
-Off by default. Turn on **Answer for me** in the ◐ menu and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An existing `"send": true` on the floor block is picked up once, the first time the office starts after the update.
+Off by default. Turn on **Answer for me** in the ◐ menu and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An earlier setting is picked up once, the first time the office starts after an update: the version before kept it in `office.allowSend`, so it carries over.
 
 ## Permissions
 
@@ -114,7 +116,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | End extra helpers (`office.enforce`) | ◐ menu | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 
-The `send` and `enforce` props on the floor block in `layouts/office.json` are only the starting values, used when the switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
+The stock layout has no `send` or `enforce` props on the floor block, so updating it does not change the name of the mod's storage file. A layout you keep yourself may still have them; they are only starting values, used when a switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
 
 ## Demo floor
 

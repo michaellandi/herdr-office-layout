@@ -239,10 +239,14 @@ export default class Office extends View {
     }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "hire") {
-      this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
-      this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
-      this.hireLabelsInput = InputState.new({ placeholder: "labels (optional): auth, ui" });
+      this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
+      this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
+      this.nameInput = InputState.new({ placeholder: "optional: numbered if empty" });
       this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
+      // Clicking into another field first means the late refocus below must
+      // not pull the keyboard away from it.
+      this.hireLabelsInput.on("focus", () => { this.hireMoved = true; });
+      this.nameInput.on("focus", () => { this.hireMoved = true; });
     }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
@@ -297,15 +301,30 @@ export default class Office extends View {
     }
 
     if (this.role === "hire") {
+      // The agent's name is the first thing to type.
+      this.hireMoved = false;
+      this.agentNameInput.focus();
+      cx.timer.after(600, () => { if (!this.hireMoved) this.agentNameInput.focus(); });
+      // Shown at once from the copy, then looked up again for next time, so an
+      // agent installed since (see the install box) shows up when Hire next
+      // opens. The list on screen is never swapped under the pointer: only
+      // with no copy at all does the lookup fill it.
       this.catalog = cachedCatalog();
-      if (this.catalog) return;
+      this.hireMore = false;
+      this.hireHelp = null;
+      this.installNote = null;
       cx.spawn(async (cx2) => {
         try {
-          this.catalog = await knownAgents();
-          setShared("office.catalog", this.catalog);
-          writeJson(CATALOG_STORE, this.catalog);
+          const list = await knownAgents();
+          if (Array.isArray(list)) {
+            setShared("office.catalog", list);
+            writeJson(CATALOG_STORE, list);
+            if (!this.catalog) this.catalog = list;
+          } else if (!this.catalog) {
+            this.catalogError = "Could not list agents.";
+          }
         } catch {
-          this.catalogError = "Could not list agents.";
+          if (!this.catalog) this.catalogError = "Could not list agents.";
         }
         cx2.notify();
       });
@@ -1128,8 +1147,32 @@ export default class Office extends View {
       props: { role: "hire", space: space || null },
       kind: "dialog",
       width: 420,
-      height: 560,
+      height: 600,
       frame: "none",
+    });
+  }
+
+  // Hire's not-installed agents: show all of them, and for one, where to get it.
+  toggleHireMore(cx) {
+    this.hireMore = !this.hireMore;
+    if (cx) cx.notify();
+  }
+
+  showInstall(id, cx) {
+    this.hireHelp = this.hireHelp === id ? null : id;
+    this.installNote = null;
+    if (cx) cx.notify();
+  }
+
+  // The system's browser, for an install page (installs.js), the same way
+  // Threads opens links (links.js checks the url).
+  openInstall(url, cx) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (!cmd) return;
+    this.installNote = null;
+    exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {
+      this.installNote = `Could not open the browser. The page is ${url}`;
+      if (cx) cx.notify();
     });
   }
 

@@ -1419,6 +1419,22 @@ console.log("exit ok");
   }
 }
 
+// Hire's install help: a checked page per known agent, else a web search; only https.
+{
+  const { installHelp, runLine } = await import("../mods/office/installs.js");
+  assert.deepEqual(installHelp({ key: "codex", name: "Codex" }), { url: "https://github.com/openai/codex", page: true });
+  const odd = installHelp({ key: "pig", name: "PiG" });
+  assert.equal(odd.page, false);
+  assert.ok(odd.url.startsWith("https://duckduckgo.com/?q=PiG%20"), odd.url);
+  assert.equal(installHelp({ key: "toString", name: "x" }).page, false, "no prototype keys");
+  assert.equal(runLine({ run: ["codex", "--no-daemon"] }), "codex --no-daemon");
+  assert.equal(runLine({}), "");
+  assert.equal(runLine({ run: ["agent", "--prompt", "be brief", "it's"] }), "agent --prompt 'be brief' 'it'\\''s'");
+  const { agentId } = await import("../mods/office/installs.js");
+  assert.equal(agentId({ key: "codex", name: "Codex" }), "codex");
+  assert.equal(agentId({ name: "Mystery" }), "Mystery", "no key: the name");
+}
+
 // Labels: several per agent, saved as office.labels, and the filter's #words.
 {
   const L = await import("../mods/office/labels.js");

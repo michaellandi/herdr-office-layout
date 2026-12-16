@@ -170,6 +170,7 @@ for f in sorted(glob.glob('$H/data/office/store-*.json')):
     [ -n "$f" ] && python3 -c "
 import json
 print(json.load(open('$f')).get('$1'))"; }
+  store_files() { ls "$H"/data/office/store-*.json 2>/dev/null | sort; }
   desks() { # make a space with 3 shell desks
     ha do space.new '{"name":"alpha","folder":"/tmp"}' >/dev/null 2>&1; sleep 2
     for t in 1 2 3; do ha do tab.new '{"focus":false}' >/dev/null 2>&1; done
@@ -197,12 +198,15 @@ PY
   H=$W/h2; mkdir -p "$H"; old_install "$W/v110" "$H"
   win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-cyberpunk >/dev/null; sleep 50
   win_stop "$H"; seed_grants
-  K0=$(store_keys); CAST0=$(store_val office.cast.v1); GR0=$(store_val office.grants.v1)
+  F0=$(store_files); GR0=$(store_val office.grants.v1)
   inst_live >/dev/null
   win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
-  check "2 the same store keys after the upgrade" test "$(store_keys)" = "$K0"
-  check "2 cast (who looks like who) unchanged" test "$(store_val office.cast.v1)" = "$CAST0"
-  check "2 the card permission record survived" test "$(store_val office.grants.v1)" = "$GR0"
+  # EXPECTED, once: the floor block's props changed (send and enforce are gone), so Herdr names
+  # the office's storage file differently and everything in it (cast, seats, card permissions,
+  # punch clock, lounge and room widths) starts over. The old file stays on disk untouched.
+  check "2 expected one-time reset: the office writes a new storage file (the props changed)" test "$(store_files | wc -l | tr -d ' ')" -ge 2
+  check "2 the old storage file is left on disk with the card permission record in it" grep -q '"t1"' "$(echo "$F0" | head -n 1)"
+  check "2 expected one-time reset: the new store has no card permission record" test "$(store_val office.grants.v1)" != "$GR0"
   check "2 theme survived" test "$(doc office.theme)" = "cyberpunk"
   check "2 send stays off" test "$(doc office.send)" = "False"
   check "2 no Herdr errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
@@ -222,28 +226,32 @@ walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 PY
   win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-starship >/dev/null; sleep 50
   win_stop "$H"; seed_grants
-  GR0=$(store_val office.grants.v1); TH0=$(doc office.theme); CAST0=$(store_val office.cast.v1)
-  inst_live >/dev/null
+  GR0=$(store_val office.grants.v1); TH0=$(doc office.theme)
+  inst_live >"$W/out3"
+  check "3 the notice for a hand-edited layout was printed" grep -q NOTICE "$W/out3"
   win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
   check "3 send: true carried over" test "$(doc office.send)" = "True"
   check "3 enforce: end carried over" test "$(doc office.enforce)" = "end"
-  check "3 the card permission record carried over" test "$(store_val office.grants.v1)" = "$GR0"
+  check "3 expected one-time reset: the card permission record starts over (new storage file)" test "$(store_val office.grants.v1)" != "$GR0"
   check "3 the theme survived" test "$(doc office.theme)" = "$TH0"
   check "3 the user theme folder is untouched" test -f "$H/office-themes/mine/theme.json"
-  check "3 cast unchanged" test "$(store_val office.cast.v1)" = "$CAST0"
-  check "3 the hand-edited layout is kept in a backup" test -f "$H/layouts/office.json.bak-$(date +%Y%m%d)"
+  check "3 the hand-edited layout is kept in data/office-backups" test -f "$H/data/office-backups/$TODAY/layouts/office.json"
+  check "3 and nothing named .bak is inside mods/" nobak_in_mods
   check "3 the office is on screen with no errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
   win_stop "$H"
 
   echo "== 6 update loop with the window open, then 8 (other layout, closed, open)"
   H=$W/h6; mkdir -p "$H"; inst_live >/dev/null
   win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; sleep 50
-  K0=$(store_keys); GR0=$(store_val office.grants.v1)
+  win_stop "$H"; seed_grants
+  K0=$(store_keys); GR0=$(store_val office.grants.v1); F0=$(store_files)
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 10
+  # Update 1: new code and a layout change that leaves the floor block's props alone.
   ( cd "$NEW" && git checkout -q -b sim-update && python3 - <<'PY'
 import json
 p='layouts/office.json'; d=json.load(open(p))
 def walk(n):
-    if n.get('id')=='office-floor': n['content']['props'].update({'send': True,'enforce':'end'})
+    if n.get('id')=='office-top': n['size']={'weight':0.8}
     for c in n.get('children',[]): walk(c)
 walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 s=open('mods/office/draw.js').read(); open('mods/office/draw.js','w').write(s.replace('child("HERDR OFFICE")','child("SIM UPDATED")'))
@@ -252,9 +260,23 @@ PY
   inst_live --reload | grep -q "reloaded" && ok "6 --reload switched layouts and back" || bad "6 --reload did not reload"
   sleep 45
   check "6 the new code is loaded (draw.js)" grep -q 'SIM UPDATED' "$H/mods/office/draw.js"
-  check "6 settings the person made are not overridden by new layout props" test "$(doc office.send)" = "False"
-  check "6 the store survived a props change" test "$(store_val office.grants.v1)" = "$GR0"
-  check "6 same store files (props did not rename the store)" test "$(store_keys | wc -l | tr -d ' ')" = "$(printf '%s\n' "$K0" | wc -l | tr -d ' ')"
+  check "6 a second update that leaves the props alone keeps the store: the card permission record" test "$(store_val office.grants.v1)" = "$GR0"
+  check "6 and the same store files, with the same keys" test "$(store_files)" = "$F0" -a "$(store_keys)" = "$K0"
+  check "6 the person's switches are untouched" test "$(doc office.send)" = "False"
+  # Update 2: the layout puts props back on the floor block. The person's switches still win;
+  # the storage file is renamed again (Herdr hashes the props), which is why the stock layout has none.
+  ( cd "$NEW" && python3 - <<'PY'
+import json
+p='layouts/office.json'; d=json.load(open(p))
+def walk(n):
+    if n.get('id')=='office-floor': n['content']['props'].update({'send': True,'enforce':'end'})
+    for c in n.get('children',[]): walk(c)
+walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
+PY
+    git -c user.email=sim@example.com -c user.name=sim commit -qam "sim props" )
+  inst_live --reload >/dev/null; sleep 45
+  check "6 new layout props do not override the person's settings" test "$(doc office.send)" = "False"
+  check "6 a props change does rename the storage file (why the stock layout has no send or enforce)" test "$(store_files)" != "$F0"
   ha do layout.switch '{"name":"main"}' >/dev/null; sleep 2
   inst_live --reload | grep -q "not showing" && ok "8 --reload with another layout showing says so and does nothing" || bad "8 --reload on another layout"
   win_stop "$H"

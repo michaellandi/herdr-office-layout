@@ -1429,6 +1429,10 @@ console.log("exit ok");
   assert.equal(installHelp({ key: "toString", name: "x" }).page, false, "no prototype keys");
   assert.equal(runLine({ run: ["codex", "--no-daemon"] }), "codex --no-daemon");
   assert.equal(runLine({}), "");
+  assert.equal(runLine({ run: ["agent", "--prompt", "be brief", "it's"] }), "agent --prompt 'be brief' 'it'\\''s'");
+  const { agentId } = await import("../mods/office/installs.js");
+  assert.equal(agentId({ key: "codex", name: "Codex" }), "codex");
+  assert.equal(agentId({ name: "Mystery" }), "Mystery", "no key: the name");
 }
 
 // Labels: several per agent, saved as office.labels, and the filter's #words.

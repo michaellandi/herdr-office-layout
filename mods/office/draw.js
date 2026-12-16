@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
-import { installHelp, runLine } from "./installs.js";
+import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
@@ -2297,7 +2297,7 @@ function catalogBody(catalog, view) {
     .child(div().text_size(ts("sm")).font_weight(600).child(name)));
   const terminal = choice("hire-terminal", div().text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
     "A plain shell: pick your own directory", () => view.pickTerminal());
-  const agents = installed.map((agent, i) => choice(`hire-${i}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
+  const agents = installed.map((agent, i) => choice(`hire-${safeId(agent.key || String(i))}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
     `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent)));
   const shown = view.hireMore ? missing : missing.slice(0, MISSING_SHOWN);
   const small = (id, text, on, action, tip) => stop(div().id(id).px(6).h(20).flex().items_center().rounded(6).cursor_pointer()
@@ -2306,7 +2306,7 @@ function catalogBody(catalog, view) {
     .tooltip(tip)
     .on_click((_e, cx) => action(cx))
     .child(text));
-  const help = missing.find((a) => a.key === view.hireHelp) || null;
+  const help = missing.find((a) => agentId(a) === view.hireHelp) || null;
   return v_flex().gap(8)
     .child(h_flex().flex_wrap().gap(6).children([terminal, ...agents]))
     // The install box goes above the list it came from, so it is in view
@@ -2315,8 +2315,8 @@ function catalogBody(catalog, view) {
     .when(missing.length > 0, (el) => el
       .child(div().pt(2).text_size(ts("xs")).text_color(C.faint).child("Not installed"))
       .child(h_flex().flex_wrap().gap(4).items_center()
-        .children(shown.map((a, i) => small(`hire-missing-${i}`, a.name || a.key, view.hireHelp === a.key,
-          (cx) => view.showInstall(a.key, cx), `How to get ${a.name || a.key}`)))
+        .children(shown.map((a, i) => small(`hire-missing-${safeId(agentId(a)) || i}`, a.name || a.key, view.hireHelp === agentId(a),
+          (cx) => view.showInstall(agentId(a), cx), `How to get ${a.name || a.key}`)))
         .when(missing.length > MISSING_SHOWN, (row) => row.child(small("hire-missing-more",
           view.hireMore ? "show fewer" : `+ ${missing.length - MISSING_SHOWN} more`, false, (cx) => view.toggleHireMore(cx),
           view.hireMore ? "Show fewer" : "Show every agent Hire knows")))));
@@ -2332,15 +2332,18 @@ function installBox(agent, view) {
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("sm")).font_weight(700).child(`${name} is not installed`))
       .child(stop(div().id("hire-install-close").cursor_pointer().text_size(ts("sm")).text_color(C.dim).tooltip("Close")
-        .on_click((_e, cx) => view.showInstall(agent.key, cx)).child("×"))))
-    .when(!!cmd, (el) => el.child(div().text_size(ts("xs")).text_color(C.soft).child(`Hire starts it with \`${cmd}\`. Install it so that runs in a new terminal, then open Hire again.`)))
+        .on_click((_e, cx) => view.showInstall(agentId(agent), cx)).child("×"))))
+    .when(!!cmd, (el) => el
+      .child(div().text_size(ts("xs")).text_color(C.soft).child("Hire starts it with this command. Install it so the command runs in a new terminal, then open Hire again."))
+      .child(div().px(8).py(4).rounded(4).bg(C.screen).text_size(ts("xs")).font_weight(600).text_color(C.ink).child(cmd)))
     .child(h_flex().gap(8).items_center()
       .child(stop(div().id("hire-install-open").px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
         .bg(C.accent).text_color(C.accentInk).text_size(ts("sm")).font_weight(700)
         .tooltip(url)
         .on_click((_e, cx) => view.openInstall(url, cx))
         .child(page ? "Open install page" : "Search the web")))
-      .child(div().text_size(ts("xs")).text_color(C.faint).child(page ? "opens in your browser" : "no known page: a web search")));
+      .child(div().text_size(ts("xs")).text_color(C.faint).child(page ? "opens in your browser" : "no known page: a web search")))
+    .when(!!view.installNote, (el) => el.child(div().text_size(ts("xs")).text_color(C.bad).child(view.installNote)));
 }
 
 // New space, when Herdr knows more than one machine: a name and where it goes.

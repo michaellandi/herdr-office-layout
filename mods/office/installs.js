@@ -31,7 +31,18 @@ export function installHelp(agent) {
   return { url: `https://duckduckgo.com/?q=${encodeURIComponent(`${name} coding agent CLI install`)}`, page: false };
 }
 
-// The command Hire runs for it, as typed in a shell.
+// The command Hire runs for it, as typed in a shell: a word with a space or
+// any shell character is single-quoted.
+const quote = (word) => {
+  const w = String(word);
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`;
+};
+
 export function runLine(agent) {
-  return Array.isArray(agent && agent.run) ? agent.run.join(" ") : "";
+  return Array.isArray(agent && agent.run) ? agent.run.map(quote).join(" ") : "";
+}
+
+// What a not-installed agent is told apart by (its key, else its name).
+export function agentId(agent) {
+  return (agent && (agent.key || agent.name)) || "";
 }

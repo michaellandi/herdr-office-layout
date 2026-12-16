@@ -21,6 +21,7 @@ import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, them
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
+import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -372,10 +373,12 @@ export default class Office extends View {
     if (typeof given.selected === "string") this.selected = given.selected;
     // Demo floor: made-up people, nothing read or sent (see source.js).
     setShared("office.demo", given.demo === true);
-    setShared("office.allowSend", given.send === true && given.demo !== true);
-    // What happens to a helper started against its parent's permissions:
-    // "show" (flag it, the default) or "end" (stop and remove it).
-    setShared("office.enforce", given.enforce === "end" ? "end" : "show");
+    // Send and enforce are the person's, kept in shared documents (settings.js);
+    // an update seeds them once from what the last version left, else the floor props.
+    const now = resolveSettings({ send: shared(SEND_DOC), enforce: shared(ENFORCE_DOC), allowSend: shared("office.allowSend") }, given);
+    if (now.seed.send !== undefined) setShared(SEND_DOC, now.seed.send);
+    if (now.seed.enforce !== undefined) setShared(ENFORCE_DOC, now.seed.enforce);
+    setShared("office.allowSend", sendAllowed(now.send, given.demo === true));
     if (given.demo === true) {
       for (const [address, read] of Object.entries(DEMO_READS.heads)) this.heads.set(address, { gauge: read.gauge, askFp: read.ask ? read.ask.fp : null, ask: read.ask || null });
       for (const [address, label] of Object.entries(DEMO_READS.commands)) this.commands.set(address, label);
@@ -1360,6 +1363,18 @@ export default class Office extends View {
   openThemes(cx) {
     this.findThemes(cx);
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, frame: "none" });
+  }
+
+  // The ◐ menu's two switches. Not on the demo floor, which never sends.
+  setSwitch(which, cx) {
+    if (which === "send") {
+      const on = shared(SEND_DOC) !== true;
+      setShared(SEND_DOC, on);
+      setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
+    } else {
+      setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
+    }
+    if (cx) cx.notify();
   }
 
   pickTheme(id) {

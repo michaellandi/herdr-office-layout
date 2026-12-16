@@ -121,10 +121,7 @@
                   },
                   "content": {
                     "mod": "office",
-                    "props": {
-                      "send": false,
-                      "enforce": "show"
-                    }
+                    "props": {}
                   }
                 },
                 {

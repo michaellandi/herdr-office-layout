@@ -279,6 +279,43 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
 }
 
+// Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
+{
+  const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");
+  // Nothing stored: the props are the defaults, and they seed the documents.
+  let r = resolveSettings({}, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", { send: true, enforce: "end" }], "an existing send: true carries over");
+  r = resolveSettings({}, {});
+  assert.deepEqual([r.send, r.enforce], [false, "show"], "no props: off, flag only");
+  // Stored values win over the props, and nothing is re-seeded.
+  r = resolveSettings({ send: false, enforce: "show" }, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [false, "show", {}], "the person's choice beats the layout's defaults");
+  r = resolveSettings({ send: true, enforce: "end" }, {});
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", {}], "and survives a layout that says nothing");
+  // An update from 1.0.0 or 1.1.0: office.send is unset, but office.allowSend holds what the layout said.
+  r = resolveSettings({ allowSend: true }, {});
+  assert.deepEqual([r.send, r.seed.send], [true, true], "send: true from 1.1.0 survives a layout with no props");
+  r = resolveSettings({ allowSend: false }, { send: true });
+  assert.deepEqual([r.send, r.seed.send], [false, false], "what the last version had beats the layout's prop");
+  r = resolveSettings({ allowSend: "yes" }, { send: true });
+  assert.equal(r.send, true, "a junk allowSend is ignored and the props are used");
+  r = resolveSettings({ send: false, allowSend: true }, {});
+  assert.equal(r.send, false, "a set office.send beats allowSend");
+  r = resolveSettings({ enforce: "end" }, {});
+  assert.deepEqual([r.enforce, r.seed.enforce], ["end", undefined], "enforce written by 1.1.0 is kept");
+  r = resolveSettings({ allowSend: true }, { demo: true });
+  assert.deepEqual([r.send, r.seed.send], [false, undefined], "the demo floor never takes send from allowSend");
+  // A junk document counts as unset.
+  r = resolveSettings({ send: "yes", enforce: "kill" }, { enforce: "end" });
+  assert.deepEqual([r.send, r.enforce], [false, "end"]);
+  // The demo floor never stores send and never types.
+  r = resolveSettings({}, { send: true, demo: true });
+  assert.equal(r.seed.send, undefined);
+  assert.equal(sendAllowed(true, true), false);
+  assert.equal(sendAllowed(true, false), true);
+  assert.equal(sendAllowed(undefined, false), false);
+}
+
 // Floor collapse: the top band pinned to the rail is collapsed; the open
 // split is remembered and restored, and a collapsed height is never saved
 // as the height to restore. Weights (a manual drag) are not "collapsed":

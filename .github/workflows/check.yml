@@ -1,6 +1,7 @@
 # Runs the logic checks that need no Herdr app: the ported counters, gauge,
 # notices, punch clock, seating, send gate, approval reader, process
-# allowlist, helpers and looks, plus a syntax check of every mod file.
+# allowlist, helpers and looks, Threads steering and office-say, plus a
+# syntax check of every mod file.
 # `herdr-app check` needs the app itself, so it stays a local step.
 name: check
 
@@ -27,5 +28,7 @@ jobs:
         run: node --experimental-default-type=module scripts/check-logic.js
       - name: Process allowlist, seats, helpers, looks
         run: node --experimental-default-type=module scripts/check-process.js
+      - name: Threads steering and office-say (against a stand-in hc)
+        run: node --experimental-default-type=module scripts/check-steering.js
       - name: Approval reader (herdr-office's tests)
         run: node --test scripts/check-ask.js

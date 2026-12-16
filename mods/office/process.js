@@ -11,6 +11,8 @@ const NOT_THE_JOB = new Set([
   "claude", "kiro", "kiro-cli", "kiro-cli-chat", "codex", "gemini", "cursor",
   "devin", "cline", "opencode", "copilot", "amp", "grok", "droid", "qwen",
   "kimi", "pi", "agy", "hermes", "kilo", "qodercli", "maki", "muse", "q", "aider",
+  // Cursor's CLI runs as agent or cursor-agent; the rest of Herdr's agent list
+  "agent", "cursor-agent", "goose", "crush", "omp", "pig", "dsh-tui",
   // launchers and the environment they are launched through
   "launcher", "env", "sudo", "doas", "nice",
   // things that are running but are not somebody doing something

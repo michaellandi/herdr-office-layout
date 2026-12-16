@@ -74,9 +74,7 @@
               "content": {
                 "mod": "office",
                 "props": {
-                  "send": false,
-                  "demo": true,
-                  "enforce": "show"
+                  "demo": true
                 }
               }
             },

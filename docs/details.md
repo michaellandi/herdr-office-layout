@@ -71,7 +71,7 @@ On macOS use `"cmd-b"` instead of `"ctrl-shift-b"` (those are the sidebar keys: 
 
 ## Answering for you
 
-**Off by default.** While **Answer for me** in the ◐ menu is off, the answer buttons and keys only focus the agent. The choice is kept in the Herdr shared document `office.send`, so a layout update never resets it. The floor block's `"send"` prop is only the starting value, used the first time the office runs (an existing `"send": true` carries over).
+**Off by default.** While **Answer for me** in the ◐ menu is off, the answer buttons and keys only focus the agent. The choice is kept in the Herdr shared document `office.send`, so a layout update never resets it. The first time the office runs after an update, the switch starts from what the last version had (`office.allowSend`), else from a `"send"` prop on the floor block if your own layout has one; the stock layout has none, so that its storage file keeps its name from one update to the next.
 
 The keys are read off the agent's screen the way herdr-office reads them (`mods/office/ask.js`, ported from its `src/summary.mjs`, with its tests):
 
@@ -95,7 +95,7 @@ An agent's card has a **permissions** section. **Hire** (off, or helpers up to a
 Herdr has no permission system for `hc run` or `hc send`, so these switches cannot block anything by themselves, and the card says so. What the office does:
 
 - **Tells the agent.** With `send` on, changing a switch types a one-line `<hc from="office">` notice into that agent saying what it may now do. For a standing rule, add to your agent instructions: "Before starting a helper with `hc run` or messaging another agent with `hc send`, read your `office.*` labels with `hc get $HC_TERMINAL_ID` and stay within them."
-- **Watches hiring.** A helper started by an agent that may not hire, or over its limit, gets a red ring and a "not allowed" tag; its card offers **Allow this one** or **End it**. With **End extra helpers** on in the ◐ menu (the shared document `office.enforce`, starting from the floor prop `"enforce"`), such helpers are stopped and removed at once instead.
+- **Watches hiring.** A helper started by an agent that may not hire, or over its limit, gets a red ring and a "not allowed" tag; its card offers **Allow this one** or **End it**. With **End extra helpers** on in the ◐ menu (the shared document `office.enforce`, kept from the last version or, in a layout of your own, started from a floor prop `"enforce"`), such helpers are stopped and removed at once instead.
 - **Watches the labels.** Any program can write labels with `hc label`, including an agent giving itself permission. So the office keeps its own record of what you set on each card (in its local storage), and a label that gives more than that is not counted: the switches show what you set, the card names the extra grant ("Its labels also say: hire up to 3") with **Keep it** or **Undo it**, and helpers started under it are flagged. The same goes for a helper labelling itself kept (`office.allowed`). Undo writes the labels back and, with `send` on, tells the agent. A label asking for *less* than the card is honoured. `enforce: "end"` never ends a helper only because of such a grant, since it may be yours from another Herdr client; it is flagged instead. The first time this version runs, the record starts from the labels as they are.
 - **Cannot watch talking.** hc does not publish messages, so the office shows who may talk, not who did.
 

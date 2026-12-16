@@ -300,15 +300,21 @@ export default class Office extends View {
       // The agent's name is the first thing to type.
       this.agentNameInput.focus();
       cx.timer.after(600, () => this.agentNameInput.focus());
+      // Shown at once from the copy, then looked up again, so an agent
+      // installed since (see the install box) shows up the next time Hire opens.
       this.catalog = cachedCatalog();
-      if (this.catalog) return;
+      this.hireMore = false;
+      this.hireHelp = null;
       cx.spawn(async (cx2) => {
         try {
-          this.catalog = await knownAgents();
-          setShared("office.catalog", this.catalog);
-          writeJson(CATALOG_STORE, this.catalog);
+          const list = await knownAgents();
+          if (Array.isArray(list)) {
+            this.catalog = list;
+            setShared("office.catalog", list);
+            writeJson(CATALOG_STORE, list);
+          }
         } catch {
-          this.catalogError = "Could not list agents.";
+          if (!this.catalog) this.catalogError = "Could not list agents.";
         }
         cx2.notify();
       });
@@ -1131,9 +1137,25 @@ export default class Office extends View {
       props: { role: "hire", space: space || null },
       kind: "dialog",
       width: 420,
-      height: 440,
+      height: 600,
       frame: "none",
     });
+  }
+
+  // Hire's not-installed agents: show all of them, and for one, where to get it.
+  toggleHireMore(cx) {
+    this.hireMore = !this.hireMore;
+    if (cx) cx.notify();
+  }
+
+  showInstall(key, cx) {
+    this.hireHelp = this.hireHelp === key ? null : key;
+    if (cx) cx.notify();
+  }
+
+  // The system's browser, for an install page (installs.js).
+  openInstall(url, cx) {
+    if (cx && typeof url === "string" && /^https:\/\//.test(url)) cx.open_url(url);
   }
 
   // The header's space picker. The header block's `spaceFolder` prop, when

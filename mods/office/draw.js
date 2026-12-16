@@ -5,6 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, props, layout, window as osWindow } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
+import { installHelp, runLine } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
@@ -2279,12 +2280,15 @@ export function drawHire(view) {
 // What a hire can start, as one row of choices (it wraps when there are many):
 // a plain Terminal first (cd wherever you want, then start the agent
 // yourself; once it runs Herdr detects it and it takes a desk like any other
-// hire), then every installed agent. Ones not installed are named under it.
+// hire), then every installed agent. Ones not installed are listed under it
+// (a few, "+ N more" for all); clicking one says how to get it.
+const MISSING_SHOWN = 6;
+
 function catalogBody(catalog, view) {
   if (view.catalogError) return div().text_size(ts("sm")).text_color(C.bad).child(view.catalogError);
   if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
-  const missing = catalog.filter((a) => a && !a.installed);
+  const missing = catalog.filter((a) => a && !a.installed && (a.name || a.key));
   const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(32).px(10).items_center().gap(6).rounded(8).cursor_pointer()
     .bg(C.chip).border(1).border_color(C.line).hover((s) => s.bg(C.hover).border_color(C.accent))
     .tooltip(tip)
@@ -2295,11 +2299,48 @@ function catalogBody(catalog, view) {
     "A plain shell: pick your own directory", () => view.pickTerminal());
   const agents = installed.map((agent, i) => choice(`hire-${i}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
     `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent)));
-  const names = missing.map((a) => a.name || a.key).filter(Boolean);
+  const shown = view.hireMore ? missing : missing.slice(0, MISSING_SHOWN);
+  const small = (id, text, on, action, tip) => stop(div().id(id).px(6).h(20).flex().items_center().rounded(6).cursor_pointer()
+    .bg(on ? C.chip : "#00000000").border(1).border_color(on ? C.accent : C.line)
+    .text_size(ts("xs")).text_color(on ? C.ink : C.dim).hover((s) => s.text_color(C.ink))
+    .tooltip(tip)
+    .on_click((_e, cx) => action(cx))
+    .child(text));
+  const help = missing.find((a) => a.key === view.hireHelp) || null;
   return v_flex().gap(8)
     .child(h_flex().flex_wrap().gap(6).children([terminal, ...agents]))
-    .when(names.length > 0, (el) => el.child(div().text_size(ts("xs")).text_color(C.faint)
-      .child(`Not installed: ${names.slice(0, 6).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}`)));
+    // The install box goes above the list it came from, so it is in view
+    // even when the whole list is open.
+    .when(!!help, (el) => el.child(installBox(help, view)))
+    .when(missing.length > 0, (el) => el
+      .child(div().pt(2).text_size(ts("xs")).text_color(C.faint).child("Not installed"))
+      .child(h_flex().flex_wrap().gap(4).items_center()
+        .children(shown.map((a, i) => small(`hire-missing-${i}`, a.name || a.key, view.hireHelp === a.key,
+          (cx) => view.showInstall(a.key, cx), `How to get ${a.name || a.key}`)))
+        .when(missing.length > MISSING_SHOWN, (row) => row.child(small("hire-missing-more",
+          view.hireMore ? "show fewer" : `+ ${missing.length - MISSING_SHOWN} more`, false, (cx) => view.toggleHireMore(cx),
+          view.hireMore ? "Show fewer" : "Show every agent Hire knows")))));
+}
+
+// For a not-installed agent: the command Hire would run, and its install
+// page (or a web search, for one without a known page).
+function installBox(agent, view) {
+  const name = agent.name || agent.key;
+  const { url, page } = installHelp(agent);
+  const cmd = runLine(agent);
+  return v_flex().id("hire-install").gap(6).p(10).rounded(8).bg(C.input).border(1).border_color(C.line)
+    .child(h_flex().items_center().justify_between()
+      .child(div().text_size(ts("sm")).font_weight(700).child(`${name} is not installed`))
+      .child(stop(div().id("hire-install-close").cursor_pointer().text_size(ts("sm")).text_color(C.dim).tooltip("Close")
+        .on_click((_e, cx) => view.showInstall(agent.key, cx)).child("×"))))
+    .when(!!cmd, (el) => el.child(div().text_size(ts("xs")).text_color(C.soft).child(`Hire starts it with \`${cmd}\`. Install it so that runs in a new terminal, then open Hire again.`)))
+    .child(h_flex().gap(8).items_center()
+      .child(stop(div().id("hire-install-open").px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
+        .bg(C.accent).text_color(C.accentInk).text_size(ts("sm")).font_weight(700)
+        .tooltip(url)
+        .on_click((_e, cx) => view.openInstall(url, cx))
+        .child(page ? "Open install page" : "Search the web")))
+      .child(div().text_size(ts("xs")).text_color(C.faint).child(page ? "opens in your browser" : "no known page: a web search")));
 }
 
 // New space, when Herdr knows more than one machine: a name and where it goes.

@@ -2258,48 +2258,48 @@ export function drawHire(view) {
   const spaceId = view.spaceId;
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
   const catalog = Array.isArray(view.catalog) ? view.catalog : null;
-  return v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
+  const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
+  const box = (state, id) => Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
+  // The agent first (what you will call it, then how to find it), then where
+  // it goes, then what to start: one row of choices.
+  return v_flex().id("office-hire").size_full().p(16).gap(8).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
     .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
-    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .when(!!view.hireLabelsInput, (el) => el.child(Input.new(view.hireLabelsInput).id("hire-labels").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .when(!!view.hireLabelsInput, (el) => el.child(((typed) => labelHint(typed.bad,
-      new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
+    .when(!!view.agentNameInput, (el) => el.child(field("Agent name")).child(box(view.agentNameInput, "hire-agent-name")))
+    .when(!!view.hireLabelsInput, (el) => el.child(field("Labels")).child(box(view.hireLabelsInput, "hire-labels"))
+      .child(((typed) => labelHint(typed.bad,
+        new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
+    .when(!!view.nameInput, (el) => el.child(field("Tab")).child(box(view.nameInput, "hire-name")))
+    .child(div().pt(4).child(field("Open with")))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
+// What a hire can start, as one row of choices (it wraps when there are many):
+// a plain Terminal first (cd wherever you want, then start the agent
+// yourself; once it runs Herdr detects it and it takes a desk like any other
+// hire), then every installed agent. Ones not installed are named under it.
 function catalogBody(catalog, view) {
   if (view.catalogError) return div().text_size(ts("sm")).text_color(C.bad).child(view.catalogError);
   if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
   const missing = catalog.filter((a) => a && !a.installed);
-  // A plain shell first: cd wherever you want, then start the agent yourself.
-  // Once it runs, Herdr detects it and it takes a desk like any other hire.
-  const terminal = stop(h_flex().id("hire-terminal").h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg(C.chip))
-    .on_click(() => view.pickTerminal())
-    .child(div().size(16).text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"))
-    .child(div().text_size(ts("sm")).font_weight(600).child("Terminal"))
-    .child(div().text_size(ts("sm")).text_color(C.dim).child("pick your own directory"))
-    .child(div().flex_1())
-    .child(div().text_size(ts("sm")).text_color(C.good).child("open")));
-  const rows = [terminal, ...installed.map((agent, i) => stop(h_flex().id(`hire-${i}`).h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg(C.chip))
-    .on_click(() => view.pickAgent(agent))
-    .child(iconOf(agent, 16) || div().size(16))
-    .child(div().text_size(ts("sm")).font_weight(600).child(agent.name || agent.key || "agent"))
-    .child(div().flex_1())
-    .child(div().text_size(ts("sm")).text_color(C.good).child("start"))))];
-  for (const agent of missing.slice(0, 6)) {
-    rows.push(h_flex().h(32).px(8).items_center().gap(8)
-      .child(div().text_size(ts("sm")).text_color(C.dim).child(agent.name || agent.key || "agent"))
-      .child(div().flex_1())
-      .child(div().text_size(ts("sm")).text_color(C.faint).child("not installed")));
-  }
-  return v_flex().gap(4).children(rows);
+  const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(32).px(10).items_center().gap(6).rounded(8).cursor_pointer()
+    .bg(C.chip).border(1).border_color(C.line).hover((s) => s.bg(C.hover).border_color(C.accent))
+    .tooltip(tip)
+    .on_click(() => action())
+    .child(icon)
+    .child(div().text_size(ts("sm")).font_weight(600).child(name)));
+  const terminal = choice("hire-terminal", div().text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
+    "A plain shell: pick your own directory", () => view.pickTerminal());
+  const agents = installed.map((agent, i) => choice(`hire-${i}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
+    `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent)));
+  const names = missing.map((a) => a.name || a.key).filter(Boolean);
+  return v_flex().gap(8)
+    .child(h_flex().flex_wrap().gap(6).children([terminal, ...agents]))
+    .when(names.length > 0, (el) => el.child(div().text_size(ts("xs")).text_color(C.faint)
+      .child(`Not installed: ${names.slice(0, 6).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}`)));
 }
 
 // New space, when Herdr knows more than one machine: a name and where it goes.

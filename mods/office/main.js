@@ -239,9 +239,9 @@ export default class Office extends View {
     }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "hire") {
-      this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
-      this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
-      this.hireLabelsInput = InputState.new({ placeholder: "labels (optional): auth, ui" });
+      this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
+      this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
+      this.nameInput = InputState.new({ placeholder: "optional: numbered if empty" });
       this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
     }
     if (this.role === "rail") {
@@ -297,6 +297,9 @@ export default class Office extends View {
     }
 
     if (this.role === "hire") {
+      // The agent's name is the first thing to type.
+      this.agentNameInput.focus();
+      cx.timer.after(600, () => this.agentNameInput.focus());
       this.catalog = cachedCatalog();
       if (this.catalog) return;
       cx.spawn(async (cx2) => {
@@ -1128,7 +1131,7 @@ export default class Office extends View {
       props: { role: "hire", space: space || null },
       kind: "dialog",
       width: 420,
-      height: 560,
+      height: 440,
       frame: "none",
     });
   }

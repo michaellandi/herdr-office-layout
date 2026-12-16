@@ -374,8 +374,8 @@ export default class Office extends View {
     // Demo floor: made-up people, nothing read or sent (see source.js).
     setShared("office.demo", given.demo === true);
     // Send and enforce are the person's, kept in shared documents (settings.js);
-    // the floor props only seed them the first time.
-    const now = resolveSettings({ send: shared(SEND_DOC), enforce: shared(ENFORCE_DOC) }, given);
+    // an update seeds them once from what the last version left, else the floor props.
+    const now = resolveSettings({ send: shared(SEND_DOC), enforce: shared(ENFORCE_DOC), allowSend: shared("office.allowSend") }, given);
     if (now.seed.send !== undefined) setShared(SEND_DOC, now.seed.send);
     if (now.seed.enforce !== undefined) setShared(ENFORCE_DOC, now.seed.enforce);
     setShared("office.allowSend", sendAllowed(now.send, given.demo === true));

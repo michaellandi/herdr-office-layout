@@ -2260,19 +2260,23 @@ export function drawHire(view) {
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
   const catalog = Array.isArray(view.catalog) ? view.catalog : null;
   const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
-  const box = (state, id) => Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
+  // A field's label beside its box, so the form stays short enough for the
+  // agent list and the install box to fit without scrolling.
+  const row = (title, state, id) => h_flex().items_center().gap(8)
+    .child(div().w(84).flex_none().child(field(title)))
+    .child(div().flex_1().child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
   // The agent first (what you will call it, then how to find it), then where
   // it goes, then what to start: one row of choices.
-  return v_flex().id("office-hire").size_full().p(16).gap(8).bg(C.card).text_color(C.ink)
+  return v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
     .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
-    .when(!!view.agentNameInput, (el) => el.child(field("Agent name")).child(box(view.agentNameInput, "hire-agent-name")))
-    .when(!!view.hireLabelsInput, (el) => el.child(field("Labels")).child(box(view.hireLabelsInput, "hire-labels"))
-      .child(((typed) => labelHint(typed.bad,
-        new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || ""))))
-    .when(!!view.nameInput, (el) => el.child(field("Tab")).child(box(view.nameInput, "hire-name")))
+    .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
+    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
+      .child(div().pl(92).child(((typed) => labelHint(typed.bad,
+        new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
+    .when(!!view.nameInput, (el) => el.child(row("Tab", view.nameInput, "hire-name")))
     .child(div().pt(4).child(field("Open with")))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
@@ -2322,27 +2326,28 @@ function catalogBody(catalog, view) {
           view.hireMore ? "Show fewer" : "Show every agent Hire knows")))));
 }
 
-// For a not-installed agent: the command Hire would run, and its install
-// page (or a web search, for one without a known page).
+// For a not-installed agent, in two short rows: what it is, then the
+// command Hire would run beside its install page (or a web search, for one
+// without a known page).
 function installBox(agent, view) {
   const name = agent.name || agent.key;
   const { url, page } = installHelp(agent);
   const cmd = runLine(agent);
-  return v_flex().id("hire-install").gap(6).p(10).rounded(8).bg(C.input).border(1).border_color(C.line)
-    .child(h_flex().items_center().justify_between()
+  return v_flex().id("hire-install").gap(6).px(10).py(8).rounded(8).bg(C.input).border(1).border_color(C.line)
+    .child(h_flex().items_center().gap(6)
       .child(div().text_size(ts("sm")).font_weight(700).child(`${name} is not installed`))
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.dim).child("install it, then open Hire again"))
       .child(stop(div().id("hire-install-close").cursor_pointer().text_size(ts("sm")).text_color(C.dim).tooltip("Close")
         .on_click((_e, cx) => view.showInstall(agentId(agent), cx)).child("×"))))
-    .when(!!cmd, (el) => el
-      .child(div().text_size(ts("xs")).text_color(C.soft).child("Hire starts it with this command. Install it so the command runs in a new terminal, then open Hire again."))
-      .child(div().px(8).py(4).rounded(4).bg(C.screen).text_size(ts("xs")).font_weight(600).text_color(C.ink).child(cmd)))
-    .child(h_flex().gap(8).items_center()
-      .child(stop(div().id("hire-install-open").px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
+    .child(h_flex().items_center().gap(8)
+      .child(div().flex_1().min_w(0).overflow_hidden().px(8).h(26).flex().items_center().rounded(4).bg(C.screen)
+        .tooltip(cmd ? "Hire starts it with this command" : "Hire's command for it")
+        .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(cmd ? truncate(cmd, 30) : "—")))
+      .child(stop(div().id("hire-install-open").flex_none().px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
         .bg(C.accent).text_color(C.accentInk).text_size(ts("sm")).font_weight(700)
-        .tooltip(url)
+        .tooltip(page ? `Opens ${url}` : "No known page: a web search")
         .on_click((_e, cx) => view.openInstall(url, cx))
-        .child(page ? "Open install page" : "Search the web")))
-      .child(div().text_size(ts("xs")).text_color(C.faint).child(page ? "opens in your browser" : "no known page: a web search")))
+        .child(page ? "Open install page" : "Search the web"))))
     .when(!!view.installNote, (el) => el.child(div().text_size(ts("xs")).text_color(C.bad).child(view.installNote)));
 }
 

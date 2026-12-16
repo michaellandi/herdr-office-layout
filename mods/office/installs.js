@@ -17,7 +17,7 @@ const PAGES = {
   crush: "https://github.com/charmbracelet/crush",
   goose: "https://github.com/block/goose",
   hermes: "https://github.com/NousResearch/hermes-agent",
-  kimi: "https://github.com/MoonshotAI/kimi-cli",
+  kimi: "https://github.com/MoonshotAI/kimi-code",
   kiro: "https://kiro.dev/cli/",
   omp: "https://github.com/can1357/oh-my-pi",
   qoder: "https://qoder.com/cli",

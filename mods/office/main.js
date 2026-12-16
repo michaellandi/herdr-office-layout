@@ -36,7 +36,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -255,6 +255,18 @@ export default class Office extends View {
         this.filterSeen = query;
         setShared("office.filter", query);
       });
+    }
+    if (this.role === "helper") {
+      this.helperAddress = typeof given.terminal === "string" ? given.terminal : null;
+      this.helperBranch = null;
+      this.ending = null;
+      if (checking()) return;
+      cx.timer.every(1000, (cx2) => this.helperTick(cx2));
+      this.helperTick(cx);
+      // The window does not take the keyboard by itself, and pane.focus
+      // cannot reach a terminal in a window ("no such pane"): a click in the
+      // terminal gives it the keys.
+      return;
     }
     if (checking()) return;
 
@@ -627,8 +639,10 @@ export default class Office extends View {
     if (this.sniffing || checking() || demoOn()) return;
     const working = this.peopleNow().filter((p) => p.status === "working" && !p.machine).slice(0, 12);
     // Sub-agents too, whatever their status: a helper running a plain command
-    // reports none, and its laptop (draw.js) is how you see it is busy.
-    for (const list of helpersByParent(terminals(), panes()).values()) {
+    // reports none, and its laptop (draw.js) is how you see it is busy. All
+    // of them, not just the three shown: what they run decides which three
+    // are shown (helperorder.js).
+    for (const list of helpersByParent(terminals(), panes(), 12).values()) {
       for (const helper of list) if (!helper.address.includes("/")) working.push({ address: helper.address });
     }
     if (!working.length) {
@@ -689,6 +703,7 @@ export default class Office extends View {
     setShared("office.meta", meta);
     setShared("office.notices", notes);
     setShared("office.cast", { ...this.casts });
+    setShared("office.helpers", this.helperCards(people));
     const blocked = people.filter((person) => person.status === "blocked").length;
     const title = blocked ? `Herdr Office · ${blocked} need you` : `Herdr Office · ${people.length} desks`;
     if (title !== this.title) {
@@ -874,10 +889,11 @@ export default class Office extends View {
 
   // Helpers per parent, with what each runs, how long it has been in its
   // status, and for a blocked one what it asks (read like any blocked agent).
+  // Most active first (helperorder.js): the floor shows the first three.
   helperMap() {
     const now = Date.now();
     const out = new Map();
-    for (const [parent, list] of helpersByParent(terminals(), panes(), 12)) {
+    for (const [parent, list] of helpersByParent(terminals(), panes(), 12, (a) => this.commands.get(a) || null)) {
       // Looks unique at the desk: not the parent's, not a sibling's.
       const taken = new Set([this.casts && Number.isInteger(this.casts[parent]) ? castByIndex(this.casts[parent]).id : null]);
       out.set(parent, list.map((h) => {
@@ -910,20 +926,39 @@ export default class Office extends View {
     return out;
   }
 
-  // Open the parent's card drilled into one helper.
-  openHelper(parent, address, cx) {
-    this.selected = parent;
-    this.drill = address;
-    this.note = null;
-    this.labelFor = null;
-    this.takeKeys(address || parent);
-    if (cx) cx.notify();
+  // What the helper window's card shows, by address (shared, since the
+  // window is another copy of this mod). Status is read live there.
+  helperCards(people) {
+    const names = new Map((people || []).map((p) => [p.address, p.name]));
+    const out = {};
+    for (const [parent, list] of this.helperMap()) {
+      for (const h of list) {
+        out[h.address] = {
+          name: h.name,
+          title: h.title,
+          cast: h.cast,
+          parent,
+          parentName: names.get(parent) || parent,
+          command: h.command,
+          since: this.since[h.address] ? this.since[h.address].at : null,
+          sinceStatus: this.since[h.address] ? this.since[h.address].status : null,
+          ask: h.ask,
+          notAllowed: h.notAllowed,
+        };
+      }
+    }
+    return out;
   }
 
-  back(cx) {
-    this.drill = null;
-    this.ending = null;
-    this.note = null;
+  // A click on a helper shows its live terminal at once, with its card on
+  // top: a window over the layout (Herdr's own way to show a terminal outside
+  // a tab, as its peek does), so closing it leaves the layout as it was. One
+  // at a time: the same key replaces the open one in place. The card part is
+  // this mod again (role "helper", drawHelperView); the layout around the
+  // terminal takes the theme's frame colours (helperViewLayout).
+  showHelper(address, cx) {
+    if (!address || demoOn()) return;
+    openHelperView(address);
     if (cx) cx.notify();
   }
 
@@ -951,7 +986,6 @@ export default class Office extends View {
       } catch {
         ok = false;
       }
-      this.drill = null;
       this.note = ok ? "Helper ended." : "Could not end it.";
       cx2.notify();
     });
@@ -1046,34 +1080,61 @@ export default class Office extends View {
   }
 
   // Give a helper its own tab, and so its own desk (Herdr's terminal.keep,
-  // the "Keep" in its peek). The card goes back to the parent.
+  // the "Keep" in its peek). Pressed on the helper's window, which then
+  // closes: the terminal is in its new tab.
   promoteHelper(address, cx) {
     if (!demoOn()) run("terminal.keep", { terminal: address, place: "tab" });
-    this.drill = null;
-    this.note = "Promoted to a desk.";
+    this.closeHelperView();
     if (cx) cx.notify();
   }
 
-  // A sub-agent has no pane: peek at it over the tab (Keep there makes it one).
-  // Herdr's own peek, but from the office-peek clone, whose button says
-  // "promote to desk" instead of "keep": a window with that bar over the
-  // helper's live terminal.
-  peekHelper(address, cx) {
-    if (!demoOn()) {
-      openOverlay({
-        kind: "window",
-        key: `office-peek-${address}`,
-        width: 0.6,
-        height: 0.55,
-        layout: {
-          type: "column",
-          children: [
-            { type: "block", size: { px: 32 }, content: { mod: "office-peek", props: { terminal: address } } },
-            { type: "block", content: { terminal: address } },
-          ],
-        },
-      });
+  closeHelperView() {
+    const id = props()?.overlay;
+    if (this.role === "helper" && id) closeOverlay(id);
+  }
+
+  // The helper window's card, each second: what the floor last published
+  // about it, its live status, and (every 10 s) its branch. A theme change
+  // reopens the window in place, so the frame around the terminal follows.
+  helperTick(cx) {
+    const theme = this.themeId();
+    if (this.helperTheme && theme !== this.helperTheme) {
+      this.helperTheme = theme;
+      let app = null;
+      try { app = appTheme(); } catch { /* no app theme to follow */ }
+      applyTheme(theme, app);
+      openHelperView(this.helperAddress);
+      return;
     }
+    this.helperTheme = theme;
+    this.helperTicks = (this.helperTicks || 0) + 1;
+    if (this.helperTicks % 10 === 1) this.readHelperBranch(cx);
+    cx.notify();
+  }
+
+  readHelperBranch(cx) {
+    const address = this.helperAddress;
+    if (!address || address.includes("/") || checking() || demoOn()) return;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await hc(["get", address, "--json"]);
+        const info = JSON.parse((got && got.stdout) || "{}");
+        const cwd = (info.foreground && info.foreground.cwd) || info.cwd;
+        if (!cwd) return;
+        const r = await exec("git", ["--no-optional-locks", "-C", cwd, "branch", "--show-current"], { cwd, timeout: 3000 });
+        this.helperBranch = r && r.code === 0 ? String(r.stdout || "").trim() || null : null;
+      } catch {
+        /* no branch shown is fine */
+      }
+      cx2.notify();
+    });
+  }
+
+  // Allow is the floor's to record (its storage keeps the card's grants), so
+  // the helper window asks the floor through shared state.
+  askAllowHelper(address, cx) {
+    setShared("office.helperAllow", { address, at: Date.now() });
+    this.note = "Allowed.";
     if (cx) cx.notify();
   }
 
@@ -1090,11 +1151,10 @@ export default class Office extends View {
 
   cardKey(e, cx) {
     const key = e?.keystroke || e?.key || "";
-    const address = this.drill || this.selected;
+    const address = this.selected;
     if (!address) return;
     // Typing a label on this card: every key is the box's (y, n and s are
-    // answers otherwise); Esc only closes the box. A box left open on another
-    // card (the parent, when a helper is drilled into) pauses nothing here.
+    // answers otherwise); Esc only closes the box.
     if (this.labelFor && this.labelFor === address) {
       if (key === "escape") { cx.stop_propagation(); this.cancelLabel(cx); }
       return;
@@ -1115,7 +1175,6 @@ export default class Office extends View {
     this.selected = open ? address : null;
     this.disarmExit();
     this.labelFor = null;
-    this.drill = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then
     // gets the keyboard back on the card, so a bare Y or N answers them
@@ -1125,7 +1184,7 @@ export default class Office extends View {
     if (this.cardFocus && who && who.status === "blocked") {
       // The shell has no setTimeout: the view's own timer.
       if (cx) cx.timer.after(250, () => {
-        if (this.selected === address && !this.drill) this.takeKeys(address);
+        if (this.selected === address) this.takeKeys(address);
       });
     }
     if (cx) cx.notify();
@@ -1135,7 +1194,6 @@ export default class Office extends View {
     this.selected = null;
     this.disarmExit();
     this.labelFor = null;
-    this.drill = null;
     this.replyFor = null;
     this.note = null;
     if (cx) cx.notify();
@@ -1766,6 +1824,15 @@ export default class Office extends View {
     } else if (grants && !shared("office.grants")) {
       // Loaded from local storage: share it so the views stop re-reading it.
       setShared("office.grants", grants);
+    }
+    // Allow pressed on a helper's window (askAllowHelper).
+    const ask = shared("office.helperAllow");
+    if (ask && typeof ask.address === "string") {
+      setShared("office.helperAllow", null);
+      if (Date.now() - (ask.at || 0) < 30000) {
+        this.allowHelper(ask.address, cx);
+        grants = cardGrants();
+      }
     }
     this.violations = violations(list, grants || undefined);
     if (shared("office.enforce") !== "end" || !this.violations.size) return;
@@ -2823,6 +2890,7 @@ export default class Office extends View {
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);
+    if (this.role === "helper") return drawHelperView(this);
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

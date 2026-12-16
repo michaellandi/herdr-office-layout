@@ -6,6 +6,7 @@ import { readLabels } from "./labels.js";
 import { officeStatus, clockStatus } from "./theme.js";
 import { dirBase, sanitize } from "./text.js";
 import { castByIndex } from "./identity.js";
+import { orderHelpers } from "./helperorder.js";
 
 // What a person is called: the pane name someone gave them (`pane.rename`,
 // the card's Rename), else their cast name. Stored by Herdr, so every client
@@ -70,8 +71,9 @@ export function withShells(agents, panes, spaces) {
 // Sub-agents: live terminals another terminal started with `hc run`. They have
 // no pane, so agents() and panes() never give them a desk; they sit with the
 // desk of whoever started them. Returns parent address -> helpers, at most
-// `max` each, in start order.
-export function helpersByParent(terminals, panes, max = 3) {
+// `max` each, most active first (helperorder.js), so the ones cut off are the
+// least active. `commandOf(address)`, if given, says what a helper runs.
+export function helpersByParent(terminals, panes, max = 3, commandOf = null) {
   const paned = new Set((panes || []).map((p) => p && p.terminal).filter(Boolean));
   const out = new Map();
   for (const t of terminals || []) {
@@ -79,9 +81,16 @@ export function helpersByParent(terminals, panes, max = 3) {
     if (t.state && t.state !== "live") continue;
     const parent = String(t.parent);
     if (!out.has(parent)) out.set(parent, []);
-    const list = out.get(parent);
-    if (list.length < max) list.push({ address: t.address, parent, name: t.name || null, status: t.status || null, program: t.program || null });
+    out.get(parent).push({
+      address: t.address,
+      parent,
+      name: t.name || null,
+      status: t.status || null,
+      program: t.program || null,
+      created: Number.isFinite(t.created_ms) ? t.created_ms : null,
+    });
   }
+  for (const [parent, list] of out) out.set(parent, orderHelpers(list, commandOf).slice(0, max));
   return out;
 }
 

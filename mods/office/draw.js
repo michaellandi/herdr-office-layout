@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, props, layout, window as osWindow } from "herdr";
+import { run, shared, props, layout, window as osWindow, openOverlay } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -1525,7 +1525,8 @@ function monitorText(person, id) {
 // started them, spread across it, up to three side by side. Busy (its
 // agent says working, or it runs a command; a plain command reports no
 // status) bobs; a ! means it needs you; otherwise it dozes, faded. What each
-// one runs is in the agent's card. Clicking one opens it there.
+// one runs is in the agent's card. Clicking one shows its live terminal, with
+// its card on top (drawHelperView). Most active first (helperorder.js).
 // Three across the whole desk front, 64px apart so their labels have room;
 // more show as +N on the last label.
 const HELPERS_SHOWN = 3;
@@ -1547,7 +1548,7 @@ function helperBlob(helper, i, view, more = 0) {
   // what it runs.
   const label = helper.title || helper.command || "";
   return stop(div().id(`helper-${id}`).absolute().left(3 + i * 64).w(30).h(34).cursor_pointer()
-    .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(helper.parent, helper.address, cx); })
+    .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(helper.address, cx); })
     // Busy and idle are placed the same way (a loop) so they line up exactly;
     // idle just breathes slowly instead of bobbing.
     .loop("top", busy ? { from: top, to: top - 3, period: 480 + i * 70 } : { from: top - 1, to: top - 2, period: 3200 })
@@ -1715,13 +1716,14 @@ const helperPose = (h) => (h.status === "blocked" ? "hand" : helperBusy(h) ? "ty
 const helperWord = (h) => (h.status === "blocked" ? "NEEDS YOU" : helperBusy(h) ? "BUSY" : statusOf(h.status).label);
 const helperColor = (h) => (h.status === "blocked" ? statusOf("blocked").fg : helperBusy(h) ? statusOf("working").fg : C.dim);
 
-// The helpers section of an agent's card: one row each; a row drills in.
+// The helpers section of an agent's card: one row each; a row shows that
+// helper's terminal and card (drawHelperView).
 function helperRows(helpers, view) {
   return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
     .children(helpers.map((h) => stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(C.chip))
-      .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(h.parent, h.address, cx); })
+      .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(h.address, cx); })
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
@@ -1732,46 +1734,137 @@ function helperRows(helpers, view) {
       .child(div().text_size(ts("xs")).text_color(C.dim).child("›")))));
 }
 
-// One helper's own card, reached from its parent's. ← goes back.
-function helperCard(parent, h, model, view) {
-  const id = safeId(h.address);
-  return cardShell()
-    .child(h_flex().items_center().gap(8)
-      .child(skinKey(div().id("detail-back").on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }), { under: C.card, px: 6 },
-        (sk) => [skinText(sk, "←", "sm", 700)],
-        (el) => el.px(4).cursor_pointer().text_color(C.soft).child("←")))
-      .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
-      .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
-        .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
-      .child(cardClose(view)))
-    .child(line("helper of", parent.name))
-    .child(line("status", `${helperWord(h)} for ${formatDuration(h.statusMs) || "0s"}`))
-    .child(line("program", h.programName || "—"))
-    .child(line("running", h.command || "—"))
-    .when(!!h.notAllowed, (el) => el.child(v_flex().gap(4).mt(2).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
-      .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4").child(`Started against the rules: ${h.notAllowed}.`))
-      .child(h_flex().gap(6)
-        .child(wideKey(`allow-${id}`, "Allow this one", C.good, (cx) => view.allowHelper(h.address, cx)))
-        .child(wideKey(`deny-${id}`, "End it", C.bad, (cx) => view.endHelper(h.address, cx))))))
-    .when(h.status === "blocked", (el) => el.child(askBlock(h, model, view, id)))
-    .child(h_flex().mt(4).gap(6)
-      .child(wideKey(`peek-${id}`, "Peek at terminal", C.soft, () => view.peekHelper(h.address)))
-      .child(wideKey(`promote-${id}`, "Promote to desk", C.good, (cx) => view.promoteHelper(h.address, cx))))
-    .child(view.ending === h.address
-      ? h_flex().gap(6).items_center()
-        .child(wideKey(`end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(h.address, cx)))
-        .child(wideKey(`end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)))
-      : h_flex().child(wideKey(`end-${id}`, "End", C.bad, (cx) => view.endHelper(h.address, cx))))
-    .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
+// A helper's window: its card on top of its live terminal, shown at once by
+// a click on the helper (main.js showHelper). Herdr can show a terminal in a
+// window overlay with a layout (as its peek does): a block for this mod
+// (role "helper") over a terminal block. The window is over the layout, so
+// closing it leaves the layout as it was. The layout itself is painted in
+// the theme's frame colours (the mod draws only the card part), so the frame
+// runs on around the terminal. The card's height is the block's: keep the
+// content inside HELPER_CARD_PX at K.
+const HELPER_CARD_PX = 80;
+
+function helperViewLook() {
+  const f = frameOf()?.frame || null;
+  if (f === "console") return { bg: C.bg, border: null, term: null, pad: 6, gap: 6 };
+  if (f === "neon") return { bg: C.bg, border: bar(0), term: alpha(bar(0), "66"), pad: 6, gap: 6 };
+  if (f === "crt") return { bg: C.bg, border: alpha(bar(0), "99"), term: alpha(bar(0), "55"), pad: 6, gap: 6 };
+  return { bg: C.card, border: C.line, term: null, pad: 0, gap: 0 };
+}
+
+export function openHelperView(address) {
+  const look = helperViewLook();
+  const term = { type: "block", content: { terminal: address } };
+  if (look.term) term.border = { width: 1, color: look.term };
+  const root = {
+    type: "column",
+    resizable: false,
+    background: look.bg,
+    shadow: "lg",
+    padding: look.pad,
+    gap: look.gap,
+    children: [
+      { type: "block", size: { px: HELPER_CARD_PX }, content: { mod: "office", props: { role: "helper", terminal: address } } },
+      term,
+    ],
+  };
+  if (look.border) root.border = { width: 1, color: look.border };
+  return openOverlay({ kind: "window", key: "office-helper", width: 0.62, height: 0.6, frame: "none", layout: root });
+}
+
+// What the card says: the floor's published entry (name, look, parent, what
+// it runs, permissions) and the terminal's live status.
+function helperViewData(view) {
+  const address = view.helperAddress;
+  const info = (shared("office.helpers") || {})[address] || {};
+  const t = terminals().find((x) => x && x.address === address) || null;
+  const h = {
+    address,
+    status: officeStatus(t ? t.status : null),
+    command: info.command || null,
+    cast: info.cast || castByIndex(castIndex(address)).id,
+    name: info.name || (t && (t.name || t.program?.name)) || address,
+  };
+  const meta = [];
+  if (info.notAllowed) meta.push({ text: `Not allowed: ${info.notAllowed}`, color: C.bad });
+  else if (h.status === "blocked" && info.ask) meta.push({ text: info.ask, color: statusOf("blocked").fg });
+  meta.push({ k: "helper of", text: info.parentName || (t && t.parent) || "—" });
+  meta.push({ k: "branch", text: view.helperBranch || "—" });
+  if (h.command && !(h.status === "blocked" && info.ask)) meta.push({ k: "running", text: h.command });
+  const ms = info.since && info.sinceStatus === h.status ? Date.now() - info.since : null;
+  return { h, info, meta, word: helperWord(h), color: helperColor(h), forText: ms != null ? formatDuration(ms) || "0s" : null };
+}
+
+function helperViewButtons(view, d) {
+  const id = safeId(d.h.address);
+  const keys = [];
+  if (d.info.notAllowed) keys.push(wideKey(`hv-allow-${id}`, "Allow this one", C.good, (cx) => view.askAllowHelper(d.h.address, cx)));
+  if (view.ending === d.h.address) {
+    keys.push(wideKey(`hv-end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(d.h.address, cx)));
+    keys.push(wideKey(`hv-end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)));
+  } else {
+    keys.push(wideKey(`hv-promote-${id}`, "Promote to desk", C.good, (cx) => view.promoteHelper(d.h.address, cx)));
+    keys.push(wideKey(`hv-end-${id}`, "End", C.bad, (cx) => view.endHelper(d.h.address, cx)));
+  }
+  keys.push(skinKey(div().id("hv-close").tooltip("Close").on_click((_e, cx) => { cx.stop_propagation(); view.closeHelperView(); }), { under: neon() ? C.card : C.bg, px: 7, h: 20 },
+    (sk) => [skinText(sk, "×", "md", 700)],
+    (el) => el.px(6).cursor_pointer().text_size(ts("lg")).text_color(C.dim).child("×")));
+  return h_flex().flex_none().gap(6).items_center().children(keys);
+}
+
+// The name and status, in the frame's type.
+function helperViewTitle(d) {
+  const name = truncate(d.h.name, 28);
+  const status = `${d.word}${d.forText ? ` for ${d.forText}` : ""}`;
+  const f = frameOf()?.frame || null;
+  const statusEl = div().flex_none().text_size(ts("xs")).font_weight(700).text_color(d.color).when(!!f, (el) => el.font_family(MONO)).child(f ? status.toUpperCase() : status);
+  let nameEl;
+  if (f === "neon") nameEl = glitch(name.toUpperCase(), bar(1), "md");
+  else if (f === "crt") nameEl = div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(bar(0)).child(`${name.toUpperCase()} _`);
+  else if (f === "console") nameEl = div().flex_none().text_size(ts("md")).font_weight(800).text_color(bar(0)).child(name.toUpperCase());
+  else nameEl = div().flex_none().text_size(ts("md")).font_weight(800).text_color(C.ink).child(name);
+  return h_flex().min_w(0).gap(8).items_center().child(nameEl).child(statusEl);
+}
+
+function helperViewMeta(d) {
+  const f = frameOf()?.frame || null;
+  return h_flex().min_w(0).gap(14).items_center().overflow_hidden()
+    .children(d.meta.map((m, i) => h_flex().gap(5).items_center().when(i < d.meta.length - 1, (el) => el.flex_none()).when(i === d.meta.length - 1, (el) => el.min_w(0).overflow_hidden())
+      .when(!!m.k, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).when(!!f, (x) => x.font_family(MONO)).child(f ? m.k.toUpperCase() : m.k)))
+      .child(div().text_size(ts("xs")).font_weight(m.k ? 400 : 700).text_color(m.color || C.ink).whitespace_nowrap().child(truncate(String(m.text), m.k ? 30 : 44)))));
+}
+
+export function drawHelperView(view) {
+  const d = helperViewData(view);
+  const pose = image(art(`${d.h.cast}-${helperPose(d.h)}`)).flex_none().w(26).h(30);
+  const top = h_flex().w_full().gap(10).items_center()
+    .child(pose)
+    .child(v_flex().flex_1().min_w(0).gap(4).child(helperViewTitle(d)).child(helperViewMeta(d)))
+    .child(helperViewButtons(view, d));
+  const note = view.note ? div().flex_none().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note) : null;
+  const f = frameOf()?.frame || null;
+  if (f === "console") {
+    // An elbow down the left, a bar along the top, the card on black.
+    return h_flex().id("helper-view").size_full().gap(6).bg(C.bg).text_color(C.ink)
+      .child(v_flex().w(48).flex_none().h_full().gap(4)
+        .child(div().h(18).flex_none().rounded_tl(16).bg(bar(0)))
+        .child(div().flex_1().rounded_bl(12).bg(bar(2))))
+      .child(v_flex().flex_1().min_w(0).h_full().gap(4)
+        .child(h_flex().h(10).flex_none().gap(4).child(div().flex_1().h_full().rounded_r(5).bg(bar(1))).child(div().w(60).flex_none().h_full().rounded(5).bg(bar(3))))
+        .child(h_flex().flex_1().min_h(0).px(10).items_center().rounded(10).bg(CONSOLE_BLACK).child(top))
+        .when(!!note, (el) => el.child(note)));
+  }
+  let box = v_flex().id("helper-view").size_full().px(12).justify_center().gap(2).bg(C.card).text_color(C.ink);
+  if (f === "neon") box = frameBox(box.relative(), 0, C.bg);
+  else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
+  else box = box.border_b(1).border_color(C.line);
+  return box.child(div().relative().w_full().child(top)).when(!!note, (el) => el.child(note));
 }
 
 function detailCard(model, view) {
   const person = model.selected;
   if (!person) return null;
   const helpers = (model.helpers && model.helpers.get(person.address)) || [];
-  const drilled = view.drill ? helpers.find((h) => h.address === view.drill) : null;
-  if (drilled) return helperCard(person, drilled, model, view);
   const st = statusOf(person.status);
   const shift = model.shift;
   const id = safeId(person.address);

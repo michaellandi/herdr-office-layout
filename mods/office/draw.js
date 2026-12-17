@@ -23,6 +23,7 @@ import { threadState, savedName, savedLabel, helpersAfterParents } from "./threa
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
+import { budgetWords } from "./graph-layout.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -237,6 +238,7 @@ export function drawRail(view) {
     .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
     .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
     .child(threadsButton(view))
+    .child(graphButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -301,6 +303,20 @@ function threadsButton(view) {
     .child(svg("mods/office/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
+// The Agent Graph (graph.js): a window with every agent as a tree. Styled
+// like the Threads button in every frame.
+function graphButton(view) {
+  const sk = railSkin({});
+  const ink = sk ? sk.ink : C.soft;
+  const base = h_flex().id("graph-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip("Every agent and its helpers, as a graph")
+    .on_click(() => view.openGraph())
+    .child(svg("mods/office/graph.svg").size(13).text_color(ink))
+    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Graph"))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 
@@ -720,6 +736,15 @@ function sizeHandle(view, dir, box, cursor) {
 }
 
 export function drawThreads(view) {
+  return resizable(view, div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+    .child(threadsBody(view)));
+}
+
+// The resize handles on a window's root (the Threads pop-out and the Agent
+// Graph window): every edge and corner, the outline and readout while
+// dragging, and the ◢ grip. The view's startSizing / moveSizing / endSizing
+// (main.js) do the rest: on release the window reopens at the new size.
+export function resizable(view, root) {
   const s = view.sizing;
   const to = s?.to;
   const handles = [
@@ -731,10 +756,9 @@ export function drawThreads(view) {
     sizeHandle(view, "tr", (el) => el.top(0).right(0).size(CORNER), (el) => el.cursor_nesw_resize()),
     sizeHandle(view, "bl", (el) => el.bottom(0).left(0).size(CORNER), (el) => el.cursor_nesw_resize()),
   ];
-  return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+  return root
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
-    .child(threadsBody(view))
     // The outline sits where the window will be: shifted left or up when a
     // left or top handle grows it (that part is clipped until release).
     .when(!!to, (el) => el.child(div().absolute().top(to.y - s.oy).left(to.x - s.ox).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
@@ -2220,14 +2244,12 @@ function choices(id, options, current, label, pick) {
   }));
 }
 
-// "3 of 6 helpers in use": the desk's one budget, counted over every level of
-// its tree. Agents over it are flagged (or ended, with End extra helpers on),
-// newest first.
+// "3 of 6 helpers": the desk's one budget, counted over every level of its
+// tree. Agents over it are flagged (or ended, with End extra helpers on),
+// newest first. The words are graph-layout.js budgetWords, so the card and
+// the Agent Graph say the same thing.
 export function budgetText(b) {
-  const noun = (n) => `helper${n === 1 ? "" : "s"}`;
-  return b.hire === "off"
-    ? `${b.used} ${noun(b.used)} in use, but hiring is off`
-    : `${b.used} of ${b.max} helpers in use${b.over.length ? `, ${b.over.length} over` : ""}`;
+  return budgetWords(b);
 }
 
 function budgetLine(b, paused) {
@@ -2760,3 +2782,6 @@ export function drawStandup(view) {
         .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
 }
+
+// The frame pieces the Agent Graph window (graph.js) draws with.
+export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO };

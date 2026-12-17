@@ -77,6 +77,7 @@ Want your own layout instead (a different arrangement, extra panels)? Duplicate 
 - **Helpers.** Terminals started with `hc run` stand in front of their parent's desk, the most active first. Click one to bring up its live terminal with its card on top.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
 - **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
+- **Agent graph.** The rail's **Graph** button opens a window with every live agent as a tree: desks at the top, their helpers below, helpers of helpers below those, grouped by machine and space. Click a helper for its window, a desk to focus it (double-click for its card). See [docs/details.md](docs/details.md#agent-graph).
 - **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
 - **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
 
@@ -99,6 +100,24 @@ office-say rm th-abc12
 ```
 
 Who gets a message: the thread's owner plus anyone it `@mentions`; `@all` (or `--all`) reaches every member. Your own notes from the dialog also reach every member that is not a helper, so you talk to the coordinators and they pass work on. A rename note reaches everyone. Messages are typed into agents with `hc send` only when `send` is on; `--quiet` saves without delivering. More in [docs/details.md](docs/details.md#threads).
+
+## Agent graphs
+
+Agents start helpers, and helpers start their own. The floor keeps one desk per agent you started, with up to three of its helpers in front of it, the most active first: whoever needs you, then the busy ones, then the done ones. A helper with helpers of its own wears a small tree badge with how many are below it, and stands as busy while anything below it works. Click a helper for its window, which lists its whole tree with each agent's status and how long.
+
+![A helper's window: its status, who it is a helper of, the switches it inherited from its desk, and its own helpers as a tree](docs/agent-graph/helper-window.png)
+
+The switches on a desk's card cover its whole tree. Every helper below the desk inherits them as they change, and its window says where they come from ("Inherited from Ada"). A helper can be narrowed, never widened past the tree above it. The hire limit is one budget for the whole tree, counted across every level, so the card says "7 of 6 helpers, 1 over" and the newest extras are flagged. Talk set to family means the desk and everyone in its tree.
+
+![A desk's card with its budget line: 7 of 6 helpers, 1 over](docs/agent-graph/desk-card.png)
+
+The rail's **Graph** button draws all of it at once: every live agent as a tree, desks at the top and their helpers below, grouped by machine and then by space. Each agent shows its status and how long; a desk shows its budget, and a helper over it or started against the rules is marked. Click a helper for its window or a desk to focus it, fold a subtree away, or press **Fit** to see everything. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the window in [docs/details.md](docs/details.md#agent-graph).
+
+![The Agent graph window: three desks on two machines, a four-level tree under one of them, and a helper marked over budget](docs/agent-graph/graph.png)
+
+The same window in Cyberpunk's neon frame:
+
+![The Agent graph window in the Cyberpunk theme](docs/agent-graph/graph-cyberpunk.png)
 
 ## Answering for you
 

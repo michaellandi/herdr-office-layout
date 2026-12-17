@@ -27,7 +27,7 @@ import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
-import { clampThreads, sizedFrom } from "./winsize.js";
+import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
@@ -39,6 +39,7 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape } from "./draw.js";
+import { initGraph, drawGraph, openGraphWindow } from "./graph.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -49,6 +50,7 @@ const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
+const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const GRANT_STORE = "office.grants.v1";
 // Ending extra helpers (enforce "end") starts only after the person's first
 // change under the tree rules: an upgrade from before inheritance must not end
@@ -286,6 +288,8 @@ export default class Office extends View {
       // terminal gives it the keys.
       return;
     }
+    // The Agent Graph window (graph.js).
+    if (this.role === "graph") return initGraph(this, cx);
     if (checking()) return;
 
     // One listener. office.floor is delivered to every shown copy that asks,
@@ -300,12 +304,20 @@ export default class Office extends View {
       // as shared state and the rail keeps it.
       const savedSize = readJson(THREADS_SIZE_STORE);
       if (savedSize) setShared("office.threadsSize", clampThreads(savedSize.w, savedSize.h));
+      // The Agent Graph window's size, kept the same way.
+      const graphSize = readJson(GRAPH_SIZE_STORE);
+      if (graphSize) setShared("office.graphSize", clampGraph(graphSize.w, graphSize.h));
       this.pollThreads(cx);
       cx.timer.every(4000, (cx2) => {
         const size = shared("office.threadsSize");
         if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
           this.threadsSizeSaved = JSON.stringify(size);
           writeJson(THREADS_SIZE_STORE, size);
+        }
+        const gsize = shared("office.graphSize");
+        if (gsize && JSON.stringify(gsize) !== this.graphSizeSaved) {
+          this.graphSizeSaved = JSON.stringify(gsize);
+          writeJson(GRAPH_SIZE_STORE, gsize);
         }
         this.pollThreads(cx2);
       });
@@ -548,6 +560,12 @@ export default class Office extends View {
   tick(cx) {
     this.ensure();
     this.followDemoStep();
+    // A double-click on a desk in the Agent Graph opens its card here.
+    const card = shared("office.openCard");
+    if (card && typeof card.address === "string") {
+      setShared("office.openCard", null);
+      if (Date.now() - (card.at || 0) < 30000 && this.personOf(card.address)) this.focusAgent(card.address, cx, true);
+    }
     if (this.clocks) {
       const people = this.peopleNow();
       this.clocks.observe(people.map((person) => ({
@@ -717,6 +735,9 @@ export default class Office extends View {
         model: person.model || null,
         branch: person.branch || null,
         dir: person.dir || "",
+        // For the Agent Graph's "for how long".
+        status: person.status,
+        since: person.since,
       };
     }
     const notes = notices({ people }).map((note) => ({ text: note.text, id: note.ids[0] || null }));
@@ -978,6 +999,11 @@ export default class Office extends View {
       }
     }
     return out;
+  }
+
+  // The rail's Graph button (graph.js): one window, reopened in place.
+  openGraph() {
+    openGraphWindow();
   }
 
   // A click on a helper shows its live terminal at once, with its card on
@@ -2528,7 +2554,7 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  // Resizing the Threads window from an edge or corner: `dir` holds the
+  // Resizing the Threads window (or the Agent Graph's) from an edge or corner: `dir` holds the
   // sides that move (t, b, l, r). Left and top move the window's top-left as
   // well, so the opposite side stays put. The window's place comes from the
   // root's box (moveSizing sees it on every pointer move).
@@ -2543,7 +2569,7 @@ export default class Office extends View {
     if (e?.bounds) this.winBox = { x: e.bounds.x, y: e.bounds.y };
     const s = this.sizing;
     if (!s) return;
-    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y);
+    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : clampThreads);
     cx.notify();
   }
 
@@ -2553,8 +2579,13 @@ export default class Office extends View {
     this.sizing = null;
     const { w, h, x, y } = s.to;
     if (w === this.winSize.w && h === this.winSize.h) return;
-    setShared("office.threadsSize", { w, h });
     const moved = x !== s.ox || y !== s.oy;
+    if (this.role === "graph") {
+      setShared("office.graphSize", { w, h });
+      openGraphWindow({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+      return;
+    }
+    setShared("office.threadsSize", { w, h });
     this.openThreads({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
   }
 
@@ -3065,6 +3096,7 @@ export default class Office extends View {
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
+    if (this.role === "graph") return drawGraph(this);
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

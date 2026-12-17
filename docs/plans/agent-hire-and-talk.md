@@ -44,7 +44,7 @@ A helper's card may only narrow. It can turn hiring off, lower the limit or redu
 
 ### One budget per tree
 
-The desk's "up to N" counts every live agent below it at any depth, not N per level. A helper whose card narrowed its limit has the same kind of budget for its own subtree, and an agent with hire off may have none below it. The budget is spent oldest first, by terminal creation time, so the agents over it are the newest. They are flagged, or ended when enforce is end. A helper the person kept is not counted. The depth cap of 6 levels below a desk still applies, and an agent deeper than that is over the limit whatever the number. The desk's card shows "N of M helpers in use".
+The desk's "up to N" counts every live agent below it at any depth, not N per level. A helper whose card narrowed its limit has the same kind of budget for its own subtree, and an agent with hire off may have none below it. The budget is spent oldest first, by terminal creation time, so the agents over it are the newest. They are flagged, or ended when enforce is end. A helper the person kept is not counted. The depth cap of 6 levels below a desk still applies, and an agent deeper than that is over the limit whatever the number. The desk's card and the Agent Graph show "N of M helpers" (", K over" when some are; "hiring off · N helpers" with hiring off).
 
 ### Talk: family is the whole tree
 

@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, props, layout, window as osWindow, openOverlay } from "herdr";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -25,6 +25,7 @@ import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -45,6 +46,25 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// Office | Graph: what the main area shows (graph.js, shared "office.view").
+// One joined control, a key for each view; the shown one is lit. In a framed
+// theme each half is that frame's key, as the other header buttons are.
+function viewSwitch() {
+  const now = viewNow();
+  const half = (id, label, tip, which) => {
+    const on = now === which;
+    const go = () => setShared(VIEW_DOC, which);
+    return skinKey(h_flex().id(id).tooltip(tip).on_click(go), { on },
+      (sk) => [skinText(sk, label, "xs", 600)],
+      (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
+        .child(div().text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.ink : C.soft).child(label)));
+  };
+  const plain = !railSkin({});
+  return h_flex().id("view-switch").flex_none().items_center().gap(plain ? 0 : 3).when(plain, (el) => el.p(2).rounded(8).bg(C.chip))
+    .child(half("view-office", "Office", "The office floor", "office"))
+    .child(half("view-graph", "Graph", "Every agent and its helpers, as a graph", "graph"));
+}
+
 function desksButton(view) {
   const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
   return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
@@ -60,6 +80,7 @@ export function drawHeader(view) {
     .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
+    .child(viewSwitch())
     .child(themeButton(view))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
@@ -239,7 +260,6 @@ export function drawRail(view) {
     .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
     .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
     .child(threadsButton(view))
-    .child(graphButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -304,20 +324,6 @@ function threadsButton(view) {
     .child(svg("mods/office/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
-    .when(!!sk?.corner, (el) => el.child(sk.corner)));
-}
-
-// The Agent Graph (graph.js): a window with every agent as a tree. Styled
-// like the Threads button in every frame.
-function graphButton(view) {
-  const sk = railSkin({});
-  const ink = sk ? sk.ink : C.soft;
-  const base = h_flex().id("graph-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
-  return stop((sk ? sk.style(base) : base.rounded(6).bg(C.chip).hover((s) => s.bg(C.hover)))
-    .tooltip("Every agent and its helpers, as a graph")
-    .on_click(() => view.openGraph())
-    .child(svg("mods/office/graph.svg").size(13).text_color(ink))
-    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Graph"))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 

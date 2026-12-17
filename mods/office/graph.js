@@ -20,6 +20,7 @@ import { violations, treeBudget } from "./permissions.js";
 import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
+import { VIEW_DOC } from "./view.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
 const FIT_DOC = "office.graph.fit";
@@ -46,11 +47,17 @@ export function openGraphWindow(size, at) {
 
 // The window's own state. Folded subtrees and the fit switch are shared, so
 // the window reopens as it was left.
-export function initGraph(view, cx) {
+// What the graph keeps on a view, for the window and for the floor block's
+// Graph view alike.
+export function initGraphState(view) {
   const saved = shared(COLLAPSED_DOC);
   view.graphCollapsed = new Set(Array.isArray(saved) ? saved.filter((a) => typeof a === "string") : []);
   view.graphFit = shared(FIT_DOC) === true;
   view.graphSeen = {};
+}
+
+export function initGraph(view, cx) {
+  initGraphState(view);
   // The window's size, for the resize handles (main.js startSizing).
   const size = shared("office.graphSize");
   view.winSize = clampGraph(size?.w, size?.h);
@@ -83,7 +90,11 @@ function clickNode(view, n, e, cx) {
     return;
   }
   run("agent.focus", { terminal: n.address });
-  if (e && e.click_count >= 2) setShared("office.openCard", { address: n.address, at: Date.now() });
+  if (e && e.click_count >= 2) {
+    setShared("office.openCard", { address: n.address, at: Date.now() });
+    // In the floor's Graph view the card has no floor to open on: show it.
+    if (view.role === "floor") setShared(VIEW_DOC, "office");
+  }
 }
 
 // How long, short enough to sit beside NEEDS YOU in a node ("12m", not
@@ -346,7 +357,8 @@ function labelEl(l, z, lk) {
     .child(text(lk, truncate(l.text || "space", 24), "xs", z, 700, ink));
 }
 
-export function drawGraph(view) {
+export function drawGraph(view, opts = {}) {
+  const embedded = opts.embedded === true;
   const d = graphData(view);
   const lk = look();
   const { layout } = d;
@@ -370,8 +382,19 @@ export function drawGraph(view) {
     .when(d.nodes.length > shown.length, (el) => el.child(div().p(12).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
   const count = `${d.total} agent${d.total === 1 ? "" : "s"} · ${d.desks} desk${d.desks === 1 ? "" : "s"}`;
   const left = [div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!lk.f, (el) => el.font_family(MONO)).child(lk.upper ? count.toUpperCase() : count)];
+  const fitKey = headButton("graph-fit", view.graphFit ? "1:1" : "Fit", view.graphFit ? "Back to full size" : "Fit the whole graph in the window", (cx) => toggleFit(view, cx));
+  if (embedded) {
+    // The floor's Graph view: the same body on the floor's colour, under a
+    // slim bar. Pop out opens the window; the switch in the header leaves.
+    const bar2 = h_flex().flex_none().h(30).px(12).gap(8).items_center().bg(C.header).border_b(1).border_color(lk.f ? lk.line : C.line)
+      .children(left).child(div().flex_1()).child(fitKey)
+      .child(iconButton("graph-popout", "mods/office/popout.svg", "Open in a window", () => openGraphWindow()));
+    return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
+      .on_size_change((size, cx) => view.resized(size, cx))
+      .child(bar2).child(body);
+  }
   const right = [
-    headButton("graph-fit", view.graphFit ? "1:1" : "Fit", view.graphFit ? "Back to full size" : "Fit the whole graph in the window", (cx) => toggleFit(view, cx)),
+    fitKey,
     iconButton("graph-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
   // Every edge and corner resizes it, as the Threads window does; the scroll

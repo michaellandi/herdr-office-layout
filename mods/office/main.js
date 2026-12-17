@@ -39,7 +39,8 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape } from "./draw.js";
-import { initGraph, drawGraph, openGraphWindow } from "./graph.js";
+import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -331,6 +332,7 @@ export default class Office extends View {
           }
           if (command === "floor") this.toggleFloor();
           else if (command === "theme-next") this.nextThemeId();
+          else if (command === "view-graph" || command === "view-office") setShared(VIEW_DOC, command.slice(5));
           else if (parseStepCommand(command) !== undefined) {
             // The demo floor's script (demo-steps.js); nothing happens on a real floor.
             if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
@@ -414,6 +416,10 @@ export default class Office extends View {
       for (const [cwd, counts] of Object.entries(DEMO_READS.dirt)) this.dirt.set(cwdKey(null, cwd), counts);
     }
     cx.timer.every(2000, (cx2) => this.tick(cx2));
+    // The floor block's second view (graph.js): its folds and Fit, and the
+    // seconds on its nodes, which move once a second while it shows.
+    initGraphState(this);
+    cx.timer.every(1000, (cx2) => { if (viewNow() === "graph") cx2.notify(); });
     // Themes: the shipped folders and the person's own, now and every few seconds.
     this.findThemes(cx);
     cx.timer.every(5000, (cx2) => this.findThemes(cx2));
@@ -999,11 +1005,6 @@ export default class Office extends View {
       }
     }
     return out;
-  }
-
-  // The rail's Graph button (graph.js): one window, reopened in place.
-  openGraph() {
-    openGraphWindow();
   }
 
   // A click on a helper shows its live terminal at once, with its card on
@@ -3097,6 +3098,13 @@ export default class Office extends View {
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);
+    // The floor block's second view: the Agent Graph in the floor's place. The
+    // floor's own drawing (and its model) is skipped while it shows; its timer
+    // keeps publishing what the graph and the rails read.
+    if (viewNow() === "graph") {
+      setScale(K);
+      return drawGraph(this, { embedded: true });
+    }
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

@@ -581,7 +581,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // The Agent Graph's layout (graph-layout.js): desks on top, helpers below,
 // a forest grouped by machine then space, tidy and stable.
 {
-  const { buildForest, layoutForest, edgeBoxes, budgetOf, talkEdges, rowTop, GRAPH } = await import("../mods/office/graph-layout.js");
+  const { buildForest, layoutForest, edgeBoxes, budgetOf, budgetWords, talkEdges, rowTop, GRAPH } = await import("../mods/office/graph-layout.js");
   const T = (address, parent, created, extra = {}) => ({ address, parent, state: "live", status: "idle", created_ms: created, ...extra });
   const D = (address, space = "s1", machine = null) => ({ address, space, spaceName: space, machine });
   const graph = (args, opts) => layoutForest(buildForest(args), opts);
@@ -728,6 +728,14 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(budgetOf(five[0].spaces[0].roots[0], { hire: "helpers", max: 3 }, (x) => x === "a").used, 4, "a kept one is not counted");
   const fiveFolded = buildForest({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("b1", "b", 5)], collapsed: new Set(["a"]) });
   assert.deepEqual(budgetOf(fiveFolded[0].spaces[0].roots[0], { hire: "helpers", max: 3 }).over, ["a2", "b1"], "folding changes nothing about who is over");
+
+  // The budget line's words: never "2 of 0 helpers".
+  assert.equal(budgetWords({ hire: "off", used: 2, max: 3 }), "hiring off · 2 helpers");
+  assert.equal(budgetWords({ hire: "off", used: 1, max: 3 }), "hiring off · 1 helper");
+  assert.equal(budgetWords({ hire: "off", used: 0, max: 3 }), "hiring off");
+  assert.equal(budgetWords({ hire: "helpers", used: 7, max: 6 }), "7 of 6 helpers");
+  assert.equal(budgetWords({ hire: "helpers", used: 0, max: 1 }), "0 of 1 helper");
+  assert.equal(budgetWords(budgetOf(five[0].spaces[0].roots[0], { hire: "off", max: 3 })), "hiring off · 5 helpers");
 
   // Room for talk edges later: routed between placed nodes, nothing moves.
   const talk = talkEdges(deep, [{ from: "a1xz", to: "b" }, { from: "a1xz", to: "nobody" }]);

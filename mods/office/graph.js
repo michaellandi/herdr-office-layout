@@ -17,7 +17,7 @@ import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
 import * as perms from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, budgetOf } from "./graph-layout.js";
+import { buildForest, layoutForest, edgeBoxes, budgetOf, budgetWords } from "./graph-layout.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO } from "./draw.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
@@ -283,8 +283,7 @@ function nodeEl(view, n, z, lk) {
   if (n.desk && n.budget) {
     const b = n.budget;
     const bad = b.used > b.max || (b.over && b.over.length > 0);
-    // Short enough for the mono frames' uppercase at the node's width.
-    const words = b.hire === "off" && !b.used ? "hiring off" : `${b.used} of ${b.hire === "off" ? 0 : b.max} helpers`;
+    const words = budgetWords(b);
     el = el.child(h_flex().absolute().left(0).top(s(nameTop + 30)).w(s(n.w)).justify_center()
       .child(text(lk, words, "xs", z, bad ? 800 : 500, bad ? FLAG : C.dim)));
   }
@@ -299,8 +298,9 @@ function nodeEl(view, n, z, lk) {
   return el;
 }
 
-// The fold toggle on a node with helpers, hanging from its bottom edge into
-// the gap above the elbows (clear of the status line): an up chevron
+// The fold toggle on a node with helpers, just below the node's frame (in
+// the gap above the elbows, never over the node's text, in every frame;
+// GPUI paints a filled console pill over whatever it overlaps): an up chevron
 // folds the subtree away; folded, a down chevron and how many are under it.
 function foldKey(view, n, z, lk) {
   const s = (v) => v * z;
@@ -308,7 +308,7 @@ function foldKey(view, n, z, lk) {
   const w = folded ? 34 : 22;
   const ink = lk.f === "console" ? "#000000" : lk.f ? bar(0) : C.ink;
   const bg = lk.f === "console" ? bar(0) : lk.f ? C.bg : C.chip;
-  return div().id(`gfold-${safeId(n.address)}`).absolute().left(s(n.w / 2 - w / 2)).top(s(n.h - 3)).w(s(w)).h(s(14))
+  return div().id(`gfold-${safeId(n.address)}`).absolute().left(s(n.w / 2 - w / 2)).top(s(n.h + 2)).w(s(w)).h(s(14))
     .flex().items_center().justify_center().gap(s(2)).rounded(s(7)).bg(bg).border(1).border_color(lk.f ? bar(0) : C.line).cursor_pointer()
     .hover((x) => x.bg(lk.f ? alpha(bar(0), "44") : C.hover))
     .tooltip(n.collapsed ? `Show the ${n.hidden} below` : n.hidden > 0 ? `${n.hidden} more levels below, not drawn` : "Fold this subtree")

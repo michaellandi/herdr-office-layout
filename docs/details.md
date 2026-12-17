@@ -98,7 +98,7 @@ The limit is one budget for the whole tree. With hire set to up to 6 on a desk, 
 
 **Talk** set to family now means the whole tree: the desk, every helper and every level, so research helpers can report sideways to each other and to the desk. Space and anyone are unchanged. Reporting to its own parent is always allowed.
 
-The office also writes each helper's effective switches to its own labels, and rewrites them when the tree above changes, so an agent that reads `hc get $HC_TERMINAL_ID` sees what it may do now, not a stale default. A helper that labels itself with more than it inherits is not counted, and its labels are written back.
+The office also writes each helper's effective switches to its own labels, and rewrites them when the tree above changes, so an agent that reads `hc get $HC_TERMINAL_ID` sees what it may do now, not a stale default. A helper's labels are an output of the tree, not a switch of their own: one that says more than the helper inherits is not counted, one that says less is stale, and either is written back to the effective value. A helper is narrowed on its card, never by its labels. When the tree above a helper changes what it may do, the helper gets one short line saying so, under the same rule as a card change (only with **Answer for me** on, and never into an agent waiting on you).
 
 Herdr has no permission system for `hc run` or `hc send`, so these switches cannot block anything by themselves, and the card says so. What the office does:
 

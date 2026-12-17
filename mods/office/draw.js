@@ -1901,7 +1901,10 @@ function treeBlockPx(address) {
 // draws at K).
 function permsBlockPx(address) {
   const info = (shared("office.helpers") || {})[address];
-  return info && info.perms ? Math.ceil((PERMS_ROW_PX + 4) * K) : 0;
+  if (!info) return 0;
+  const t = terminals().find((x) => x && x.address === address);
+  const msg = info.notAllowed || (t && t.status === "blocked" && info.ask) ? MSG_ROW_PX + 2 : 0;
+  return Math.ceil(((info.perms ? PERMS_ROW_PX + 4 : 0) + msg) * K);
 }
 
 // What the window's height depends on; the window is reopened in place when
@@ -1956,16 +1959,20 @@ function helperViewData(view) {
     name: info.name || (t && (t.name || t.program?.name)) || address,
   };
   const meta = [];
-  if (info.notAllowed) meta.push({ text: `Not allowed: ${info.notAllowed}`, color: C.bad });
-  else if (h.status === "blocked" && info.ask) meta.push({ text: info.ask, color: statusOf("blocked").fg });
+  // A message (not allowed, or what it asks) gets a line of its own under the
+  // title: beside the buttons it was squeezed down to a few letters.
+  let msg = null;
+  if (info.notAllowed) msg = { text: `Not allowed: ${info.notAllowed}`, color: C.bad };
+  else if (h.status === "blocked" && info.ask) msg = { text: info.ask, color: statusOf("blocked").fg };
   meta.push({ k: "helper of", text: info.parentName || (t && t.parent) || "—" });
   meta.push({ k: "branch", text: view.helperBranch || "—" });
   if (h.command && !(h.status === "blocked" && info.ask)) meta.push({ k: "running", text: h.command });
   const ms = info.since && info.sinceStatus === h.status ? Date.now() - info.since : null;
-  return { h, info, meta, word: helperWord(h), color: helperColor(h), forText: ms != null ? formatDuration(ms) || "0s" : null };
+  return { h, info, meta, msg, word: helperWord(h), color: helperColor(h), forText: ms != null ? formatDuration(ms) || "0s" : null };
 }
 
 const PERMS_ROW_PX = 24;
+const MSG_ROW_PX = 16;
 
 // A helper's own switches, on its window: what it may do comes from the tree
 // above it ("Inherited from <desk>"), and this card only narrows, so only the
@@ -2032,8 +2039,15 @@ function helperViewTitle(d) {
 function helperViewMeta(d) {
   const f = frameOf()?.frame || null;
   return h_flex().min_w(0).gap(14).items_center().overflow_hidden()
-    .children(d.meta.map((m, i) => h_flex().gap(5).items_center().when(i < d.meta.length - 1, (el) => el.flex_none()).when(i === d.meta.length - 1, (el) => el.min_w(0).overflow_hidden())
-      .when(!!m.k, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).when(!!f, (x) => x.font_family(MONO)).child(f ? m.k.toUpperCase() : m.k)))
+    // The keyed items ("helper of h0", "branch") keep their full width: the key
+    // must never wrap or lose letters (in the console frame, upper case and the
+    // narrower column cut "HELPER OF H0" down to "HELPER 0"). A long message
+    // (a question, "Not allowed: ...") shrinks instead, and the last item may clip.
+    .children(d.meta.map((m, i) => h_flex().gap(5).items_center()
+      .when(!!m.k && i < d.meta.length - 1, (el) => el.flex_none())
+      .when(!m.k, (el) => el.flex_initial().min_w(0).overflow_hidden())
+      .when(i === d.meta.length - 1, (el) => el.min_w(0).overflow_hidden())
+      .when(!!m.k, (el) => el.child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(!!f, (x) => x.font_family(MONO)).child(f ? m.k.toUpperCase() : m.k)))
       .child(div().text_size(ts("xs")).font_weight(m.k ? 400 : 700).text_color(m.color || C.ink).whitespace_nowrap().child(truncate(String(m.text), m.k ? 30 : 44)))));
 }
 
@@ -2048,6 +2062,7 @@ export function drawHelperView(view) {
   const f = frameOf()?.frame || null;
   const tree = windowTreeView(view, !!f);
   const permsEl = d.info.perms ? helperViewPerms(view, d) : null;
+  const msgEl = d.msg ? div().w_full().flex_none().h(MSG_ROW_PX).overflow_hidden().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(d.msg.color).child(truncate(d.msg.text, 110)) : null;
   if (f === "console") {
     // An elbow down the left, a bar along the top, the card on black.
     return h_flex().id("helper-view").size_full().gap(6).bg(C.bg).text_color(C.ink)
@@ -2056,14 +2071,14 @@ export function drawHelperView(view) {
         .child(div().flex_1().rounded_bl(12).bg(bar(2))))
       .child(v_flex().flex_1().min_w(0).h_full().gap(4)
         .child(h_flex().h(10).flex_none().gap(4).child(div().flex_1().h_full().rounded_r(5).bg(bar(1))).child(div().w(60).flex_none().h_full().rounded(5).bg(bar(3))))
-        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)))
+        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)))
         .when(!!note, (el) => el.child(note)));
   }
   let box = v_flex().id("helper-view").size_full().px(12).justify_center().gap(2).bg(C.card).text_color(C.ink);
   if (f === "neon") box = frameBox(box.relative(), 0, C.bg);
   else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
   else box = box.border_b(1).border_color(C.line);
-  return box.child(div().relative().w_full().child(top)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
+  return box.child(div().relative().w_full().child(top)).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
 }
 
 function detailCard(model, view) {

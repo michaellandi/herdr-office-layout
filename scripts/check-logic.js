@@ -402,11 +402,16 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const same = [P, T("a", "p", { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" }, 2), T("b", "a", {}, 3)];
   assert.deepEqual(effectiveAll(same, grants).get("a").extra, []);
   assert.deepEqual(effectiveAll(same, grants).get("b").extra, []);
-  // Labels that ask for less are honoured.
+  // A helper's labels never narrow it (the office writes them, so a low one is stale); its card does, and its labels are rewritten to match.
   const less = [P, T("a", "p", { [LABEL.hire]: "off" }, 2), T("b", "a", {}, 3)];
   e = effectiveAll(less, grants);
-  assert.equal(e.get("a").perms.hire, "off");
-  assert.equal(e.get("b").perms.hire, "off", "and below it follows");
+  assert.equal(e.get("a").perms.hire, "helpers");
+  assert.equal(e.get("b").perms.hire, "helpers");
+  assert.deepEqual(labelPlan(less, grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
+  // Narrowed, then widened again: labels the office wrote while it was narrow do not hold the helper back.
+  const stale = chain.map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "off", [LABEL.max]: "4", [LABEL.talk]: "off" } } : t));
+  e = effectiveAll(stale, grants);
+  assert.deepEqual(e.get("c").perms, { hire: "helpers", max: 4, talk: "family" });
 
   // One budget per tree, counted across levels. Desk allows 3: p > a > b > c, plus d under p.
   const g3 = { p: desk(P, { hire: "helpers", max: 2, talk: "off" }) };
@@ -477,6 +482,22 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(labelPlan(labelled, grants), [], "nothing to write when the labels already tell the truth");
   assert.deepEqual(labelPlan(labelled, revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
   assert.deepEqual(labelPlan(greedy, grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
+
+  // Helpers are told when the tree above them changes, once, and not at the first look.
+  const { treeNotices } = await import("../mods/office/permissions.js");
+  let first = treeNotices(undefined, effectiveAll(chain, grants));
+  assert.deepEqual(first.list, [], "nothing is announced for what was already there");
+  assert.equal(first.next.size, 3);
+  let again = treeNotices(first.next, effectiveAll(chain, grants));
+  assert.deepEqual(again.list, [], "no change, no notice");
+  let revokedN = treeNotices(first.next, effectiveAll(chain, revoked));
+  assert.deepEqual(revokedN.list.map((x) => x.address), ["a", "b", "c"], "revoking at the desk tells every level");
+  assert.ok(/no longer start helper agents/.test(revokedN.list[0].text));
+  assert.ok(/no longer message/.test(revokedN.list[0].text));
+  const skipped = treeNotices(first.next, effectiveAll(chain, revoked), new Set(["a"]));
+  assert.deepEqual(skipped.list.map((x) => x.address), ["b", "c"], "a helper whose own card changed was told already");
+  assert.equal(treeNotices(revokedN.next, effectiveAll(chain, revoked)).list.length, 0, "told once");
+  assert.equal(treeNotices(first.next, effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) })).list.length, 3, "a lower limit is announced too");
 
   // A cycle or a missing parent does not hang or give anything.
   const cyc = [T("a", "b", {}, 1), T("b", "a", {}, 2)];

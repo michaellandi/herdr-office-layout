@@ -162,7 +162,7 @@ const words = (claims, ceiling) => {
 // switches are its labels settled against its card record (settle). A
 // helper's come from its parent's, live: its own card record and its labels
 // can only narrow them, so a label claiming more is named in `extra` and not
-// counted. A label that is absent claims nothing. Without `grants` (null or
+// counted, and a label claiming less is ignored (the office writes them). A label that is absent claims nothing. Without `grants` (null or
 // undefined) the labels are taken at their word and an absent label means
 // "same as the parent". A parent that is missing or finished counts as all
 // off; a cycle ends the same way.
@@ -199,11 +199,11 @@ export function effectiveAll(terminals, grants, opts = {}) {
       }
       let perms;
       if (strict) {
-        perms = {
-          hire: claims.hire !== null ? lower(HIRE, claims.hire, ceiling.hire) : ceiling.hire,
-          talk: claims.talk !== null ? lower(TALK, claims.talk, ceiling.talk) : ceiling.talk,
-          max: claims.max !== null ? Math.min(claims.max, ceiling.max) : ceiling.max,
-        };
+        // A helper's labels are what the office wrote for it, an output and
+        // not an input: one that says less than the tree allows is stale (the
+        // tree was narrowed, then widened again) and is rewritten, not obeyed.
+        // A helper is narrowed on its card, in its record.
+        perms = { ...ceiling };
       } else {
         perms = {
           hire: claims.hire !== null ? claims.hire : up.perms.hire,
@@ -343,6 +343,26 @@ export function labelPlan(terminals, grants, opts = {}) {
     if (args.length) out.push({ address: t.address, args });
   }
   return out;
+}
+
+// What to tell helpers whose effective switches changed because the tree
+// above them changed. `prev` is the Map address -> perms from the last look
+// (empty the first time: nothing is announced for what was already there);
+// `eff` is effectiveAll's result; `skip` holds helpers whose own card just
+// changed (they were told already). Returns { list: [{ address, text }],
+// next } where `next` is the Map to pass in next time.
+export function treeNotices(prev, eff, skip = new Set()) {
+  const list = [];
+  const next = new Map();
+  for (const [address, e] of eff) {
+    if (e.depth === 0) continue;
+    next.set(address, e.perms);
+    const before = prev && prev.get(address);
+    if (!before || skip.has(address)) continue;
+    const text = noticeText(before, e.perms);
+    if (text) list.push({ address, text });
+  }
+  return { list, next };
 }
 
 // The desk at the top of a terminal's tree (itself when it has no parent or

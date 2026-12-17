@@ -31,7 +31,7 @@ import { clampThreads, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -1944,7 +1944,10 @@ export default class Office extends View {
     // Labels follow the tree: each helper's labels say what it may do now, so
     // an agent reading hc get $HC_TERMINAL_ID sees the truth. A few per tick,
     // and a failed write waits half a minute before it is tried again.
-    if (grants) this.syncHelperLabels(list, grants, desks, cx);
+    if (grants) {
+      this.syncHelperLabels(list, grants, desks, cx);
+      this.noticeTreeChanges(cx);
+    }
     if (shared("office.enforce") !== "end" || !this.violations.size) return;
     // Ended only when the labels, taken at their word, agree it is a violation:
     // an agent that labelled itself into a bigger budget is flagged, never ended.
@@ -1959,6 +1962,23 @@ export default class Office extends View {
         this.note = `Ended a helper: ${reason}.`;
         cx2.notify();
       });
+    }
+  }
+
+  // A helper whose effective switches changed because the tree above it did
+  // gets one short line, under the same rule as a card change: only with
+  // sending on (Answer for me), and never into an agent waiting on the
+  // person. What was already in force at the first look is not announced, and
+  // a helper whose own card just changed was told by setPerm.
+  noticeTreeChanges(cx) {
+    this.effMemo = null;
+    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []));
+    this.lastEff = next;
+    if (shared("office.allowSend") !== true) return;
+    for (const { address, text } of list) {
+      const who = this.personOf(address);
+      if (!who || who.status === "blocked") continue;
+      cx.spawn(async () => { await deliver((a) => hc(a), address, text, true); });
     }
   }
 

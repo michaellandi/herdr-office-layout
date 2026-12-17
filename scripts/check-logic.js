@@ -361,6 +361,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const chain = [P, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
   const grants = { p: desk(P, { hire: "helpers", max: 4, talk: "family" }) };
   // The same tree with the desk's labels matching its card (a desk whose labels give more is awaiting Keep or Undo, and its tree's labels are left alone).
+  // The root label the office writes on every terminal it tracks (here: the desk "p").
+  const rooted = (list, root = "p") => list.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: root } }));
   const clean = (list, rec) => list.map((t) => (t.parent ? t : { ...t, labels: { [LABEL.hire]: rec.hire, [LABEL.max]: String(rec.max), [LABEL.talk]: rec.talk } }));
 
   // Inheritance, three levels deep, live: nobody below has a record or labels.
@@ -416,7 +418,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   e = effectiveAll(less, grants);
   assert.equal(e.get("a").perms.hire, "helpers");
   assert.equal(e.get("b").perms.hire, "helpers");
-  assert.deepEqual(labelPlan(clean(less, grants.p), grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
+  assert.deepEqual(labelPlan(rooted(clean(less, grants.p)), grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
   // Narrowed, then widened again: labels the office wrote while it was narrow do not hold the helper back.
   const stale = chain.map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "off", [LABEL.max]: "4", [LABEL.talk]: "off" } } : t));
   e = effectiveAll(stale, grants);
@@ -484,13 +486,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(treeBudget(remote, gr, "dev-server/t1").used, 2);
 
   // Labels follow the effective switches.
-  let plan = labelPlan(clean(chain, grants.p), grants);
+  let plan = labelPlan(rooted(clean(chain, grants.p)), grants);
   assert.deepEqual(plan.map((x) => x.address), ["a", "b", "c"]);
   assert.deepEqual(plan[0].args, [`${LABEL.hire}=helpers`, `${LABEL.max}=4`, `${LABEL.talk}=family`]);
-  const labelled = clean(chain, grants.p).map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" } } : t));
+  const labelled = rooted(clean(chain, grants.p).map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" } } : t)));
   assert.deepEqual(labelPlan(labelled, grants), [], "nothing to write when the labels already tell the truth");
-  assert.deepEqual(labelPlan(clean(labelled, revoked.p), revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
-  assert.deepEqual(labelPlan(clean(greedy, grants.p), grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
+  assert.deepEqual(labelPlan(rooted(clean(labelled, revoked.p)), revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
+  assert.deepEqual(labelPlan(rooted(clean(greedy, grants.p)), grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
 
   // Helpers are told when the tree above them changes, once, and not at the first look.
   const { treeNotices } = await import("../mods/office/permissions.js");
@@ -510,8 +512,45 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
   // A desk whose labels give more than its card is awaiting Keep or Undo: nothing below it is rewritten meanwhile.
   const dispute = chain.map((t) => (t.parent ? t : { ...t, labels: { ...fullLabels } }));
-  assert.equal(labelPlan(dispute, { p: desk(P, { hire: "off", max: 3, talk: "off" }) }).length, 0, "no rewrites while the desk has an outside grant");
-  assert.equal(labelPlan(dispute, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }) }).length, 3, "and they follow once it has none");
+  assert.equal(labelPlan(rooted(dispute), { p: desk(P, { hire: "off", max: 3, talk: "off" }) }).length, 0, "no rewrites while the desk has an outside grant");
+  assert.equal(labelPlan(rooted(dispute), { p: desk(P, { hire: "helpers", max: 6, talk: "all" }) }).length, 3, "and they follow once it has none");
+
+
+  // office.root: on every terminal the office tracks, the desk at the top of its tree.
+  {
+    const rootArgs = (plan, a) => (plan.find((x) => x.address === a) || { args: [] }).args.filter((x) => x.startsWith(`${LABEL.root}=`));
+    const Pd = T("p", null, fullLabels, 1);
+    const tree3 = [Pd, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
+    let rp = labelPlan(tree3, grants);
+    for (const a of ["p", "a", "b", "c"]) assert.deepEqual(rootArgs(rp, a), [`${LABEL.root}=p`], `${a} is written root p (a desk is its own)`);
+    // Already written: nothing to do. Switches are the helpers' business, the root label is on all.
+    const written = tree3.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: "p" } }));
+    assert.deepEqual(rootArgs(labelPlan(written, grants), "b"), []);
+    assert.deepEqual(rootArgs(labelPlan(written, grants), "p"), []);
+    // A promoted helper (it has a pane) is its own root and so is its subtree's; the old desk's tree is not.
+    rp = labelPlan(written, grants, { desks: new Set(["a"]) });
+    assert.deepEqual(rootArgs(rp, "a"), [`${LABEL.root}=a`], "the promoted helper is its own root");
+    assert.deepEqual(rootArgs(rp, "b"), [`${LABEL.root}=a`], "its subtree follows it");
+    assert.deepEqual(rootArgs(rp, "c"), [`${LABEL.root}=a`]);
+    assert.deepEqual(rootArgs(rp, "p"), [], "the old desk keeps its own");
+    // When a parent ends, its helper is its own root (its parent is gone, so nothing above it counts).
+    const ended = written.filter((t) => t.address !== "b").map((t) => (t.address === "c" ? { ...t, parent: "b" } : t));
+    rp = labelPlan(ended, grants);
+    assert.deepEqual(rootArgs(rp, "c"), [`${LABEL.root}=c`], "an orphan is its own root");
+    assert.deepEqual(rootArgs(rp, "a"), []);
+    // Machine-qualified addresses, and a bare parent on a qualified child.
+    const RD = T("dev-server/t1", null, fullLabels, 1);
+    const rtree = [RD, T("dev-server/t1d", "dev-server/t1", {}, 2), T("dev-server/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
+    rp = labelPlan(rtree, gr);
+    assert.deepEqual(rootArgs(rp, "dev-server/t1e"), [`${LABEL.root}=dev-server/t1`]);
+    assert.deepEqual(rootArgs(rp, "dev-server/t1d"), [`${LABEL.root}=dev-server/t1`]);
+    assert.deepEqual(rootArgs(rp, "dev-server/t1"), [`${LABEL.root}=dev-server/t1`]);
+    assert.deepEqual(rootArgs(rp, "t1d"), [`${LABEL.root}=t1d`], "the local t1d, whose parent t1 is not live here, is its own root");
+    // A cycle gives every member a root and ends.
+    assert.equal(labelPlan([T("x", "y", {}, 1), T("y", "x", {}, 2)], {}).length, 2);
+    // A plain terminal with no parent is its own root.
+    assert.deepEqual(rootArgs(labelPlan([T("solo", null, {}, 1)], {}), "solo"), [`${LABEL.root}=solo`]);
+  }
 
   // A cycle or a missing parent does not hang or give anything.
   const cyc = [T("a", "b", {}, 1), T("b", "a", {}, 2)];
@@ -521,7 +560,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual([...violations(cyc, {}).keys()].sort(), ["a", "b"]);
   const orphan = effectiveAll([T("o", "gone", {}, 1)], {});
   assert.equal(orphan.get("o").perms.hire, "off");
-  assert.equal(labelPlan([T("o", "gone", {}, 1)], {}).length, 0, "no labels are written for an agent whose parent is gone");
+  assert.deepEqual(labelPlan([T("o", "gone", { [LABEL.root]: "o" }, 1)], {}), [], "no switches are written for an agent whose parent is gone, and it is its own root");
+  assert.deepEqual(labelPlan([T("o", "gone", {}, 1)], {}).map((x) => x.args), [[`${LABEL.root}=o`]]);
   // Labels at their word (no card records): an absent label means the same as the parent.
   const wide = [T("p", null, { [LABEL.hire]: "helpers", [LABEL.max]: "2" }, 1), T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
   assert.equal(effectiveAll(wide).get("c").perms.hire, "helpers");
@@ -1389,6 +1429,27 @@ console.log("exit ok");
   assert.ok(!T.mentionAllowed("space", kid, other));
   assert.ok(T.mentionAllowed("all", kid, other));
   assert.ok(!T.mentionAllowed("bogus", kid, other), "an unknown talk value is off");
+  // Roots from the office.root label (info() reads it first): a promoted helper's subtree is its own family.
+  {
+    const node = (address, parent, root) => ({ address, parent, space: "s", root });
+    const d = node("d", null, "d");
+    const c1 = node("c1", "d", "d");
+    const c2 = node("c2", "c1", "d");
+    const c3 = node("c3", "d", "d");
+    const p1 = node("p1", "c1", "p1"); // c1's helper, promoted: its own root, though its parent is still c1
+    const p2 = node("p2", "p1", "p1");
+    const p3 = node("p3", "p1", "p1");
+    assert.ok(T.mentionAllowed("family", c2, c3), "the same tree, two branches apart");
+    assert.ok(T.mentionAllowed("family", p2, p3), "inside the promoted subtree (siblings)");
+    assert.ok(T.mentionAllowed("family", p2, p1), "its own desk");
+    assert.ok(!T.mentionAllowed("family", p2, c1), "the old tree is not family: p2 under the promoted p1 may not reach c1");
+    assert.ok(!T.mentionAllowed("family", c3, p2), "nor the other way round");
+    assert.ok(!T.mentionAllowed("family", p3, d));
+    assert.ok(T.mentionAllowed("family", p1, c1), "a parent is always allowed");
+    assert.ok(T.mentionAllowed("family", c1, p1), "and so is a child");
+    assert.ok(!T.mentionAllowed("family", { ...p2, root: null }, c1), "an unknown root is not family");
+    assert.ok(T.mentionAllowed("space", p2, c1), "space and all are unchanged (same space)");
+  }
   // Family is the whole helper tree: the same root, however far apart.
   {
     const parents = { t2: "t1", t3: "t1", t4: "t2", t5: "t4", t6: "t5", t7: "t3", x2: "x1", "dev-server/t1d": "t1", "dev-server/t1m": "dev-server/t1d", ca: "cb", cb: "ca", d1: "d0", d2: "d1", d3: "d2", d4: "d3", d5: "d4", d6: "d5", d7: "d6", d8: "d7", d9: "d8", g2: "gone" };

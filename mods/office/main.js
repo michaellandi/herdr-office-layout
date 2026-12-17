@@ -2010,7 +2010,7 @@ export default class Office extends View {
     const now = Date.now();
     let started = 0;
     for (const { address, args } of labelPlan(list, grants, { desks })) {
-      if (started >= 3) break;
+      if (started >= 6) break;
       const key = args.join(" ");
       const last = this.labelTry.get(address);
       if (last && last.key === key && now - last.at < 30000) continue;

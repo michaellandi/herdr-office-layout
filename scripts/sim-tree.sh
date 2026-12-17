@@ -31,6 +31,8 @@
 #   4  narrow a middle helper (no hiring): descendants follow, its own helpers are flagged; widen back
 #   5  revoke at the desk, then restore: every level returns to the restored values
 #   6  promote a mid-tree helper to a desk: keeps what it inherited, its subtree follows it
+#   6b talk family: office.root labels on every level, the promoted subtree is NOT family of the old tree,
+#      by the floor and by office-say's mention check (flagged as outside office.talk=family)
 #   7  a helper writes office.hire=helpers itself: named, not counted, written back, never ended
 #   8  a second machine: a tree on it gets the right labels
 # Part 2 (core C): upgrade safety, with records and labels shaped like 1.2.0's
@@ -270,6 +272,20 @@ until_ 45 "6 the old desk no longer reaches it or its subtree; c1 still follows 
 until_ 20 "6 only c1 is flagged (the old desk may not hire); the promoted subtree is not" 'flagged $C1'
 cmd perm "\"address\":\"$DESK\",\"change\":{\"hire\":\"helpers\",\"talk\":\"family\",\"max\":5}"
 until_ 30 "6 old desk restored: c1 follows again" 'labels_are $C1 helpers 5 family && flagged'
+
+echo "== 6b talk family and the promoted helper: office.root labels, the floor, and office-say's mention check"
+until_ 45 "6b office.root: the old desk and c1 read the desk; the promoted c2 and its subtree (c3, c6) read c2" '[ "$(lab $DESK office.root)" = "$DESK" ] && [ "$(lab $C1 office.root)" = "$DESK" ] && [ "$(lab $C2 office.root)" = "$C2" ] && [ "$(lab $C3 office.root)" = "$C2" ] && [ "$(lab $C6 office.root)" = "$C2" ]'
+until_ 20 "6b the floor agrees: c1 is in the desk's tree, c6 in c2's" 'dump_is "d[\"eff\"][\"$C1\"][\"root\"]" $DESK && dump_is "d[\"eff\"][\"$C6\"][\"root\"]" $C2'
+SAY="node $HERE/mods/office/office-say.mjs"
+TH=$(HC_TERMINAL_ID=$C3 $SAY new "family check" --to "$C3" 2>/dev/null | tail -n 1)
+HC_TERMINAL_ID=$C6 $SAY say "$TH" note "inside-subtree @c2" --quiet >/dev/null 2>&1
+HC_TERMINAL_ID=$C6 $SAY say "$TH" note "across-trees @c1" --quiet >/dev/null 2>&1
+SHOWN=$($SAY show "$TH" 2>/dev/null)
+echo "$SHOWN" > "$W/say-show.txt"
+[ -n "$TH" ] && echo "$SHOWN" | grep -q "inside-subtree" && ok "6b office-say recorded both messages in thread $TH" || bad "6b office-say did not record the messages (thread '$TH')"
+echo "$SHOWN" | grep "inside-subtree" | grep -q "flagged" && bad "6b c6 mentioning c2 (the promoted desk, same tree) must not be flagged" || ok "6b c6 mentioning c2, its own desk, is not flagged"
+echo "$SHOWN" | grep "across-trees" | grep -q "outside office.talk=family" && ok "6b c6 mentioning c1 (the old tree) is flagged as outside office.talk=family" || bad "6b c6 mentioning c1 should be flagged outside office.talk=family"
+$SAY rm "$TH" >/dev/null 2>&1
 
 echo "== 7 a helper writes its own labels (a self-grant)"
 cmd helperperm "\"address\":\"$C1\",\"change\":{\"hire\":\"off\",\"talk\":\"off\"}"

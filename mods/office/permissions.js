@@ -24,6 +24,8 @@ export const LABEL = {
   talk: "office.talk",
   // On a helper: the person kept it although its parent may not hire.
   allowed: "office.allowed",
+  // On every terminal the office tracks: the desk at the top of its tree (itself for a desk, a promoted helper, or an orphan).
+  root: "office.root",
 };
 
 export const HIRE = ["off", "helpers"];
@@ -159,6 +161,8 @@ const words = (claims, ceiling) => {
 //   root     the desk at the top of its tree
 //   from     the nearest ancestor whose card narrowed or set switches (else the root)
 //   depth    levels below the desk (0 for a desk)
+//   parent   its parent's address (null for a desk)
+//   orphan   its parent is missing or finished
 // }.
 //
 // A desk is a terminal with no parent, or one in `opts.desks` (a Set of
@@ -217,7 +221,7 @@ export function effectiveAll(terminals, grants, opts = {}) {
         ceiling = perms;
       }
       const from = up.missing ? null : hasLimits(cardRecord(strict ? grants : null, parent)) && strict ? parentAddr : up.from || (up.depth === 0 ? up.root : null);
-      out = { address: t.address, perms, said, extra: strict ? words(claims, ceiling) : [], ceiling, root: up.root, from: from || up.root, depth: up.depth + 1, orphan: !!up.missing };
+      out = { address: t.address, perms, said, extra: strict ? words(claims, ceiling) : [], ceiling, root: up.root, from: from || up.root, depth: up.depth + 1, orphan: !!up.missing, parent: parentAddr };
     }
     memo.set(t.address, out);
     return out;
@@ -330,27 +334,42 @@ export function treeBudget(terminals, grants, root, opts = {}) {
   return { hire: perms.hire, max: perms.max, used: counted.length, over: [...over, ...deep.filter((x) => !kept(x.t)).map((x) => x.t.address)] };
 }
 
-// The labels the office writes on helpers so that an agent reading
-// `hc get $HC_TERMINAL_ID` sees the truth: each helper's effective switches.
-// Returns [{ address, args: ["office.hire=off", ...] }] for helpers whose
-// labels differ (or are missing). Desks are not here: their labels are
-// written when their card changes.
+// The labels the office writes, so that an agent reading `hc get
+// $HC_TERMINAL_ID` sees the truth, and so that other tools (office-say) need
+// not work it out: on each helper, its effective switches (office.hire,
+// office.hire_max, office.talk); on every terminal, office.root, the desk at
+// the top of its tree. A desk, a promoted helper (it has a pane) and a
+// helper whose parent is gone are their own root; anything else has its
+// parent's. Returns [{ address, args: ["office.hire=off", ...] }] for the
+// terminals whose labels differ (or are missing). A desk's switches are not
+// here: they are written when its card changes.
 export function labelPlan(terminals, grants, opts = {}) {
   const eff = effectiveAll(terminals, grants, opts);
+  const roots = new Map();
+  const rootFor = (address, trail = new Set()) => {
+    if (roots.has(address)) return roots.get(address);
+    const e = eff.get(address);
+    const r = !e || e.depth === 0 || e.orphan || trail.has(address) ? address : rootFor(e.parent, new Set(trail).add(address));
+    roots.set(address, r);
+    return r;
+  };
   const out = [];
   for (const t of terminals || []) {
     const e = t && eff.get(t.address);
-    if (!e || e.depth === 0 || e.orphan) continue;
+    if (!e) continue;
+    const args = [];
     // A desk whose labels give more than its card is waiting for the person's
-    // Keep or Undo (maybe set from another Herdr client): its tree's labels
+    // Keep or Undo (maybe set from another Herdr client): its tree's switches
     // are left alone until then, so two clients never rewrite each other's.
     const top = eff.get(e.root);
-    if (top && top.extra.length) continue;
-    const c = claimsOf(t.labels);
-    const args = [];
-    if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
-    if (c.max !== e.perms.max) args.push(`${LABEL.max}=${e.perms.max}`);
-    if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+    if (e.depth > 0 && !e.orphan && !(top && top.extra.length)) {
+      const c = claimsOf(t.labels);
+      if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
+      if (c.max !== e.perms.max) args.push(`${LABEL.max}=${e.perms.max}`);
+      if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+    }
+    const root = rootFor(t.address);
+    if (((t.labels || {})[LABEL.root] || "") !== root) args.push(`${LABEL.root}=${root}`);
     if (args.length) out.push({ address: t.address, args });
   }
   return out;

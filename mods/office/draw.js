@@ -1555,20 +1555,24 @@ function helperState(helper) {
   return { st, busy: st === "working" || (!!helper.command && st !== "blocked" && st !== "done") };
 }
 
-// "↳N": how many agents are below this helper (its helpers, and theirs). The
-// same arrow the window and card use for their tree rows, so it reads as "has
-// helpers"; "+N" stays for hidden helpers only (the name strip under the third
-// helper). A solid pill beside the sprite's lower half: the 34 px gap to the
-// next helper is free, and it is clear of the desk's props and monitor and of
-// the room's left edge (the first helper starts at 3 px).
+// A small tree icon and the count of agents below this helper (its helpers,
+// and theirs). The icon is drawn by the mod (below.svg), not a font glyph, so
+// no digit or letter can be mistaken for it; it reads as "has helpers". "+N"
+// stays for hidden helpers only (the name strip under the third helper). A
+// solid pill on the sprite's lower-right edge, in the frame's own colours:
+// only a corner of the sprite is under it (never the face), and it stays clear
+// of the desk's props and monitor. The first helper starts 3 px in and the pill
+// grows to the right, so nothing is cut at the room's left.
 function belowBadge(n) {
   const f = frameOf()?.frame || null;
-  const base = div().absolute().top(23).left(15).h(11).min_w(15).px(2).flex().items_center().justify_center().whitespace_nowrap()
-    .font_family(MONO).text_size(8).font_weight(800).tooltip(`${n} agent${n === 1 ? "" : "s"} below it`);
-  if (f === "neon") return base.border(1).border_color(bar(1)).bg(C.bg).text_color(bar(1));
-  if (f === "crt") return base.rounded(2).border(1).border_color(bar(0)).bg("#000000").text_color(bar(0));
-  if (f === "console") return base.rounded(6).bg(bar(0)).text_color("#000000");
-  return base.rounded(6).bg(C.ink).text_color(C.bg);
+  let ink = C.bg;
+  let base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(5).bg(C.ink);
+  if (f === "neon") { ink = bar(1); base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).border(1).border_color(bar(1)).bg(C.bg); }
+  else if (f === "crt") { ink = bar(0); base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(2).border(1).border_color(bar(0)).bg("#000000"); }
+  else if (f === "console") { ink = "#000000"; base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(5).bg(bar(0)); }
+  return base.tooltip(`${n} agent${n === 1 ? "" : "s"} below it`)
+    .child(svg("mods/office/below.svg").size(7).text_color(ink))
+    .child(div().flex_none().font_family(MONO).text_size(8).font_weight(800).text_color(ink).whitespace_nowrap().child(String(n)));
 }
 
 function helperBlob(helper, i, view, more = 0) {
@@ -1594,7 +1598,7 @@ function helperBlob(helper, i, view, more = 0) {
       .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
         .child(truncate(label, more > 0 ? 6 : 10) + (more > 0 ? ` +${more}` : "")))))
-    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below).child(`↳${helper.below}`)))
+    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below)))
     .when(st === "blocked", (el) => el.child(div().absolute().top(-12).left(11).text_size(12).font_weight(800).text_color(statusOf("blocked").fg).child("!")))
     // Started against its parent's permissions: a red ring and a tag.
     .when(!!helper.notAllowed, (el) => el

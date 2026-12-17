@@ -1555,13 +1555,15 @@ function helperState(helper) {
   return { st, busy: st === "working" || (!!helper.command && st !== "blocked" && st !== "done") };
 }
 
-// "+N": how many agents are below this helper (its helpers, and theirs). A
-// solid pill on the sprite's shoulder, in the frame's own colours, so it is not
-// taken for the "+N" of hidden helpers, which is plain text in the name strip
-// under the third helper.
+// "↳N": how many agents are below this helper (its helpers, and theirs). The
+// same arrow the window and card use for their tree rows, so it reads as "has
+// helpers"; "+N" stays for hidden helpers only (the name strip under the third
+// helper). A solid pill beside the sprite's lower half: the 34 px gap to the
+// next helper is free, and it is clear of the desk's props and monitor and of
+// the room's left edge (the first helper starts at 3 px).
 function belowBadge(n) {
   const f = frameOf()?.frame || null;
-  const base = div().absolute().top(-5).left(20).h(12).min_w(16).px(3).flex().items_center().justify_center().whitespace_nowrap()
+  const base = div().absolute().top(23).left(15).h(11).min_w(15).px(2).flex().items_center().justify_center().whitespace_nowrap()
     .font_family(MONO).text_size(8).font_weight(800).tooltip(`${n} agent${n === 1 ? "" : "s"} below it`);
   if (f === "neon") return base.border(1).border_color(bar(1)).bg(C.bg).text_color(bar(1));
   if (f === "crt") return base.rounded(2).border(1).border_color(bar(0)).bg("#000000").text_color(bar(0));
@@ -1592,7 +1594,7 @@ function helperBlob(helper, i, view, more = 0) {
       .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
         .child(truncate(label, more > 0 ? 6 : 10) + (more > 0 ? ` +${more}` : "")))))
-    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below).child(`+${helper.below}`)))
+    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below).child(`↳${helper.below}`)))
     .when(st === "blocked", (el) => el.child(div().absolute().top(-12).left(11).text_size(12).font_weight(800).text_color(statusOf("blocked").fg).child("!")))
     // Started against its parent's permissions: a red ring and a tag.
     .when(!!helper.notAllowed, (el) => el

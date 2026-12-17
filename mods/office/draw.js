@@ -2134,6 +2134,13 @@ export function drawHelperView(view) {
   return box.child(div().relative().w_full().child(top)).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
 }
 
+// The card for the selected desk as a floating panel, for a view that draws
+// over the floor (the Graph view); null when nobody is selected.
+export function cardOverlay(model, view) {
+  const body = detailCard(model, view);
+  return body ? cardFrame(view, body) : null;
+}
+
 function detailCard(model, view) {
   const person = model.selected;
   if (!person) return null;

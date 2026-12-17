@@ -38,7 +38,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -3103,7 +3103,13 @@ export default class Office extends View {
     // keeps publishing what the graph and the rails read.
     if (viewNow() === "graph") {
       setScale(K);
-      return drawGraph(this, { embedded: true });
+      // A desk's card floats over the graph, exactly as it does over the floor.
+      let card = null;
+      if (this.selected) {
+        this.model = this.floorModel();
+        card = cardOverlay(this.model, this);
+      }
+      return drawGraph(this, { embedded: true, card });
     }
     this.model = this.floorModel();
     return drawFloor(this.model, this);

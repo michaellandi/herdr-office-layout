@@ -20,7 +20,6 @@ import { violations, treeBudget } from "./permissions.js";
 import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
-import { VIEW_DOC } from "./view.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
 const FIT_DOC = "office.graph.fit";
@@ -78,10 +77,12 @@ function toggleFit(view, cx) {
   if (cx) cx.notify();
 }
 
-// A click on a desk does what a click on the floor does: focus its terminal.
-// A double-click also opens its card on the floor (the floor reads
-// office.openCard on its next tick). A helper opens its own window, the same
-// one the floor opens.
+// A click on a desk does what a click on the floor does: focus its terminal
+// (and, with the card open, move the card to it). A double-click opens its
+// card, over the graph: in the floor block's Graph view the card is the
+// floor's own, drawn on top of the graph; from the window the floor is asked
+// to open it. Nothing here ever changes the view. A helper opens its own
+// window, the same one the floor opens.
 function clickNode(view, n, e, cx) {
   cx.stop_propagation();
   if (demoOn()) return;
@@ -89,12 +90,13 @@ function clickNode(view, n, e, cx) {
     view.showHelper(n.address, cx);
     return;
   }
-  run("agent.focus", { terminal: n.address });
-  if (e && e.click_count >= 2) {
-    setShared("office.openCard", { address: n.address, at: Date.now() });
-    // In the floor's Graph view the card has no floor to open on: show it.
-    if (view.role === "floor") setShared(VIEW_DOC, "office");
+  const twice = !!e && e.click_count >= 2;
+  if (view.role === "floor") {
+    view.focusAgent(n.address, cx, twice);
+    return;
   }
+  run("agent.focus", { terminal: n.address });
+  if (twice) setShared("office.openCard", { address: n.address, at: Date.now() });
 }
 
 // How long, short enough to sit beside NEEDS YOU in a node ("12m", not
@@ -391,7 +393,9 @@ export function drawGraph(view, opts = {}) {
       .child(iconButton("graph-popout", "mods/office/popout.svg", "Open in a window", () => openGraphWindow()));
     return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
       .on_size_change((size, cx) => view.resized(size, cx))
-      .child(bar2).child(body);
+      .child(bar2).child(body)
+      // The floor's card for the selected desk, floating over the graph.
+      .when(!!opts.card, (el) => el.child(opts.card));
   }
   const right = [
     fitKey,

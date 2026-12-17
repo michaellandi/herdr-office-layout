@@ -48,7 +48,7 @@ The desk's "up to N" counts every live agent below it at any depth, not N per le
 
 ### Talk: family is the whole tree
 
-`family` means the desk, every helper and every level under it, so research helpers can report sideways to each other and to the desk. `space` and `all` are unchanged. The delivery check that flags a mention outside the sender's talk setting needs to know the tree for this: it compares the sender's and the target's desk (the top ancestor), not just whether they share a parent.
+`family` means the desk, every helper and every level under it, so research helpers can report sideways to each other and to the desk. `space` and `all` are unchanged. The delivery check that flags a mention outside the sender's talk setting needs to know the tree for this: it compares the sender's and the target's desk (the top ancestor), not just whether they share a parent. The office writes that desk as a label, `office.root`, on every terminal it tracks (itself for a desk, a promoted helper or a helper whose parent has ended), because only the office sees panes and so knows a helper was promoted; the delivery check reads the label first and walks `parent` only when it is absent.
 
 ### Layer 1: tell the agent
 

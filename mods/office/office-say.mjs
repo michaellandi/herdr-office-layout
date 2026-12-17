@@ -37,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -147,15 +147,36 @@ function resolve(name) {
   }
 }
 
+// The parent hc reports for a terminal (on its own machine), or null: gone, none or unreadable.
+function parentOf(address) {
+  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return null;
+  try {
+    return JSON.parse(r.stdout).parent || null;
+  } catch {
+    return null;
+  }
+}
+
 // A terminal's address, parent, space and talk label, or null if not live.
-function info(name) {
+// With `withRoot`, also its root: the topmost ancestor, read from the
+// office.root label the office wrote, else found by following parents with hc get
+// (up to 8 steps; a terminal with no parent is its own root; null when the
+// tree is deeper). Only the family rule needs it.
+function info(name, withRoot = false) {
   const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
     if (d.state !== "live" || !d.address) return null;
     const l = d.labels || {};
-    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
+    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
+    // The office writes office.root on every terminal it tracks (a promoted helper is its own root,
+    // which only the office, seeing panes, can know); without it (another Herdr client, an older office) walk up.
+    // The label is the desk as this terminal's own core names it (a bare address on a remote machine):
+    // made to name it as seen from here, the same form findRoot gives.
+    if (withRoot) out.root = (l["office.root"] ? qualifyParent(d.address, l["office.root"]) : null) || findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
+    return out;
   } catch {
     return null;
   }
@@ -175,10 +196,10 @@ function who(address) {
 function mentions(text, from) {
   const found = [];
   const flags = [];
-  const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
+  const sender = from === "you" ? { address: "you" } : info(from, true) || { address: from };
   for (const name of parseMentions(text)) {
     if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
-    const t = info(name);
+    const t = info(name, true);
     if (!t) {
       console.log(`no terminal @${name}`);
       continue;
@@ -286,7 +307,7 @@ function cmdShow(o) {
     const t = readThread(getDoc(threadDoc(tid)).value);
     if (!t) continue;
     console.log(`${t.id}  [${threadState(t)}]  ${t.topic}  (${t.members.join(", ")})`);
-    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}`);
+    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}${m.flags ? `  [flagged: ${m.flags.join("; ")}]` : ""}`);
   }
 }
 

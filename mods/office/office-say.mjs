@@ -37,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -173,7 +173,9 @@ function info(name, withRoot = false) {
     const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
     // The office writes office.root on every terminal it tracks (a promoted helper is its own root,
     // which only the office, seeing panes, can know); without it (another Herdr client, an older office) walk up.
-    if (withRoot) out.root = l["office.root"] || findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
+    // The label is the desk as this terminal's own core names it (a bare address on a remote machine):
+    // made to name it as seen from here, the same form findRoot gives.
+    if (withRoot) out.root = (l["office.root"] ? qualifyParent(d.address, l["office.root"]) : null) || findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
     return out;
   } catch {
     return null;

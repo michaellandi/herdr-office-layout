@@ -227,7 +227,7 @@ export function findRoot(address, parentOf, max = 8) {
 
 // Is `sender` allowed to mention `target` under the sender's office.talk?
 // Both are { address, parent, space, root } (labels read off hc get; root is
-// the topmost ancestor, see findRoot). Watch only: the caller flags a "no" and
+// the topmost ancestor, see findRoot, or the office.root label). Watch only: the caller flags a "no" and
 // still delivers. Always allowed: the sender "you", the sender's own children,
 // and the sender's parent. Family is the whole helper tree: the same root.
 export function mentionAllowed(talk, sender, target) {
@@ -237,7 +237,12 @@ export function mentionAllowed(talk, sender, target) {
   const mode = ["off", "family", "space", "all"].includes(talk) ? talk : "off";
   if (mode === "all") return true;
   const sibling = !!sender.parent && sender.parent === target.parent;
-  const family = sibling || (!!sender.root && sender.root === target.root);
+  // A root is the desk's address as the terminal's own core knows it (the office writes it that way, so
+  // on a remote machine it is a bare "t1"); here it is made to name the desk on that terminal's machine,
+  // so "t1" on peerbox and "t1" on this computer are two desks, and a root read from a label compares the
+  // same way as one found by walking parents.
+  const rootOf = (n) => (n && n.root ? qualifyParent(n.address, n.root) : null);
+  const family = sibling || (!!rootOf(sender) && rootOf(sender) === rootOf(target));
   if (mode === "family") return family;
   if (mode === "space") return family || (!!sender.space && sender.space === target.space);
   return false;

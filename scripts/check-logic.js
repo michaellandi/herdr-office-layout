@@ -542,9 +542,19 @@ import("../mods/office/people.js").then(({ withShells }) => {
     const RD = T("dev-server/t1", null, fullLabels, 1);
     const rtree = [RD, T("dev-server/t1d", "dev-server/t1", {}, 2), T("dev-server/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
     rp = labelPlan(rtree, gr);
-    assert.deepEqual(rootArgs(rp, "dev-server/t1e"), [`${LABEL.root}=dev-server/t1`]);
-    assert.deepEqual(rootArgs(rp, "dev-server/t1d"), [`${LABEL.root}=dev-server/t1`]);
-    assert.deepEqual(rootArgs(rp, "dev-server/t1"), [`${LABEL.root}=dev-server/t1`]);
+    // Written the way the terminal's own core names it: a bare address on the remote machine.
+    assert.deepEqual(rootArgs(rp, "dev-server/t1e"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "dev-server/t1d"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "dev-server/t1"), [`${LABEL.root}=t1`]);
+    // Once written, nothing more to do (the plan reads its own form back).
+    const rwritten = rtree.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: t.address.startsWith("dev-server/") ? "t1" : t.address } }));
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "dev-server/t1e"), []);
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "dev-server/t1"), []);
+    const { ownForm } = await import("../mods/office/permissions.js");
+    assert.equal(ownForm("dev-server/t1d", "dev-server/t1"), "t1");
+    assert.equal(ownForm("dev-server/t1d", "t1"), "t1");
+    assert.equal(ownForm("t5", "t1"), "t1");
+    assert.equal(ownForm("t5", "dev-server/t1"), "dev-server/t1", "another machine is left as it is");
     assert.deepEqual(rootArgs(rp, "t1d"), [`${LABEL.root}=t1d`], "the local t1d, whose parent t1 is not live here, is its own root");
     // A cycle gives every member a root and ends.
     assert.equal(labelPlan([T("x", "y", {}, 1), T("y", "x", {}, 2)], {}).length, 2);
@@ -1449,6 +1459,29 @@ console.log("exit ok");
     assert.ok(T.mentionAllowed("family", c1, p1), "and so is a child");
     assert.ok(!T.mentionAllowed("family", { ...p2, root: null }, c1), "an unknown root is not family");
     assert.ok(T.mentionAllowed("space", p2, c1), "space and all are unchanged (same space)");
+  }
+  // Roots across machines: a label holds the desk as the terminal's own core names it, so "t1" on a remote
+  // machine and "t1" here are different desks, and a label compares the same way as a walk.
+  {
+    const node = (address, parent, root) => ({ address, parent, space: "s", root });
+    const rd1 = node("peerbox/t2", "peerbox/t1", "t1"); // labels as the floor writes them on a remote machine
+    const rd2 = node("peerbox/t3", "peerbox/t2", "t1");
+    const rd3 = node("peerbox/t4", "peerbox/t1", "t1");
+    const local = node("t7", "t1", "t1"); // this computer's own t1 tree
+    assert.ok(T.mentionAllowed("family", rd2, rd3), "label vs label, both on a remote machine, seen from here");
+    assert.ok(!T.mentionAllowed("family", rd2, local), "a remote t1 is not this computer's t1");
+    assert.ok(!T.mentionAllowed("family", local, rd2));
+    assert.ok(T.mentionAllowed("family", rd2, node("peerbox/t9", "peerbox/t8", "peerbox/t1")), "label vs walk: a walked root is qualified, a label's is made so");
+    assert.ok(T.mentionAllowed("family", node("peerbox/t9", "peerbox/t8", "peerbox/t1"), rd2));
+    assert.ok(!T.mentionAllowed("family", rd2, node("peerbox/t9", "peerbox/t8", "peerbox/t5")), "another desk on the same machine");
+    // The same terminals as the remote machine's own core sees them: bare addresses everywhere.
+    const own = (address, parent, root) => ({ address, parent, space: "s", root });
+    assert.ok(T.mentionAllowed("family", own("t3", "t2", "t1"), own("t4", "t1", "t1")));
+    assert.ok(!T.mentionAllowed("family", own("t3", "t2", "t1"), own("t9", "t8", "t8")));
+    // findRoot and a label agree: findRoot qualifies a bare parent by the child's machine.
+    assert.equal(T.findRoot("peerbox/t3", (a) => ({ "peerbox/t3": "t2", "peerbox/t2": "t1" })[a] || null), "peerbox/t1");
+    assert.equal(T.qualifyParent("peerbox/t3", "t1"), "peerbox/t1");
+    assert.equal(T.qualifyParent("t3", "t1"), "t1");
   }
   // Family is the whole helper tree: the same root, however far apart.
   {

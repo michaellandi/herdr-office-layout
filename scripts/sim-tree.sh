@@ -34,7 +34,8 @@
 #   6b talk family: office.root labels on every level, the promoted subtree is NOT family of the old tree,
 #      by the floor and by office-say's mention check (flagged as outside office.talk=family)
 #   7  a helper writes office.hire=helpers itself: named, not counted, written back, never ended
-#   8  a second machine: a tree on it gets the right labels
+#   8  a second machine: a tree on it gets the right labels, and office.root in the remote core's own form;
+#      office-say's mention check agrees from both machines (label vs label, across machines)
 # Part 2 (core C): upgrade safety, with records and labels shaped like 1.2.0's
 #   9  nothing is ended on the first run (only flagged), old records read correctly, a desk whose
 #      labels say more than its card leaves its tree's labels alone; the first change by the person
@@ -309,10 +310,36 @@ done
 if [ -n "$RD" ]; then
   ok "8 a desk on the second machine: $RD"
   sleep 3
-  cmd perm "\"address\":\"$RD\",\"change\":{\"hire\":\"helpers\",\"max\":4,\"talk\":\"space\"}"
+  cmd perm "\"address\":\"$RD\",\"change\":{\"hire\":\"helpers\",\"max\":4,\"talk\":\"family\"}"
   R1=$(mk "$RD" r1 peerbox); R2=$(mk "$R1" r2 peerbox)
-  until_ 60 "8 the labels on the second machine read helpers / 4 / space at both levels" 'labels_are $R1 helpers 4 space && labels_are $R2 helpers 4 space'
+  # A terminal with no parent on that machine: another desk's worth of tree.
+  echo idle > "$W/st-rx"
+  RX=$(hc run --on peerbox --no-parent --name rx --bg -- sh "$W/fake.sh" rx | python3 -c 'import json,sys;print(json.load(sys.stdin)["address"])')
+  until_ 60 "8 the labels on the second machine read helpers / 4 / family at both levels" 'labels_are $R1 helpers 4 family && labels_are $R2 helpers 4 family'
   until_ 20 "8 machine-qualified addresses group: r2 is two levels under $RD" 'dump_is "d[\"eff\"][\"$R2\"][\"depth\"]" 2 && dump_is "d[\"eff\"][\"$R2\"][\"root\"]" $RD'
+  RDL=${RD#*/}; RXL=${RX#*/}
+  until_ 45 "8 this computer's floor wrote office.root on the remote terminals in the remote core's own form (a bare $RDL), and rx is its own root ($RXL)" '[ "$(lab $RD office.root)" = "$RDL" ] && [ "$(lab $R1 office.root)" = "$RDL" ] && [ "$(lab $R2 office.root)" = "$RDL" ] && [ "$(lab $RX office.root)" = "$RXL" ]'
+  until_ 10 "8 and this computer's own desk reads its own address, not the remote one" '[ "$(lab $DESK office.root)" = "$DESK" ]'
+  # office-say on this computer, as a remote helper. Names are per machine, so from here only this computer's
+  # own terminals can be mentioned: a remote helper mentioning c1 is across machines (a remote t1 is not this computer's t1).
+  SAY="node $HERE/mods/office/office-say.mjs"
+  TH2=$(HC_TERMINAL_ID=$R2 $SAY new "remote family" --to "$R2" 2>/dev/null | tail -n 1)
+  HC_TERMINAL_ID=$R2 $SAY say "$TH2" note "across-machines @c1" --quiet >/dev/null 2>&1
+  SHOWN2=$($SAY show "$TH2" 2>/dev/null)
+  echo "$SHOWN2" > "$W/say-show2.txt"
+  echo "$SHOWN2" | grep "across-machines" | grep -q "outside office.talk=family" && ok "8 r2 mentioning c1 on this computer is flagged (a remote t1 is not this computer's t1)" || bad "8 r2 mentioning c1 should be flagged"
+  $SAY rm "$TH2" >/dev/null 2>&1
+  # The same terminals seen from the remote machine's own core: bare addresses.
+  R2L=${R2#*/}; R1L=${R1#*/}
+  TH3=$(HC_SESSION=$SB HC_TERMINAL_ID=$R2L $SAY new "remote family, own core" --to "$R2L" 2>/dev/null | tail -n 1)
+  HC_SESSION=$SB HC_TERMINAL_ID=$R2L $SAY say "$TH3" note "same-tree @r1" --quiet >/dev/null 2>&1
+  HC_SESSION=$SB HC_TERMINAL_ID=$R2L $SAY say "$TH3" note "other-desk @rx" --quiet >/dev/null 2>&1
+  SHOWN3=$(HC_SESSION=$SB $SAY show "$TH3" 2>/dev/null)
+  echo "$SHOWN3" > "$W/say-show3.txt"
+  echo "$SHOWN3" | head -n 1 | grep -q "$R1L" && echo "$SHOWN3" | head -n 1 | grep -q "$RXL" && ok "8 on the remote core both mentions resolved (r1 and rx joined the thread)" || bad "8 on the remote core a mention did not resolve: $(echo "$SHOWN3" | head -n 1)"
+  echo "$SHOWN3" | grep "same-tree" | grep -q "flagged" && bad "8 on the remote core: r2 mentioning r1 must not be flagged" || ok "8 on the remote machine's own core: r2 mentioning r1 is not flagged"
+  echo "$SHOWN3" | grep "other-desk" | grep -q "outside office.talk=family" && ok "8 on the remote machine's own core: r2 mentioning rx is flagged" || bad "8 on the remote core: r2 mentioning rx should be flagged"
+  HC_SESSION=$SB $SAY rm "$TH3" >/dev/null 2>&1
 else
   bad "8 could not make a desk on the second machine"
 fi

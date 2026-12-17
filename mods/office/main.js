@@ -50,6 +50,11 @@ const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 const GRANT_STORE = "office.grants.v1";
+// Ending extra helpers (enforce "end") starts only after the person's first
+// change under the tree rules: an upgrade from before inheritance must not end
+// anything by itself, whatever the old records and labels were. Until then the
+// extras are flagged, and the card says so.
+const ARMED_STORE = "office.armed.v1";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
 // it: local storage is per mod props, and the button lives on the rail.
@@ -78,6 +83,16 @@ function cardGrants() {
 function saveGrants(grants) {
   setShared("office.grants", grants);
   writeJson(GRANT_STORE, grants);
+}
+
+function treeArmed() {
+  return shared("office.treeArmed") === true || readJson(ARMED_STORE) === true;
+}
+
+function armTree() {
+  if (treeArmed()) return;
+  setShared("office.treeArmed", true);
+  writeJson(ARMED_STORE, true);
 }
 
 function readJson(key) {
@@ -260,6 +275,7 @@ export default class Office extends View {
     }
     if (this.role === "helper") {
       this.helperAddress = typeof given.terminal === "string" ? given.terminal : null;
+      this.helperNarrow = given.narrow === true;
       this.helperBranch = null;
       this.ending = null;
       if (checking()) return;
@@ -972,7 +988,9 @@ export default class Office extends View {
   // terminal takes the theme's frame colours (helperViewLayout).
   showHelper(address, cx) {
     if (!address || demoOn()) return;
-    openHelperView(address);
+    // A narrow app window gets a window of nearly its width, laid out in two lines.
+    const narrow = this.role === "helper" ? !!this.helperNarrow : (this.width || 1200) * (this.zoom || 1) < 760;
+    openHelperView(address, narrow);
     if (cx) cx.notify();
   }
 
@@ -1127,16 +1145,16 @@ export default class Office extends View {
       let app = null;
       try { app = appTheme(); } catch { /* no app theme to follow */ }
       applyTheme(theme, app);
-      openHelperView(this.helperAddress);
+      openHelperView(this.helperAddress, this.helperNarrow);
       return;
     }
     this.helperTheme = theme;
     // The window's height follows the number of tree rows: reopen in place
     // when agents below this helper come or go.
-    const rows = helperShape(this.helperAddress);
+    const rows = helperShape(this.helperAddress, this.helperNarrow);
     if (this.helperRows !== undefined && rows !== this.helperRows) {
       this.helperRows = rows;
-      openHelperView(this.helperAddress);
+      openHelperView(this.helperAddress, this.helperNarrow);
       return;
     }
     this.helperRows = rows;
@@ -1796,6 +1814,7 @@ export default class Office extends View {
   // perms null) that a helper is kept.
   recordGrant(address, perms, extra) {
     if (demoOn() || checking()) return;
+    armTree();
     const t = terminals().find((x) => x.address === address);
     // Before the floor's first seed, start from the labels as they are, so
     // the other agents keep what they had.
@@ -1811,6 +1830,7 @@ export default class Office extends View {
   // its own record, so the rest keeps following the tree above it.
   recordNarrow(address, limits) {
     if (demoOn() || checking()) return;
+    armTree();
     const t = terminals().find((x) => x.address === address);
     const grants = { ...(cardGrants() || seedGrants(terminals())) };
     grants[address] = recordLimits(t, cardRecord(grants, t), limits);
@@ -1831,7 +1851,9 @@ export default class Office extends View {
     this.permPending.set(address, after);
     if (nested) {
       const limits = {};
-      for (const k of Object.keys(change)) if (after[k] !== undefined) limits[k] = after[k];
+      // A choice equal to what the tree gives is no narrowing at all: the field
+      // goes back to following the desk.
+      for (const k of Object.keys(change)) if (after[k] !== undefined) limits[k] = ceiling && after[k] === ceiling[k] ? null : after[k];
       this.recordNarrow(address, limits);
     } else {
       this.recordGrant(address, after);
@@ -1948,7 +1970,8 @@ export default class Office extends View {
       this.syncHelperLabels(list, grants, desks, cx);
       this.noticeTreeChanges(cx);
     }
-    if (shared("office.enforce") !== "end" || !this.violations.size) return;
+    this.endPaused = shared("office.enforce") === "end" && this.violations.size > 0 && !treeArmed();
+    if (shared("office.enforce") !== "end" || !this.violations.size || this.endPaused) return;
     // Ended only when the labels, taken at their word, agree it is a violation:
     // an agent that labelled itself into a bigger budget is flagged, never ended.
     const byLabels = violations(list, undefined, { desks });

@@ -134,7 +134,11 @@ const hasLimits = (record) => {
 export function recordLimits(t, old, change) {
   const base = old && typeof old === "object" ? old : {};
   const out = { ...base, created: t && t.created_ms != null ? t.created_ms : null };
-  for (const k of ["hire", "max", "talk"]) if (change[k] !== undefined) out[k] = change[k];
+  // A field set to null is no longer narrowed (the card chose what the tree gives).
+  for (const k of ["hire", "max", "talk"]) {
+    if (change[k] === null) delete out[k];
+    else if (change[k] !== undefined) out[k] = change[k];
+  }
   return out;
 }
 
@@ -289,7 +293,9 @@ export function violations(terminals, grants, opts = {}) {
       const direct = x.depth === 1;
       if (perms.hire === "off") {
         note(x.t.address, direct
-          ? (said.hire === "off" ? "its parent may not hire" : "its parent's hire switch was set outside the card")
+          ? (e && e.depth > 0 ? "its parent may not hire (hiring is off above it)"
+            : said.hire === "off" ? "its parent may not hire"
+            : "its parent's hire switch was set outside the card")
           : "hiring is off for the agent above it");
       } else if (i >= perms.max) {
         note(x.t.address, direct
@@ -335,6 +341,11 @@ export function labelPlan(terminals, grants, opts = {}) {
   for (const t of terminals || []) {
     const e = t && eff.get(t.address);
     if (!e || e.depth === 0 || e.orphan) continue;
+    // A desk whose labels give more than its card is waiting for the person's
+    // Keep or Undo (maybe set from another Herdr client): its tree's labels
+    // are left alone until then, so two clients never rewrite each other's.
+    const top = eff.get(e.root);
+    if (top && top.extra.length) continue;
     const c = claimsOf(t.labels);
     const args = [];
     if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);

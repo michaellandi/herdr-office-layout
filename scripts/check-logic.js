@@ -360,6 +360,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const P = T("p", null, fullLabels, 1);
   const chain = [P, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
   const grants = { p: desk(P, { hire: "helpers", max: 4, talk: "family" }) };
+  // The same tree with the desk's labels matching its card (a desk whose labels give more is awaiting Keep or Undo, and its tree's labels are left alone).
+  const clean = (list, rec) => list.map((t) => (t.parent ? t : { ...t, labels: { [LABEL.hire]: rec.hire, [LABEL.max]: String(rec.max), [LABEL.talk]: rec.talk } }));
 
   // Inheritance, three levels deep, live: nobody below has a record or labels.
   let e = effectiveAll(chain, grants);
@@ -389,6 +391,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   e = effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }), a: recordLimits(A, null, { talk: "off" }) });
   assert.equal(e.get("c").perms.max, 6, "the field a helper did not narrow keeps following the desk");
 
+  // Choosing what the tree gives clears the narrowing, so the field follows the desk again.
+  const cleared = recordLimits(A, narrowed.a, { talk: null });
+  assert.equal(cleared.talk, undefined);
+  assert.equal(cleared.max, 2, "the others stay narrowed");
+  e = effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }), a: cleared });
+  assert.equal(e.get("c").perms.talk, "all", "and talk follows the desk again");
+
   // No widening: a record or a label above the desk's value changes nothing.
   e = effectiveAll(chain, { ...grants, a: recordLimits(A, null, { talk: "all", max: 6 }) });
   assert.deepEqual(e.get("a").perms, { hire: "helpers", max: 4, talk: "family" });
@@ -407,7 +416,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   e = effectiveAll(less, grants);
   assert.equal(e.get("a").perms.hire, "helpers");
   assert.equal(e.get("b").perms.hire, "helpers");
-  assert.deepEqual(labelPlan(less, grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
+  assert.deepEqual(labelPlan(clean(less, grants.p), grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
   // Narrowed, then widened again: labels the office wrote while it was narrow do not hold the helper back.
   const stale = chain.map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "off", [LABEL.max]: "4", [LABEL.talk]: "off" } } : t));
   e = effectiveAll(stale, grants);
@@ -438,7 +447,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const g5 = { p: desk(P, { hire: "helpers", max: 6, talk: "off" }), a: recordLimits(tree[1], null, { hire: "off" }) };
   v = violations(tree, g5);
   assert.deepEqual([...v.keys()].sort(), ["b", "c"]);
-  assert.equal(v.get("b"), "its parent may not hire");
+  assert.equal(v.get("b"), "its parent may not hire (hiring is off above it)");
   assert.equal(v.get("c"), "hiring is off for the agent above it");
 
   // Depth cap: agents deeper than the cap are over whatever the limit.
@@ -475,13 +484,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(treeBudget(remote, gr, "dev-server/t1").used, 2);
 
   // Labels follow the effective switches.
-  let plan = labelPlan(chain, grants);
+  let plan = labelPlan(clean(chain, grants.p), grants);
   assert.deepEqual(plan.map((x) => x.address), ["a", "b", "c"]);
   assert.deepEqual(plan[0].args, [`${LABEL.hire}=helpers`, `${LABEL.max}=4`, `${LABEL.talk}=family`]);
-  const labelled = chain.map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" } } : t));
+  const labelled = clean(chain, grants.p).map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" } } : t));
   assert.deepEqual(labelPlan(labelled, grants), [], "nothing to write when the labels already tell the truth");
-  assert.deepEqual(labelPlan(labelled, revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
-  assert.deepEqual(labelPlan(greedy, grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
+  assert.deepEqual(labelPlan(clean(labelled, revoked.p), revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
+  assert.deepEqual(labelPlan(clean(greedy, grants.p), grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
 
   // Helpers are told when the tree above them changes, once, and not at the first look.
   const { treeNotices } = await import("../mods/office/permissions.js");
@@ -498,6 +507,11 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(skipped.list.map((x) => x.address), ["b", "c"], "a helper whose own card changed was told already");
   assert.equal(treeNotices(revokedN.next, effectiveAll(chain, revoked)).list.length, 0, "told once");
   assert.equal(treeNotices(first.next, effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) })).list.length, 3, "a lower limit is announced too");
+
+  // A desk whose labels give more than its card is awaiting Keep or Undo: nothing below it is rewritten meanwhile.
+  const dispute = chain.map((t) => (t.parent ? t : { ...t, labels: { ...fullLabels } }));
+  assert.equal(labelPlan(dispute, { p: desk(P, { hire: "off", max: 3, talk: "off" }) }).length, 0, "no rewrites while the desk has an outside grant");
+  assert.equal(labelPlan(dispute, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }) }).length, 3, "and they follow once it has none");
 
   // A cycle or a missing parent does not hang or give anything.
   const cyc = [T("a", "b", {}, 1), T("b", "a", {}, 2)];

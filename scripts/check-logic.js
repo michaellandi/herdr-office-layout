@@ -264,6 +264,89 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(mixed, ["t4"]);
 }
 
+// A helper stands for its whole subtree (subtree.js): ranked by the most
+// active agent below it, counted by how many are below it, any depth, with
+// machine-qualified addresses; finished terminals and cycles are ignored.
+{
+  const { childrenOf, descendants, subtreeRank, parentAddress, DEPTH_CAP } = await import("../mods/office/subtree.js");
+  const { helpersByParent } = await import("../mods/office/people.js");
+  const t = (address, parent, status, created = 1, extra = {}) => ({ address, parent, state: "live", status, created_ms: created, ...extra });
+  // t1 (desk) > coord > { trackg2 idle, h0 > h0a > h0aa working }
+  const terms = [t("coord", "t1", "idle", 1), t("trackg2", "coord", "idle", 2), t("h0", "coord", "idle", 3), t("h0a", "h0", "idle", 4), t("h0aa", "h0a", "working", 5),
+    t("lone", "t1", "idle", 6), t("busy", "t1", "working", 7), t("busy2", "t1", "working", 8), t("busy3", "t1", "working", 9)];
+  const map = helpersByParent(terms, [], 3);
+  assert.deepEqual(map.get("t1").map((h) => h.address), ["coord", "busy", "busy2"], "a working great-grandchild makes coord rank as working (started first, so first), and the idle lone helper and the third working one are cut");
+  const coord = map.get("t1").find((h) => h.address === "coord");
+  assert.equal(coord.lift, "working", "coord looks busy because h0aa works");
+  assert.equal(map.get("t1").find((h) => h.address === "busy").lift, null);
+  assert.equal(coord.below, 4, "coord has 4 agents below it, at depth 3 and 4");
+  assert.equal(map.get("t1").find((h) => h.address === "busy").below, 0);
+  assert.deepEqual(descendants(childrenOf(terms, []), "coord").map((d) => [d.node.address, d.depth]), [["trackg2", 1], ["h0", 1], ["h0a", 2], ["h0aa", 3]]);
+  // Lifting changes the cut: without the working leaf, coord is idle and loses to the working ones.
+  const idleLeaf = helpersByParent(terms.map((x) => (x.address === "h0aa" ? { ...x, status: "idle" } : x)), [], 4).get("t1").map((h) => h.address);
+  assert.deepEqual(idleLeaf, ["busy", "busy2", "busy3", "coord"], "idle subtree ranks with the rest, in start order");
+  const withLeaf = helpersByParent(terms, [], 4).get("t1").map((h) => h.address);
+  assert.deepEqual(withLeaf, ["coord", "busy", "busy2", "busy3"]);
+  // A blocked agent deep down makes its ancestor "needs you", first of all.
+  const blockedDeep = helpersByParent([...terms, t("deep", "h0aa", "blocked", 10)], [], 3).get("t1").map((h) => h.address);
+  assert.equal(blockedDeep[0], "coord");
+  // Rank by command too (a plain command reports no status).
+  const children = childrenOf([t("a", "t1", "idle"), t("b", "a", "idle")], []);
+  assert.equal(subtreeRank(children.get("t1")[0], children, null), 3);
+  assert.equal(subtreeRank(children.get("t1")[0], children, (x) => (x === "b" ? "npm test" : null)), 1);
+  // Status of the top helper itself counts when nothing below is more active.
+  assert.equal(subtreeRank({ address: "z", status: "done" }, new Map(), null), 2);
+  // A cycle (a and b name each other, or a names itself) ends the walk.
+  const cyc = childrenOf([t("a", "b", "idle"), t("b", "a", "working"), t("c", "c", "idle")], []);
+  assert.deepEqual(descendants(cyc, "a").map((d) => d.node.address), ["b"]);
+  assert.deepEqual(descendants(cyc, "c"), []);
+  assert.equal(subtreeRank({ address: "a", status: "idle" }, cyc, null), 1);
+  assert.equal(helpersByParent([t("a", "b", "idle"), t("b", "a", "idle")], [], 3).get("a")[0].below, 1);
+  // The depth cap: a chain longer than DEPTH_CAP is cut there.
+  const chain = [];
+  for (let i = 1; i <= DEPTH_CAP + 4; i++) chain.push(t(`n${i}`, i === 1 ? "t1" : `n${i - 1}`, "idle"));
+  assert.equal(descendants(childrenOf(chain, []), "n1").length, DEPTH_CAP);
+  // Machine-qualified addresses group the same way; a bare parent on a qualified child is on its machine.
+  const remote = [t("dev-server/t1d", "dev-server/t1", "idle"), t("dev-server/t1e", "dev-server/t1d", "working"), t("dev-server/t1f", "t1d", "idle"), t("t1d", "t1", "idle")];
+  const rm = helpersByParent(remote, [], 3);
+  assert.deepEqual([...rm.keys()].sort(), ["dev-server/t1", "dev-server/t1d", "t1"]);
+  assert.equal(rm.get("dev-server/t1")[0].below, 2);
+  assert.equal(rm.get("t1")[0].below, 0, "the local t1d is another terminal than dev-server/t1d");
+  assert.equal(parentAddress({ address: "dev-server/t1d", parent: "t1" }), "dev-server/t1");
+  assert.equal(parentAddress({ address: "t1d", parent: "t1" }), "t1");
+  assert.equal(parentAddress({ address: "t1d" }), null);
+  // Finished terminals are ignored, and so is what hangs only from them; a promoted one (it has a pane) is a desk.
+  const gone = helpersByParent([t("c1", "t1", "idle"), t("c2", "c1", "working", 2, { state: "exited" }), t("c3", "c2", "working"), t("c4", "c1", "idle", 4)], [], 3);
+  assert.equal(gone.get("t1")[0].below, 1);
+  assert.equal(gone.get("t1")[0].address, "c1");
+  assert.equal(subtreeRank(gone.get("t1")[0], childrenOf([t("c1", "t1", "idle"), t("c2", "c1", "working", 2, { state: "exited" })], []), null), 3);
+  const promoted = helpersByParent([t("p1", "t1", "idle"), t("p2", "p1", "working")], [{ terminal: "p1" }], 3);
+  assert.equal(promoted.has("t1"), false);
+  assert.equal(promoted.get("p1")[0].address, "p2");
+}
+
+// Tree connectors and "whose helper" (subtree.js layoutTree).
+{
+  const { layoutTree } = await import("../mods/office/subtree.js");
+  // root > a > { a1 > a1x, a2 }, b
+  const rows = layoutTree([
+    { address: "a", depth: 1, parent: "r" }, { address: "a1", depth: 2, parent: "a" }, { address: "a1x", depth: 3, parent: "a1" },
+    { address: "a2", depth: 2, parent: "a" }, { address: "b", depth: 1, parent: "r" },
+  ]);
+  const g = Object.fromEntries(rows.map((x) => [x.address, x.guides]));
+  assert.deepEqual(g.a, ["tee"]);
+  assert.deepEqual(g.a1, ["pass", "tee"]);
+  assert.deepEqual(g.a1x, ["pass", "pass", "elbow"], "a1 has a later sibling a2, so its line passes");
+  assert.deepEqual(g.a2, ["pass", "elbow"]);
+  assert.deepEqual(g.b, ["elbow"]);
+  const of = Object.fromEntries(rows.map((x) => [x.address, x.of]));
+  assert.equal(of.a1, null, "right under its parent");
+  assert.equal(of.a1x, null);
+  assert.equal(of.a2, "a", "a2 is a child of a but a1x is above it");
+  assert.equal(of.a, null, "depth 1 is the root's own");
+  assert.deepEqual(layoutTree([]), []);
+}
+
 // The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
 {
   const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");

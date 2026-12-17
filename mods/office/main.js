@@ -23,6 +23,7 @@ import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
+import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
@@ -37,7 +38,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperTreeSize } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -902,7 +903,8 @@ export default class Office extends View {
       out.set(parent, list.map((h) => {
         const look = helperCast(h.address, taken);
         taken.add(look.id);
-        const status = officeStatus(h.status);
+        // No agent status at all is a plain terminal: a "shell", as on the floor.
+        const status = h.status ? officeStatus(h.status) : "shell";
         const seen = this.since[h.address];
         if (!seen || seen.status !== status) this.since[h.address] = { status, at: now, assumed: !seen };
         const read = this.heads.get(h.address);
@@ -933,8 +935,10 @@ export default class Office extends View {
   // window is another copy of this mod). Status is read live there.
   helperCards(people) {
     const names = new Map((people || []).map((p) => [p.address, p.name]));
+    const byParent = this.helperMap();
+    for (const list of byParent.values()) for (const h of list) names.set(h.address, h.name);
     const out = {};
-    for (const [parent, list] of this.helperMap()) {
+    for (const [parent, list] of byParent) {
       for (const h of list) {
         out[h.address] = {
           name: h.name,
@@ -947,6 +951,8 @@ export default class Office extends View {
           sinceStatus: this.since[h.address] ? this.since[h.address].status : null,
           ask: h.ask,
           notAllowed: h.notAllowed,
+          // Everything below it, depth first (subtree.js), for its window.
+          below: descendants(byParent, h.address).map((d) => ({ address: d.node.address, depth: d.depth, parent: d.node.parent })),
         };
       }
     }
@@ -1110,6 +1116,15 @@ export default class Office extends View {
       return;
     }
     this.helperTheme = theme;
+    // The window's height follows the number of tree rows: reopen in place
+    // when agents below this helper come or go.
+    const rows = helperTreeSize(this.helperAddress);
+    if (this.helperRows !== undefined && rows !== this.helperRows) {
+      this.helperRows = rows;
+      openHelperView(this.helperAddress);
+      return;
+    }
+    this.helperRows = rows;
     this.helperTicks = (this.helperTicks || 0) + 1;
     if (this.helperTicks % 10 === 1) this.readHelperBranch(cx);
     cx.notify();

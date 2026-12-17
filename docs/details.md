@@ -24,6 +24,19 @@ new_cwd = "~/workspace"
 
 `herdr config check` validates it; `herdr server reload-config` applies it to a running session.
 
+### Workspace settings: where new hires start
+
+A hire from **+ Hire** (a Terminal or an agent) opens a new tab in its space's folder: where the space's first terminal started. If that is not where you work, you end up changing directory after every hire. **Workspace settings** sets a start path instead:
+
+- Open it from the space menu in the header (**Workspace settings**, under **+ New space**), or from the command palette (**Workspace settings: start path for new hires**).
+- **Default for every space**: used for hires in any space on this computer that has no start path of its own.
+- **Spaces**: one row per space, with its own start path. A space's own path wins over the default.
+- Type a full path, or one starting with `~` for your home folder. **Save** (or Enter) checks it: `~` is expanded, and a path that does not exist, is not a folder, or is relative is shown as an error under the box and not saved. **Clear** (or saving an empty box) removes it, and hires start as before.
+
+The Hire dialog's line under its title shows where the new tab will start. The start paths are kept in the shared document `office.startPaths`, so they survive restarts and updates. Archived spaces keep theirs; a path for a space that is deleted is simply no longer used.
+
+Spaces on another machine: a space's own start path is a folder on that machine, and `~` is that machine's home. The default is a folder on this computer, so it is not used for a remote space, which starts as before (its machine's folder, else its home). New spaces themselves are not affected: **+ New space** still starts where it did, including the machine choice when Herdr knows more than one.
+
 ### About office-peek
 
 `mods/office-peek` is a clone of Herdr's `peek` mod (made with `mod.clone`) whose button reads "Promote to desk" instead of "keep". The office used it to peek at a helper; a helper's own window (see Cards) has taken its place, so nothing in the office opens it now.

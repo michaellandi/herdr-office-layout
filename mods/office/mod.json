@@ -11,6 +11,11 @@
       "title": "Next office look",
       "command": "office.theme-next",
       "words": "theme look color style dark light"
+    },
+    {
+      "title": "Workspace settings: start path for new hires",
+      "command": "office.workspace-settings",
+      "words": "workspace settings start path folder directory hire cwd"
     }
   ]
 }

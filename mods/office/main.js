@@ -6,13 +6,14 @@ import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.j
 import { theme as appTheme } from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
-  machines, knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
+  machines, knownAgents, home, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
@@ -37,7 +38,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, drawStartPaths } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -239,6 +240,7 @@ export default class Office extends View {
       this.tabSync = new Map();
     }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
+    if (this.role === "startpaths") this.startStartPathsForm(cx);
     if (this.role === "hire") {
       this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
       this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
@@ -307,6 +309,7 @@ export default class Office extends View {
             if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
           }
           else if (command.startsWith("theme-") && hasTheme(command.slice(6))) setShared("office.theme", command.slice(6));
+          else if (command === "workspace-settings") this.openStartPaths();
           cx2.notify();
         }
       });
@@ -1349,6 +1352,127 @@ export default class Office extends View {
     this.closeHire();
   }
 
+  // Workspace settings: the start path for new hires, per space and a default
+  // for every space (startpath.js). Kept in the shared document START_DOC.
+  openStartPaths() {
+    this.closePicker();
+    if (demoOn()) return;
+    const n = spaces().filter((sp) => !archivedIds(shared("office.archive")).has(sp.id)).length;
+    openOverlay({
+      mod: "office",
+      props: { role: "startpaths" },
+      kind: "dialog",
+      width: 520,
+      height: Math.min(780, 330 + 104 * Math.max(1, n)),
+      frame: "none",
+    });
+  }
+
+  startPaths() {
+    return cleanStartPaths(shared(START_DOC));
+  }
+
+  // The form: one box per space and one for the default, filled with what is set.
+  startStartPathsForm(cx) {
+    const saved = this.startPaths();
+    this.startInputs = {};
+    this.startNotes = {};
+    const make = (key, value) => {
+      const input = InputState.new({ placeholder: "not set" });
+      if (value) input.set_value(value);
+      input.on("submit", (_e, cx2) => this.saveStartPath(key, cx2));
+      input.on("change", (_e, cx2) => {
+        if (this.startNotes?.[key]) this.startNotes = { ...this.startNotes, [key]: null };
+        cx2.notify();
+      });
+      input.on("focus", () => { this.startMoved = true; });
+      this.startInputs[key] = input;
+    };
+    make("default", saved.default);
+    for (const sp of spaces()) make(sp.id, saved.spaces[sp.id]);
+    const first = this.startInputs.default;
+    first.focus();
+    cx.timer.after(600, () => { if (!this.startMoved) first.focus(); });
+  }
+
+  // The home folder on a machine (null: this computer), for ~.
+  async homeOn(machine) {
+    if ((machine ?? null) === null) {
+      try { return home(); } catch { return null; }
+    }
+    try {
+      const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine, timeout: 8000 });
+      return r && r.code === 0 ? String(r.stdout || "").trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Is `path` a folder on that machine? "dir", "file", "missing", or "unknown"
+  // when the machine could not be asked.
+  async folderCheck(path, machine) {
+    const on = (machine ?? null) === null ? undefined : machine;
+    try {
+      const d = await exec("test", ["-d", path], { on, timeout: 8000 });
+      if (d && d.code === 0) return "dir";
+      const e = await exec("test", ["-e", path], { on, timeout: 8000 });
+      return e && e.code === 0 ? "file" : "missing";
+    } catch {
+      return "unknown";
+    }
+  }
+
+  // Save (Enter or the Save button) for the default or one space. An empty box
+  // clears it. A path that is not a folder is shown as an error and not saved.
+  saveStartPath(key, cx) {
+    const input = this.startInputs?.[key];
+    if (!input) return;
+    const space = key === "default" ? null : spaces().find((sp) => sp.id === key);
+    if (key !== "default" && !space) return;
+    const machine = space ? space.machine ?? null : null;
+    const typed = String(input.value() || "");
+    const seq = (this.startSeq = (this.startSeq || 0) + 1);
+    this.startSaving = { ...(this.startSaving || {}), [key]: seq };
+    const done = (note) => {
+      if (this.startSaving?.[key] === seq) this.startNotes = { ...(this.startNotes || {}), [key]: note };
+    };
+    const write = (path) => setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), key, path)));
+    const task = async () => {
+      const t = typed.trim();
+      if (!t) {
+        write(null);
+        done({ ok: true, text: "Cleared: hires start as before." });
+        return;
+      }
+      const h = await this.homeOn(machine);
+      const parsed = parseStartPath(t, h);
+      if (parsed.error) return done({ ok: false, text: parsed.error });
+      if (parsed.empty) {
+        write(null);
+        done({ ok: true, text: "Cleared: hires start as before." });
+        return;
+      }
+      const kind = await this.folderCheck(parsed.path, machine);
+      if (kind === "missing") return done({ ok: false, text: "No such folder" + (machine ? " on " + machine : "") + ": " + parsed.path });
+      if (kind === "file") return done({ ok: false, text: "Not a folder: " + parsed.path });
+      if (kind === "unknown") return done({ ok: false, text: "Could not check that folder" + (machine ? " on " + machine : "") + ". Not saved." });
+      write(parsed.path);
+      input.set_value(parsed.path);
+      done({ ok: true, text: "Saved." });
+    };
+    const runIt = async (cx2) => {
+      try { await task(); } catch { done({ ok: false, text: "Could not save. Try again." }); }
+      cx2.notify();
+    };
+    if (cx && typeof cx.spawn === "function") cx.spawn(runIt);
+  }
+
+  clearStartPath(key, cx) {
+    const input = this.startInputs?.[key];
+    if (input) input.set_value("");
+    this.saveStartPath(key, cx);
+  }
+
   themeId() {
     const id = shared("office.theme");
     return typeof id === "string" && hasTheme(id) ? id : "dark";
@@ -1884,8 +2008,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space);
     this.closeHire();
   }
 
@@ -1896,8 +2019,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space, true);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space, true);
     this.closeHire();
   }
 
@@ -2899,6 +3021,7 @@ export default class Office extends View {
     if (this.role === "pane") return drawPane(this);
     if (this.role === "hire") return drawHire(this);
     if (this.role === "newspace") return drawNewSpace(this);
+    if (this.role === "startpaths") return drawStartPaths(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

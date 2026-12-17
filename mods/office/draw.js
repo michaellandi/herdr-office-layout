@@ -1897,6 +1897,19 @@ function treeBlockPx(address) {
   return Math.ceil((TREE_HEAD_PX + rows * TREE_ROW_PX + (n > WINDOW_TREE_ROWS ? TREE_HEAD_PX : 0) + 10) * K);
 }
 
+// The extra height of the switches row, in the block's own pixels (the mod
+// draws at K).
+function permsBlockPx(address) {
+  const info = (shared("office.helpers") || {})[address];
+  return info && info.perms ? Math.ceil((PERMS_ROW_PX + 4) * K) : 0;
+}
+
+// What the window's height depends on; the window is reopened in place when
+// this changes (tree rows, the switches row appearing).
+export function helperShape(address) {
+  return `${helperTreeSize(address)}:${permsBlockPx(address)}`;
+}
+
 function windowTreeView(view, mono) {
   const all = windowTree(view.helperAddress);
   if (!all.length) return null;
@@ -1921,7 +1934,7 @@ export function openHelperView(address) {
     padding: look.pad,
     gap: look.gap,
     children: [
-      { type: "block", size: { px: HELPER_CARD_PX + treeBlockPx(address) }, content: { mod: "office", props: { role: "helper", terminal: address } } },
+      { type: "block", size: { px: HELPER_CARD_PX + treeBlockPx(address) + permsBlockPx(address) }, content: { mod: "office", props: { role: "helper", terminal: address } } },
       term,
     ],
   };
@@ -1950,6 +1963,39 @@ function helperViewData(view) {
   if (h.command && !(h.status === "blocked" && info.ask)) meta.push({ k: "running", text: h.command });
   const ms = info.since && info.sinceStatus === h.status ? Date.now() - info.since : null;
   return { h, info, meta, word: helperWord(h), color: helperColor(h), forText: ms != null ? formatDuration(ms) || "0s" : null };
+}
+
+const PERMS_ROW_PX = 24;
+
+// A helper's own switches, on its window: what it may do comes from the tree
+// above it ("Inherited from <desk>"), and this card only narrows, so only the
+// choices at or below the inherited ones are offered.
+function helperViewPerms(view, d) {
+  const perms = d.info.perms;
+  const ceiling = d.info.ceiling;
+  if (!perms || !ceiling) return null;
+  const f = frameOf()?.frame || null;
+  const hireWord = { off: "Off", helpers: "Helpers" };
+  const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+  const hireOpts = HIRE.filter((o) => HIRE.indexOf(o) <= HIRE.indexOf(ceiling.hire));
+  const talkOpts = TALK.filter((o) => TALK.indexOf(o) <= TALK.indexOf(ceiling.talk));
+  const maxTop = Math.min(MAX_LIMIT, ceiling.max);
+  const id = safeId(d.h.address);
+  const ask = (change) => view.askHelperPerm(d.h.address, change);
+  const from = `Inherited from ${truncate(d.info.from || "its desk", 20)}`;
+  const label = (text) => div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!f, (el) => el.font_family(MONO)).child(f ? text.toUpperCase() : text);
+  const step = (sid, text, to) => stop(div().id(`${sid}-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).border(1).border_color(C.line).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
+    .on_click((_e, cx) => { cx.stop_propagation(); ask({ max: to }); }).child(text));
+  return h_flex().w_full().h(PERMS_ROW_PX).flex_none().gap(8).items_center().overflow_hidden()
+    .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(C.good).when(!!f, (el) => el.font_family(MONO)).child(f ? from.toUpperCase() : from))
+    .child(label("hire"))
+    .child(div().flex_none().child(choices(`hv-hire-${id}`, hireOpts, perms.hire, (o) => hireWord[o], (o) => ask({ hire: o }))))
+    .when(perms.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
+      .child(step("hv-max-dn", "−", Math.max(1, perms.max - 1)))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${perms.max}`))
+      .when(perms.max < maxTop, (x) => x.child(step("hv-max-up", "+", Math.min(maxTop, perms.max + 1))))))
+    .child(label("talk"))
+    .child(div().flex_none().child(choices(`hv-talk-${id}`, talkOpts, perms.talk, (o) => talkWord[o], (o) => ask({ talk: o }))));
 }
 
 function helperViewButtons(view, d) {
@@ -2001,6 +2047,7 @@ export function drawHelperView(view) {
   const note = view.note ? div().flex_none().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note) : null;
   const f = frameOf()?.frame || null;
   const tree = windowTreeView(view, !!f);
+  const permsEl = d.info.perms ? helperViewPerms(view, d) : null;
   if (f === "console") {
     // An elbow down the left, a bar along the top, the card on black.
     return h_flex().id("helper-view").size_full().gap(6).bg(C.bg).text_color(C.ink)
@@ -2009,14 +2056,14 @@ export function drawHelperView(view) {
         .child(div().flex_1().rounded_bl(12).bg(bar(2))))
       .child(v_flex().flex_1().min_w(0).h_full().gap(4)
         .child(h_flex().h(10).flex_none().gap(4).child(div().flex_1().h_full().rounded_r(5).bg(bar(1))).child(div().w(60).flex_none().h_full().rounded(5).bg(bar(3))))
-        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!tree, (el) => el.child(tree)))
+        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)))
         .when(!!note, (el) => el.child(note)));
   }
   let box = v_flex().id("helper-view").size_full().px(12).justify_center().gap(2).bg(C.card).text_color(C.ink);
   if (f === "neon") box = frameBox(box.relative(), 0, C.bg);
   else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
   else box = box.border_b(1).border_color(C.line);
-  return box.child(div().relative().w_full().child(top)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
+  return box.child(div().relative().w_full().child(top)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
 }
 
 function detailCard(model, view) {
@@ -2137,6 +2184,17 @@ function choices(id, options, current, label, pick) {
   }));
 }
 
+// "3 of 6 helpers in use": the desk's one budget, counted over every level of
+// its tree. Agents over it are flagged (or ended, with End extra helpers on),
+// newest first.
+function budgetLine(b) {
+  const noun = (n) => `helper${n === 1 ? "" : "s"}`;
+  const text = b.hire === "off"
+    ? `${b.used} ${noun(b.used)} in use, but hiring is off`
+    : `${b.used} of ${b.max} helpers in use${b.over.length ? `, ${b.over.length} over` : ""}`;
+  return div().text_size(ts("xs")).font_weight(b.over.length ? 700 : 500).text_color(b.over.length || b.hire === "off" ? C.bad : C.soft).child(text);
+}
+
 // What this agent may do: hire helpers (and how many), talk to whom. Saved
 // as labels on its terminal; the last line says what is actually in force,
 // which is "asked" and "watched", never "blocked" (Herdr has no gate).
@@ -2147,6 +2205,7 @@ function permsBlock(person, model, view, id) {
   const outside = typeof view.permsOutside === "function" ? view.permsOutside(person.address) : [];
   const hireWord = { off: "Off", helpers: "Helpers" };
   const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+  const budget = typeof view.budgetOf === "function" ? view.budgetOf(person.address) : null;
   return v_flex().gap(5).mt(4).pt(6).border_t(1).border_color(C.line)
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
     .child(h_flex().gap(8).items_center()
@@ -2158,6 +2217,7 @@ function permsBlock(person, model, view, id) {
         .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${p.max}`))
         .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(MAX_LIMIT, p.max + 1) }, cx); }).child("+"))))))
+    .when(!!budget && (budget.hire !== "off" || budget.used > 0), (el) => el.child(budgetLine(budget)))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
       .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))

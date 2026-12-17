@@ -31,14 +31,14 @@ import { clampThreads, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperTreeSize } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape } from "./draw.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -937,6 +937,7 @@ export default class Office extends View {
     const names = new Map((people || []).map((p) => [p.address, p.name]));
     const byParent = this.helperMap();
     for (const list of byParent.values()) for (const h of list) names.set(h.address, h.name);
+    const eff = this.effective();
     const out = {};
     for (const [parent, list] of byParent) {
       for (const h of list) {
@@ -951,6 +952,10 @@ export default class Office extends View {
           sinceStatus: this.since[h.address] ? this.since[h.address].status : null,
           ask: h.ask,
           notAllowed: h.notAllowed,
+          // What it may do and who that comes from, for its window's switches.
+          perms: eff.get(h.address) ? { ...eff.get(h.address).perms } : null,
+          ceiling: eff.get(h.address) ? { ...eff.get(h.address).ceiling } : null,
+          from: eff.get(h.address) && eff.get(h.address).from ? names.get(eff.get(h.address).from) || eff.get(h.address).from : null,
           // Everything below it, depth first (subtree.js), for its window.
           below: descendants(byParent, h.address).map((d) => ({ address: d.node.address, depth: d.depth, parent: d.node.parent })),
         };
@@ -1092,6 +1097,16 @@ export default class Office extends View {
   // the "Keep" in its peek). Pressed on the helper's window, which then
   // closes: the terminal is in its new tab.
   promoteHelper(address, cx) {
+    // It becomes its own desk and keeps what it inherited as its own record
+    // (and its labels already say so), so the desk it came from no longer
+    // reaches it.
+    if (!demoOn() && !checking()) {
+      const e = this.effective().get(address);
+      if (e && e.depth > 0) {
+        this.recordGrant(address, e.perms);
+        this.effMemo = null;
+      }
+    }
     if (!demoOn()) run("terminal.keep", { terminal: address, place: "tab" });
     this.closeHelperView();
     if (cx) cx.notify();
@@ -1118,7 +1133,7 @@ export default class Office extends View {
     this.helperTheme = theme;
     // The window's height follows the number of tree rows: reopen in place
     // when agents below this helper come or go.
-    const rows = helperTreeSize(this.helperAddress);
+    const rows = helperShape(this.helperAddress);
     if (this.helperRows !== undefined && rows !== this.helperRows) {
       this.helperRows = rows;
       openHelperView(this.helperAddress);
@@ -1146,6 +1161,12 @@ export default class Office extends View {
       }
       cx2.notify();
     });
+  }
+
+  // A switch pressed on a helper's window: the floor owns the records, so it
+  // asks through shared state (watchHelpers applies it, narrowing only).
+  askHelperPerm(address, change) {
+    setShared("office.helperPerm", { address, change, at: Date.now(), n: Math.random() });
   }
 
   // Allow is the floor's to record (its storage keeps the card's grants), so
@@ -1733,16 +1754,42 @@ export default class Office extends View {
     return this.settled(address).extra;
   }
 
-  // The labels settled against the card's record. The demo floor, and a
-  // floor that has not seeded its record yet, take the labels at their word.
-  settled(address) {
-    const t = terminals().find((x) => x.address === address);
+  // Terminals that have a pane: each is a desk, the top of its own tree (a
+  // promoted helper too), whatever its parent link says.
+  deskSet() {
+    return new Set((panes() || []).map((p) => p && p.terminal).filter(Boolean));
+  }
+
+  // The switches in force for every live terminal (permissions.js
+  // effectiveAll), kept for a moment because the floor asks once per desk
+  // per draw. The demo floor, and a floor that has not seeded its record
+  // yet, take the labels at their word.
+  effective() {
+    const now = Date.now();
+    if (this.effMemo && now - this.effMemo.at < 400) return this.effMemo.map;
     const grants = demoOn() ? null : cardGrants();
-    if (!grants) {
+    const map = effectiveAll(terminals(), grants, { desks: this.deskSet() });
+    this.effMemo = { at: now, map };
+    return map;
+  }
+
+  // One terminal's switches settled against the card's record and, for a
+  // helper, against the tree above it. `nested` is true for a helper, whose
+  // card may only narrow (`ceiling`).
+  settled(address) {
+    const e = this.effective().get(address);
+    if (!e) {
+      const t = terminals().find((x) => x.address === address);
       const perms = readPerms(t && t.labels);
-      return { perms, said: perms, extra: [] };
+      return { perms, said: perms, extra: [], ceiling: null, from: null, nested: false };
     }
-    return settle(t && t.labels, cardRecord(grants, t));
+    return { perms: e.perms, said: e.said, extra: e.extra, ceiling: e.depth > 0 ? e.ceiling : null, from: e.from, root: e.root, nested: e.depth > 0 };
+  }
+
+  // The desk's budget for its card: how many agents are in use below it, at
+  // any depth, of how many it may have, and how many are over.
+  budgetOf(address) {
+    return treeBudget(terminals(), demoOn() ? null : cardGrants(), address, { desks: this.deskSet() });
   }
 
   // Note the person's choice on the card: an agent's permissions, or (with
@@ -1760,24 +1807,43 @@ export default class Office extends View {
     saveGrants(grants);
   }
 
+  // A helper's card narrowed some of its switches: keep only those fields in
+  // its own record, so the rest keeps following the tree above it.
+  recordNarrow(address, limits) {
+    if (demoOn() || checking()) return;
+    const t = terminals().find((x) => x.address === address);
+    const grants = { ...(cardGrants() || seedGrants(terminals())) };
+    grants[address] = recordLimits(t, cardRecord(grants, t), limits);
+    saveGrants(grants);
+  }
+
   // The card's Hire / Talk switches. Records the choice, writes the labels
   // where they differ from it, then (with sending on, and never into an
   // agent that is waiting on the person) tells the agent in one line what
   // changed from what its labels said.
   setPerm(address, change, cx) {
-    const { perms, said } = this.settled(address);
+    const { perms, said, ceiling, nested } = this.settled(address);
     const before = { ...perms, ...(this.permPending && this.permPending.get(address) || {}) };
-    const after = { ...before, ...change };
+    let after = { ...before, ...change };
     if (!this.permPending) this.permPending = new Map();
+    // A helper's card only narrows: never past what the tree above it allows.
+    if (nested && ceiling) after = clampPerms(after, ceiling);
     this.permPending.set(address, after);
-    this.recordGrant(address, after);
+    if (nested) {
+      const limits = {};
+      for (const k of Object.keys(change)) if (after[k] !== undefined) limits[k] = after[k];
+      this.recordNarrow(address, limits);
+    } else {
+      this.recordGrant(address, after);
+    }
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
     cx.spawn(async (cx2) => {
       const args = [];
-      if (after.hire !== said.hire) args.push(`${LABEL.hire}=${after.hire}`);
-      if (after.max !== said.max) args.push(`${LABEL.max}=${after.max}`);
-      if (after.talk !== said.talk) args.push(`${LABEL.talk}=${after.talk}`);
+      // A helper's labels are always the full effective set (labels follow the tree).
+      if (nested || after.hire !== said.hire) args.push(`${LABEL.hire}=${after.hire}`);
+      if (nested || after.max !== said.max) args.push(`${LABEL.max}=${after.max}`);
+      if (nested || after.talk !== said.talk) args.push(`${LABEL.talk}=${after.talk}`);
       let ok = true;
       if (args.length) {
         try {
@@ -1864,9 +1930,25 @@ export default class Office extends View {
         grants = cardGrants();
       }
     }
-    this.violations = violations(list, grants || undefined);
+    // A switch pressed on a helper's window (askHelperPerm).
+    const want = shared("office.helperPerm");
+    if (want && typeof want.address === "string" && want.n !== this.lastPermAsk) {
+      this.lastPermAsk = want.n;
+      if (Date.now() - (want.at || 0) < 30000 && want.change && typeof want.change === "object") {
+        this.setPerm(want.address, want.change, cx);
+        this.effMemo = null;
+      }
+    }
+    const desks = this.deskSet();
+    this.violations = violations(list, grants || undefined, { desks });
+    // Labels follow the tree: each helper's labels say what it may do now, so
+    // an agent reading hc get $HC_TERMINAL_ID sees the truth. A few per tick,
+    // and a failed write waits half a minute before it is tried again.
+    if (grants) this.syncHelperLabels(list, grants, desks, cx);
     if (shared("office.enforce") !== "end" || !this.violations.size) return;
-    const byLabels = violations(list);
+    // Ended only when the labels, taken at their word, agree it is a violation:
+    // an agent that labelled itself into a bigger budget is flagged, never ended.
+    const byLabels = violations(list, undefined, { desks });
     if (!this.ended) this.ended = new Set();
     for (const [address, reason] of this.violations) {
       if (this.ended.has(address) || !byLabels.has(address)) continue;
@@ -1875,6 +1957,25 @@ export default class Office extends View {
         try { await hc(["kill", String(address)]); } catch { /* already gone */ }
         try { await hc(["rm", String(address)]); } catch { /* already gone */ }
         this.note = `Ended a helper: ${reason}.`;
+        cx2.notify();
+      });
+    }
+  }
+
+  syncHelperLabels(list, grants, desks, cx) {
+    if (!this.labelTry) this.labelTry = new Map();
+    const now = Date.now();
+    let started = 0;
+    for (const { address, args } of labelPlan(list, grants, { desks })) {
+      if (started >= 3) break;
+      const key = args.join(" ");
+      const last = this.labelTry.get(address);
+      if (last && last.key === key && now - last.at < 30000) continue;
+      if (this.permPending && this.permPending.has(address)) continue;
+      this.labelTry.set(address, { key, at: now });
+      started++;
+      cx.spawn(async (cx2) => {
+        try { await hc(["label", String(address), ...args]); } catch { /* tried again later */ }
         cx2.notify();
       });
     }

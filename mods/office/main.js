@@ -903,7 +903,8 @@ export default class Office extends View {
       out.set(parent, list.map((h) => {
         const look = helperCast(h.address, taken);
         taken.add(look.id);
-        const status = officeStatus(h.status);
+        // No agent status at all is a plain terminal: a "shell", as on the floor.
+        const status = h.status ? officeStatus(h.status) : "shell";
         const seen = this.since[h.address];
         if (!seen || seen.status !== status) this.since[h.address] = { status, at: now, assumed: !seen };
         const read = this.heads.get(h.address);
@@ -951,7 +952,7 @@ export default class Office extends View {
           ask: h.ask,
           notAllowed: h.notAllowed,
           // Everything below it, depth first (subtree.js), for its window.
-          below: descendants(byParent, h.address).map((d) => ({ address: d.node.address, depth: d.depth })),
+          below: descendants(byParent, h.address).map((d) => ({ address: d.node.address, depth: d.depth, parent: d.node.parent })),
         };
       }
     }

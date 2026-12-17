@@ -80,3 +80,33 @@ export function subtreeRank(helper, children, commandOf = null, cap = DEPTH_CAP)
   }
   return best;
 }
+
+// Connector lines for a depth-first list of [{ address, depth, parent }]
+// (descendants() order, depth 1 = a direct child of the root). For each entry:
+//   guides: one item per level 1..depth. Levels above the last say whether a
+//           line passes through ("pass": an ancestor at that level has a later
+//           sibling) or not ("none"). The last level is "tee" when the entry
+//           has a later sibling, else "elbow".
+//   of:     the parent's address when the row above is not that parent and the
+//           entry is deeper than 1, so a reader can tell whose helper it is.
+export function layoutTree(entries) {
+  const list = entries || [];
+  const laterSibling = (i) => {
+    for (let j = i + 1; j < list.length; j++) {
+      if (list[j].depth < list[i].depth) return false;
+      if (list[j].depth === list[i].depth) return true;
+    }
+    return false;
+  };
+  const latest = [];
+  return list.map((e, i) => {
+    latest[e.depth] = i;
+    const guides = [];
+    for (let level = 1; level < e.depth; level++) {
+      guides.push(latest[level] !== undefined && laterSibling(latest[level]) ? "pass" : "none");
+    }
+    guides.push(laterSibling(i) ? "tee" : "elbow");
+    const above = i > 0 ? list[i - 1].address : null;
+    return { ...e, guides, of: e.depth > 1 && e.parent && above !== e.parent ? e.parent : null };
+  });
+}

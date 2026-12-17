@@ -22,7 +22,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
-import { descendants } from "./subtree.js";
+import { descendants, layoutTree } from "./subtree.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -1756,18 +1756,50 @@ const helperPose = (h) => (h.status === "blocked" ? "hand" : helperBusy(h) ? "ty
 const helperWord = (h) => (h.status === "blocked" ? "NEEDS YOU" : helperBusy(h) ? "BUSY" : statusOf(h.status).label);
 const helperColor = (h) => (h.status === "blocked" ? statusOf("blocked").fg : helperBusy(h) ? statusOf("working").fg : C.dim);
 
-// One row of a helper tree: its name, status and how long, indented by depth.
-// A click shows that helper's own window (drawHelperView).
+// One row of a helper tree, built like a person on the floor: its sprite, its
+// name, what it is doing (BUSY, NEEDS YOU, DONE, IDLE, SHELL for a plain
+// terminal) and for how long, a chevron at the right. Nesting is drawn as
+// thin connector lines (e.guides, subtree.js layoutTree) plus the indent, and
+// a row whose parent is not the row above says "of <parent>". A click shows
+// that helper's own window (drawHelperView).
+const TREE_ROW_PX = 24;
+const TREE_HEAD_PX = 18;
+const TREE_GUT = 14;
+
 function treeRow(e, view, mono = false) {
-  const word = mono ? helperWord(e).toUpperCase() : helperWord(e);
-  return stop(h_flex().id(`trow-${safeId(e.address)}`).h(20).flex_none().pl(4 + (e.depth - 1) * 14).pr(4).gap(6).items_center().rounded(4).cursor_pointer()
-    .hover((s) => s.bg(C.chip))
+  const f = frameOf()?.frame || null;
+  const line = f ? alpha(bar(0), "99") : C.dim;
+  const hover = f ? alpha(bar(0), "26") : C.chip;
+  const word = helperWord(e);
+  const depth = e.guides.length;
+  const lines = [];
+  e.guides.forEach((g, i) => {
+    const x = 4 + TREE_GUT * i + 7;
+    if (g === "pass") lines.push(div().absolute().left(x).top(0).w(1).h(TREE_ROW_PX).bg(line));
+    else if (g === "tee" || g === "elbow") {
+      lines.push(div().absolute().left(x).top(0).w(1).h(g === "tee" ? TREE_ROW_PX : TREE_ROW_PX / 2).bg(line));
+      lines.push(div().absolute().left(x).top(TREE_ROW_PX / 2).w(TREE_GUT - 5).h(1).bg(line));
+    }
+  });
+  const nameText = truncate(e.name, 16);
+  return stop(h_flex().id(`trow-${safeId(e.address)}`).relative().w_full().h(TREE_ROW_PX).flex_none().pl(4 + TREE_GUT * depth + 3).pr(6).gap(6).items_center().rounded(4).cursor_pointer()
+    .hover((x) => x.bg(hover))
     .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(e.address, cx); })
-    .child(div().flex_none().text_size(ts("xs")).text_color(C.dim).child("↳"))
-    .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(C.ink).when(mono, (el) => el.font_family(MONO))
-      .child(mono ? truncate(e.name, 18).toUpperCase() : truncate(e.name, 18)))
-    .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(helperColor(e)).when(mono, (el) => el.font_family(MONO)).child(word))
-    .child(div().flex_none().w(34).flex().justify_end().text_size(ts("xs")).text_color(C.dim).when(mono, (el) => el.font_family(MONO)).child(e.forText || "")));
+    .children(lines)
+    .child(image(art(`${e.cast}-${helperPose(e)}`)).flex_none().w(14).h(17))
+    .child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(C.ink).when(mono, (el) => el.font_family(MONO)).child(mono ? nameText.toUpperCase() : nameText))
+    .when(!!e.ofName, (el) => el.child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(mono, (x) => x.font_family(MONO)).child(mono ? `OF ${truncate(e.ofName, 10).toUpperCase()}` : `of ${truncate(e.ofName, 10)}`)))
+    .child(div().flex_1().min_w(0))
+    .child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(helperColor(e)).when(mono, (el) => el.font_family(MONO)).child(word))
+    .child(div().flex_none().w(34).flex().justify_end().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(mono, (el) => el.font_family(MONO)).child(e.forText || ""))
+    .child(div().flex_none().text_size(ts("md")).text_color(C.soft).child("›")));
+}
+
+// Entries for treeRow from a depth-first list of { address, depth, parent, name,
+// cast, status, command, forText }.
+function treeEntries(list, rootAddress) {
+  const names = new Map(list.map((e) => [e.address, e.name]));
+  return layoutTree(list).map((e) => ({ ...e, ofName: e.of && e.of !== rootAddress ? names.get(e.of) || e.of : null }));
 }
 
 // Below this many rows the whole tree shows in the card; above it only the
@@ -1777,7 +1809,7 @@ const CARD_TREE_ROWS = 8;
 // The helpers section of an agent's card: one row each; a row shows that
 // helper's terminal and card (drawHelperView). What is below a helper hangs
 // under it, indented, while the tree is short.
-function helperRows(helpers, view, byParent = null) {
+function helperRows(helpers, view, byParent = null, ownerName = "") {
   const below = (h) => (byParent ? descendants(byParent, h.address) : []);
   const total = helpers.length + helpers.reduce((n, h) => n + below(h).length, 0);
   const open = total <= CARD_TREE_ROWS;
@@ -1795,10 +1827,13 @@ function helperRows(helpers, view, byParent = null) {
         .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
         .child(div().text_size(ts("xs")).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
       .child(div().text_size(ts("xs")).text_color(C.dim).child("›"))));
-    if (open) for (const { node, depth } of sub) rows.push(treeRow({ ...node, depth: depth + 0, forText: formatDuration(node.statusMs) || "0s" }, view));
+    if (open) {
+      const list = sub.map(({ node, depth }) => ({ ...node, depth, forText: formatDuration(node.statusMs) || "0s" }));
+      for (const e of treeEntries(list, h.address)) rows.push(treeRow(e, view));
+    }
   }
   return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`${ownerName ? `helpers of ${truncate(ownerName, 16)}` : "helpers"} · ${helpers.length}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
     .children(rows);
 }
 
@@ -1821,9 +1856,8 @@ function helperViewLook() {
 }
 
 // What is below a helper, for its window: the floor publishes the addresses
-// (depth first, with depth), the status is read live here. At most
+// (depth first, with depth and parent), the status is read live here. At most
 // WINDOW_TREE_ROWS rows, then a "+N more" line.
-const TREE_ROW_PX = 20;
 const WINDOW_TREE_ROWS = 5;
 
 function windowTree(address) {
@@ -1831,29 +1865,48 @@ function windowTree(address) {
   const list = (infos[address] && infos[address].below) || [];
   const live = new Map(terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
   const out = [];
-  for (const { address: a, depth } of list) {
+  for (const { address: a, depth, parent } of list) {
     const t = live.get(a);
     const info = infos[a];
     if (!t || !info) continue;
-    const status = officeStatus(t.status);
+    // A terminal with no agent status is a plain shell (the floor says so too).
+    const status = t.status ? officeStatus(t.status) : "shell";
     const ms = info.since && info.sinceStatus === status ? Date.now() - info.since : null;
-    out.push({ address: a, depth, status, command: info.command || null, name: info.name || t.name || t.program?.name || a, forText: ms != null ? formatDuration(ms) || "0s" : "" });
+    out.push({
+      address: a, depth, parent, status, command: info.command || null,
+      cast: info.cast || castByIndex(castIndex(a)).id,
+      name: info.name || t.name || t.program?.name || a,
+      forText: ms != null ? formatDuration(ms) || "0s" : "",
+    });
   }
   return out;
 }
 
+// The rows the window shows, with its "+N more" line counted as one.
 export function helperTreeSize(address) {
   const n = windowTree(address).length;
   return n ? Math.min(n, WINDOW_TREE_ROWS) + (n > WINDOW_TREE_ROWS ? 1 : 0) : 0;
+}
+
+// The tree's height in the card block, in the block's own (unscaled) pixels:
+// the mod draws everything at K, so the rows are K times their nominal size.
+function treeBlockPx(address) {
+  const n = windowTree(address).length;
+  if (!n) return 0;
+  const rows = Math.min(n, WINDOW_TREE_ROWS);
+  return Math.ceil((TREE_HEAD_PX + rows * TREE_ROW_PX + (n > WINDOW_TREE_ROWS ? TREE_HEAD_PX : 0) + 10) * K);
 }
 
 function windowTreeView(view, mono) {
   const all = windowTree(view.helperAddress);
   if (!all.length) return null;
   const shown = all.length > WINDOW_TREE_ROWS ? all.slice(0, WINDOW_TREE_ROWS) : all;
+  const owner = ((shared("office.helpers") || {})[view.helperAddress] || {}).name || view.helperAddress;
+  const head = `Helpers of ${truncate(owner, 20)} · ${all.length}`;
   return v_flex().w_full().flex_none().mt(2).pt(2).border_t(1).border_color(C.line)
-    .children(shown.map((e) => treeRow(e, view, mono)))
-    .when(all.length > shown.length, (el) => el.child(div().h(TREE_ROW_PX).pl(8).text_size(ts("xs")).text_color(C.dim).child(`+${all.length - shown.length} more below`)));
+    .child(h_flex().h(TREE_HEAD_PX).items_center().px(4).text_size(ts("xs")).font_weight(700).text_color(C.dim).when(mono, (el) => el.font_family(MONO)).child(mono ? head.toUpperCase() : head))
+    .children(treeEntries(shown, view.helperAddress).map((e) => treeRow(e, view, mono)))
+    .when(all.length > shown.length, (el) => el.child(div().h(TREE_HEAD_PX).pl(8).text_size(ts("xs")).text_color(C.dim).when(mono, (x) => x.font_family(MONO)).child(`+${all.length - shown.length} more helpers below`)));
 }
 
 export function openHelperView(address) {
@@ -1868,7 +1921,7 @@ export function openHelperView(address) {
     padding: look.pad,
     gap: look.gap,
     children: [
-      { type: "block", size: { px: HELPER_CARD_PX + (helperTreeSize(address) ? helperTreeSize(address) * TREE_ROW_PX + 8 : 0) }, content: { mod: "office", props: { role: "helper", terminal: address } } },
+      { type: "block", size: { px: HELPER_CARD_PX + treeBlockPx(address) }, content: { mod: "office", props: { role: "helper", terminal: address } } },
       term,
     ],
   };
@@ -1884,7 +1937,7 @@ function helperViewData(view) {
   const t = terminals().find((x) => x && x.address === address) || null;
   const h = {
     address,
-    status: officeStatus(t ? t.status : null),
+    status: t && !t.status ? "shell" : officeStatus(t ? t.status : null),
     command: info.command || null,
     cast: info.cast || castByIndex(castIndex(address)).id,
     name: info.name || (t && (t.name || t.program?.name)) || address,
@@ -1999,7 +2052,7 @@ function detailCard(model, view) {
         .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
-    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view, model.helpers)))
+    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view, model.helpers, person.name)))
     .child(exitRow(person, helpers, view, id))
     .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
 }

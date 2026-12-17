@@ -1,6 +1,6 @@
 # Plan: agents that hire and talk, when their card allows it
 
-Status: draft for review. Not built.
+Status: hire, talk, watching and the label record are built. Inheritance down the helper tree (below) is the current rule.
 
 ## What we want
 
@@ -32,9 +32,23 @@ Each agent's permissions are labels on its terminal, written by the office when 
 | --- | --- | --- |
 | `office.hire` | `off` (default), `helpers` | may start helpers with `hc run` |
 | `office.hire_max` | number, default `3` | how many live helpers at once |
-| `office.talk` | `off` (default), `family`, `space`, `all` | who it may message: nobody, its parent and helpers, agents in its space, anyone |
+| `office.talk` | `off` (default), `family`, `space`, `all` | who it may message: nobody, its whole tree (desk and every helper), agents in its space, anyone |
 
-Labels are the right store because the agent itself can read them, every Herdr client sees the same values, and helpers inherit nothing by accident: a helper starts with no labels, so it can neither hire nor talk beyond reporting to its parent until someone allows it. Reporting back to the parent with `hc send` is always allowed, since that is how a helper finishes its job; `family` widens that to its siblings.
+Labels are the right store because the agent itself can read them, every Herdr client sees the same values, and they survive a window restart. Reporting back to the parent with `hc send` is always allowed, since that is how a helper finishes its job.
+
+### Inheritance down the tree
+
+The first version gave every terminal its own switches, defaulting to off, so a helper's own helper was flagged even when the desk at the top allowed hiring. The rule now is that the switches belong to a tree. A desk, meaning an agent with a pane or one with no parent, has its own card record. A helper has no record of its own unless its card narrowed something. Its effective switches come from its nearest ancestor, live, so changing the desk applies all the way down at once, revoking too.
+
+A helper's card may only narrow. It can turn hiring off, lower the limit or reduce talk, never widen past what is above it, and it shows "Inherited from <desk>" with only the narrower choices. The card keeps just the fields it narrowed, so the switches it left alone keep following the desk. Labels follow: the office writes each helper's effective values to `office.hire`, `office.hire_max` and `office.talk`, rewrites them when the tree changes, and treats a label that claims more than the helper inherits as a grant outside the card, which is named and not counted. Promoting a helper to a desk records what it had inherited as its own switches, and it becomes the root of its own tree.
+
+### One budget per tree
+
+The desk's "up to N" counts every live agent below it at any depth, not N per level. A helper whose card narrowed its limit has the same kind of budget for its own subtree, and an agent with hire off may have none below it. The budget is spent oldest first, by terminal creation time, so the agents over it are the newest. They are flagged, or ended when enforce is end. A helper the person kept is not counted. The depth cap of 6 levels below a desk still applies, and an agent deeper than that is over the limit whatever the number. The desk's card shows "N of M helpers in use".
+
+### Talk: family is the whole tree
+
+`family` means the desk, every helper and every level under it, so research helpers can report sideways to each other and to the desk. `space` and `all` are unchanged. The delivery check that flags a mention outside the sender's talk setting needs to know the tree for this: it compares the sender's and the target's desk (the top ancestor), not just whether they share a parent.
 
 ### Layer 1: tell the agent
 
@@ -90,7 +104,7 @@ Notices type into a real agent's input. They are only sent with `send` on, only 
 
 Labels can drift, because a person or an agent can change them directly with `hc label`, including an agent granting itself permission. The office keeps its own record of what the person set on each card (local storage, keyed by terminal address and creation time) and settles the labels against it: a label that grants more than the card is not counted, is named on the card with Keep / Undo, and helpers started under it are flagged (never auto-ended, since the grant may be the person's own from another client). That makes a self-grant visible and stops it from excusing helpers, but only layer 3 prevents the agent acting on it.
 
-Hiring can run away, since a helper allowed to hire can start more helpers. `hire_max` caps each agent, and helpers start with no permissions, so every level of a chain needs the person's say-so.
+Hiring can run away, since a helper allowed to hire can start more helpers. One budget per tree caps the total across every level, and the depth cap stops a chain from growing without end.
 
 ## Open questions
 

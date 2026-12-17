@@ -22,6 +22,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
+import { descendants } from "./subtree.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -1548,8 +1549,24 @@ function monitorText(person, id) {
 const HELPERS_SHOWN = 3;
 
 function helperState(helper) {
-  const st = officeStatus(helper.status);
+  // Stands for its subtree: a working or blocked agent below lifts it.
+  const st = helper.lift === "blocked" ? "blocked" : officeStatus(helper.status);
+  if (helper.lift === "working" && st !== "working") return { st, busy: true };
   return { st, busy: st === "working" || (!!helper.command && st !== "blocked" && st !== "done") };
+}
+
+// "+N": how many agents are below this helper (its helpers, and theirs). A
+// solid pill on the sprite's shoulder, in the frame's own colours, so it is not
+// taken for the "+N" of hidden helpers, which is plain text in the name strip
+// under the third helper.
+function belowBadge(n) {
+  const f = frameOf()?.frame || null;
+  const base = div().absolute().top(-5).left(20).h(12).min_w(16).px(3).flex().items_center().justify_center().whitespace_nowrap()
+    .font_family(MONO).text_size(8).font_weight(800).tooltip(`${n} agent${n === 1 ? "" : "s"} below it`);
+  if (f === "neon") return base.border(1).border_color(bar(1)).bg(C.bg).text_color(bar(1));
+  if (f === "crt") return base.rounded(2).border(1).border_color(bar(0)).bg("#000000").text_color(bar(0));
+  if (f === "console") return base.rounded(6).bg(bar(0)).text_color("#000000");
+  return base.rounded(6).bg(C.ink).text_color(C.bg);
 }
 
 function helperBlob(helper, i, view, more = 0) {
@@ -1575,6 +1592,7 @@ function helperBlob(helper, i, view, more = 0) {
       .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
         .child(truncate(label, more > 0 ? 6 : 10) + (more > 0 ? ` +${more}` : "")))))
+    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below).child(`+${helper.below}`)))
     .when(st === "blocked", (el) => el.child(div().absolute().top(-12).left(11).text_size(12).font_weight(800).text_color(statusOf("blocked").fg).child("!")))
     // Started against its parent's permissions: a red ring and a tag.
     .when(!!helper.notAllowed, (el) => el
@@ -1732,22 +1750,50 @@ const helperPose = (h) => (h.status === "blocked" ? "hand" : helperBusy(h) ? "ty
 const helperWord = (h) => (h.status === "blocked" ? "NEEDS YOU" : helperBusy(h) ? "BUSY" : statusOf(h.status).label);
 const helperColor = (h) => (h.status === "blocked" ? statusOf("blocked").fg : helperBusy(h) ? statusOf("working").fg : C.dim);
 
+// One row of a helper tree: its name, status and how long, indented by depth.
+// A click shows that helper's own window (drawHelperView).
+function treeRow(e, view, mono = false) {
+  const word = mono ? helperWord(e).toUpperCase() : helperWord(e);
+  return stop(h_flex().id(`trow-${safeId(e.address)}`).h(20).flex_none().pl(4 + (e.depth - 1) * 14).pr(4).gap(6).items_center().rounded(4).cursor_pointer()
+    .hover((s) => s.bg(C.chip))
+    .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(e.address, cx); })
+    .child(div().flex_none().text_size(ts("xs")).text_color(C.dim).child("↳"))
+    .child(div().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(C.ink).when(mono, (el) => el.font_family(MONO))
+      .child(mono ? truncate(e.name, 18).toUpperCase() : truncate(e.name, 18)))
+    .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(helperColor(e)).when(mono, (el) => el.font_family(MONO)).child(word))
+    .child(div().flex_none().w(34).flex().justify_end().text_size(ts("xs")).text_color(C.dim).when(mono, (el) => el.font_family(MONO)).child(e.forText || "")));
+}
+
+// Below this many rows the whole tree shows in the card; above it only the
+// first level does, each row saying how many are below it.
+const CARD_TREE_ROWS = 8;
+
 // The helpers section of an agent's card: one row each; a row shows that
-// helper's terminal and card (drawHelperView).
-function helperRows(helpers, view) {
-  return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
-    .children(helpers.map((h) => stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
+// helper's terminal and card (drawHelperView). What is below a helper hangs
+// under it, indented, while the tree is short.
+function helperRows(helpers, view, byParent = null) {
+  const below = (h) => (byParent ? descendants(byParent, h.address) : []);
+  const total = helpers.length + helpers.reduce((n, h) => n + below(h).length, 0);
+  const open = total <= CARD_TREE_ROWS;
+  const rows = [];
+  for (const h of helpers) {
+    const sub = below(h);
+    rows.push(stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(C.chip))
       .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(h.address, cx); })
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
-        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child(h.command ? truncate(h.command, 22) : "—")))
+        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child((h.command ? truncate(h.command, open || !sub.length ? 22 : 14) : "—") + (!open && sub.length ? `  +${sub.length} below` : ""))))
       .child(v_flex().items_end()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
         .child(div().text_size(ts("xs")).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child("›")))));
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("›"))));
+    if (open) for (const { node, depth } of sub) rows.push(treeRow({ ...node, depth: depth + 0, forText: formatDuration(node.statusMs) || "0s" }, view));
+  }
+  return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
+    .children(rows);
 }
 
 // A helper's window: its card on top of its live terminal, shown at once by
@@ -1768,6 +1814,42 @@ function helperViewLook() {
   return { bg: C.card, border: C.line, term: null, pad: 0, gap: 0 };
 }
 
+// What is below a helper, for its window: the floor publishes the addresses
+// (depth first, with depth), the status is read live here. At most
+// WINDOW_TREE_ROWS rows, then a "+N more" line.
+const TREE_ROW_PX = 20;
+const WINDOW_TREE_ROWS = 5;
+
+function windowTree(address) {
+  const infos = shared("office.helpers") || {};
+  const list = (infos[address] && infos[address].below) || [];
+  const live = new Map(terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
+  const out = [];
+  for (const { address: a, depth } of list) {
+    const t = live.get(a);
+    const info = infos[a];
+    if (!t || !info) continue;
+    const status = officeStatus(t.status);
+    const ms = info.since && info.sinceStatus === status ? Date.now() - info.since : null;
+    out.push({ address: a, depth, status, command: info.command || null, name: info.name || t.name || t.program?.name || a, forText: ms != null ? formatDuration(ms) || "0s" : "" });
+  }
+  return out;
+}
+
+export function helperTreeSize(address) {
+  const n = windowTree(address).length;
+  return n ? Math.min(n, WINDOW_TREE_ROWS) + (n > WINDOW_TREE_ROWS ? 1 : 0) : 0;
+}
+
+function windowTreeView(view, mono) {
+  const all = windowTree(view.helperAddress);
+  if (!all.length) return null;
+  const shown = all.length > WINDOW_TREE_ROWS ? all.slice(0, WINDOW_TREE_ROWS) : all;
+  return v_flex().w_full().flex_none().mt(2).pt(2).border_t(1).border_color(C.line)
+    .children(shown.map((e) => treeRow(e, view, mono)))
+    .when(all.length > shown.length, (el) => el.child(div().h(TREE_ROW_PX).pl(8).text_size(ts("xs")).text_color(C.dim).child(`+${all.length - shown.length} more below`)));
+}
+
 export function openHelperView(address) {
   const look = helperViewLook();
   const term = { type: "block", content: { terminal: address } };
@@ -1780,7 +1862,7 @@ export function openHelperView(address) {
     padding: look.pad,
     gap: look.gap,
     children: [
-      { type: "block", size: { px: HELPER_CARD_PX }, content: { mod: "office", props: { role: "helper", terminal: address } } },
+      { type: "block", size: { px: HELPER_CARD_PX + (helperTreeSize(address) ? helperTreeSize(address) * TREE_ROW_PX + 8 : 0) }, content: { mod: "office", props: { role: "helper", terminal: address } } },
       term,
     ],
   };
@@ -1859,6 +1941,7 @@ export function drawHelperView(view) {
     .child(helperViewButtons(view, d));
   const note = view.note ? div().flex_none().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note) : null;
   const f = frameOf()?.frame || null;
+  const tree = windowTreeView(view, !!f);
   if (f === "console") {
     // An elbow down the left, a bar along the top, the card on black.
     return h_flex().id("helper-view").size_full().gap(6).bg(C.bg).text_color(C.ink)
@@ -1867,14 +1950,14 @@ export function drawHelperView(view) {
         .child(div().flex_1().rounded_bl(12).bg(bar(2))))
       .child(v_flex().flex_1().min_w(0).h_full().gap(4)
         .child(h_flex().h(10).flex_none().gap(4).child(div().flex_1().h_full().rounded_r(5).bg(bar(1))).child(div().w(60).flex_none().h_full().rounded(5).bg(bar(3))))
-        .child(h_flex().flex_1().min_h(0).px(10).items_center().rounded(10).bg(CONSOLE_BLACK).child(top))
+        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!tree, (el) => el.child(tree)))
         .when(!!note, (el) => el.child(note)));
   }
   let box = v_flex().id("helper-view").size_full().px(12).justify_center().gap(2).bg(C.card).text_color(C.ink);
   if (f === "neon") box = frameBox(box.relative(), 0, C.bg);
   else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
   else box = box.border_b(1).border_color(C.line);
-  return box.child(div().relative().w_full().child(top)).when(!!note, (el) => el.child(note));
+  return box.child(div().relative().w_full().child(top)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
 }
 
 function detailCard(model, view) {
@@ -1910,7 +1993,7 @@ function detailCard(model, view) {
         .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
-    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view)))
+    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view, model.helpers)))
     .child(exitRow(person, helpers, view, id))
     .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
 }

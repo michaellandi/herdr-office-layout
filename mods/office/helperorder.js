@@ -24,9 +24,11 @@ export function helperRank(helper, command = null) {
 }
 
 // `commandOf(address)` gives what a helper runs, if known. Returns a new list.
-export function orderHelpers(list, commandOf = null) {
+// `rankOf(helper)`, if given, replaces the helper's own rank (subtree.js ranks
+// a helper by the most active agent below it).
+export function orderHelpers(list, commandOf = null, rankOf = null) {
   return (list || [])
-    .map((h, i) => ({ h, i, rank: helperRank(h, commandOf ? commandOf(h.address) : h && h.command) }))
+    .map((h, i) => ({ h, i, rank: rankOf ? rankOf(h) : helperRank(h, commandOf ? commandOf(h.address) : h && h.command) }))
     .sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
       const ca = Number.isFinite(a.h.created) ? a.h.created : null;

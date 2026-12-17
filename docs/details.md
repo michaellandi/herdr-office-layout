@@ -50,6 +50,18 @@ A card lists its agent's helpers (name, command, status, how long). Click one th
 
 In front of a desk stand up to three helpers, the most active first: one that needs you, then busy ones (working, or running a command), then done, then the rest. Within each group they keep the order they started in, so a helper only moves when its status changes, and the ones left out (the **+N**) are the least active.
 
+## Agent graph
+
+The rail's **Graph** button, next to **Threads**, opens a Herdr window (key `office-graph`; one at a time, a second press reopens it in place) that draws every live agent:
+
+- **Trees.** Each desk is the root of a tree; its helpers hang below it, their helpers below them, joined by elbow lines. Desks are grouped by machine (this computer first, then each machine by the name Herdr gives it) and then by space, each group with a small label. Machines sit one under the other, or side by side when that fits the window better. A helper whose parent has ended, or one caught in a loop of parents, is the top of its own tree in a "no desk" group, so nobody live is left out.
+- **Nodes.** An agent's floor sprite in a ring of its status colour, its name, and its status (NEEDS YOU, BUSY, DONE, IDLE, SHELL) with how long. A desk sits on a small desk with a heavier frame and carries its tree's budget ("7 of 6 helpers", red when over). A helper started against the hire rules, or over its desk's budget, has a red frame and a **not allowed** or **over budget** tag. Hover a node for its name, status and time.
+- **Clicks.** A helper opens its own window, as on the floor. A desk focuses its terminal, as a click on the floor does; a double-click also opens its card on the floor.
+- **Folding.** A node with helpers has a small chevron on its bottom edge: it folds the subtree away, and a folded node shows how many are under it. Folds are kept in the shared document `office.graph.collapsed`.
+- **Size.** The window scrolls when the graph is bigger than it. **Fit** shrinks the graph to fit (never above full size); **1:1** goes back. Positions never depend on status: children are in the order they started, so a node changing status moves nobody, and a new helper lands to the right of its siblings.
+
+The layout is `mods/office/graph-layout.js` (pure, tested in `scripts/check-logic.js`); the drawing is `mods/office/graph.js`.
+
 ## Header and rail
 
 - The header has the space button, the **◐** look menu and the desks list (every desk, click one to focus it). The space button opens a list of spaces with their shortcuts: click one to switch, ✎ to rename it (Herdr's prompt, filled in with its name; empty goes back to its folder name), **archive** to put it away (its tabs are settled and the office stops drawing it, but its terminals keep running; it comes back by itself if an agent there needs you), and **+ New space** to start one with a name. Archived spaces are listed under **Archived** with the days left: **restore** brings one back as it was, **delete** closes it now (Herdr asks first). After 30 days an archived space is closed for good, ending its terminals; the notice comes once it is really gone, and a close that fails is tried again a minute later. An agent waiting on you wins over expiry: the space comes back instead of closing. If one of its tabs has been shown again (say from another layout) it is no longer treated as archived and is never closed. New spaces start in the header block's `spaceFolder` prop when it is set (`"props": { "role": "header", "spaceFolder": "/Users/you/workspace" }`), else in the focused terminal's folder.

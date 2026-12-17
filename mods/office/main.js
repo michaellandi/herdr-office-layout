@@ -39,6 +39,7 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape } from "./draw.js";
+import { initGraph, drawGraph, openGraphWindow } from "./graph.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -286,6 +287,8 @@ export default class Office extends View {
       // terminal gives it the keys.
       return;
     }
+    // The Agent Graph window (graph.js).
+    if (this.role === "graph") return initGraph(this, cx);
     if (checking()) return;
 
     // One listener. office.floor is delivered to every shown copy that asks,
@@ -548,6 +551,12 @@ export default class Office extends View {
   tick(cx) {
     this.ensure();
     this.followDemoStep();
+    // A double-click on a desk in the Agent Graph opens its card here.
+    const card = shared("office.openCard");
+    if (card && typeof card.address === "string") {
+      setShared("office.openCard", null);
+      if (Date.now() - (card.at || 0) < 30000 && this.personOf(card.address)) this.focusAgent(card.address, cx, true);
+    }
     if (this.clocks) {
       const people = this.peopleNow();
       this.clocks.observe(people.map((person) => ({
@@ -717,6 +726,9 @@ export default class Office extends View {
         model: person.model || null,
         branch: person.branch || null,
         dir: person.dir || "",
+        // For the Agent Graph's "for how long".
+        status: person.status,
+        since: person.since,
       };
     }
     const notes = notices({ people }).map((note) => ({ text: note.text, id: note.ids[0] || null }));
@@ -978,6 +990,11 @@ export default class Office extends View {
       }
     }
     return out;
+  }
+
+  // The rail's Graph button (graph.js): one window, reopened in place.
+  openGraph() {
+    openGraphWindow();
   }
 
   // A click on a helper shows its live terminal at once, with its card on
@@ -3065,6 +3082,7 @@ export default class Office extends View {
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
+    if (this.role === "graph") return drawGraph(this);
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

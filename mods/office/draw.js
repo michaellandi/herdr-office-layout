@@ -237,6 +237,7 @@ export function drawRail(view) {
     .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
     .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
     .child(threadsButton(view))
+    .child(graphButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -301,6 +302,20 @@ function threadsButton(view) {
     .child(svg("mods/office/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
+// The Agent Graph (graph.js): a window with every agent as a tree. Styled
+// like the Threads button in every frame.
+function graphButton(view) {
+  const sk = railSkin({});
+  const ink = sk ? sk.ink : C.soft;
+  const base = h_flex().id("graph-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip("Every agent and its helpers, as a graph")
+    .on_click(() => view.openGraph())
+    .child(svg("mods/office/graph.svg").size(13).text_color(ink))
+    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Graph"))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 
@@ -2760,3 +2775,6 @@ export function drawStandup(view) {
         .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
 }
+
+// The frame pieces the Agent Graph window (graph.js) draws with.
+export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO };

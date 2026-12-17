@@ -197,10 +197,39 @@ export function parseMentions(text) {
   return out;
 }
 
+// A parent as hc get gives it, made to name a terminal on the child's machine:
+// "t1" under "dev-server/t1d" is "dev-server/t1"; an address with a machine already is left alone.
+export function qualifyParent(address, parent) {
+  const p = String(parent || "");
+  if (!p || p.includes("/")) return p;
+  const m = String(address || "").match(/^(.+)\/[^/]+$/);
+  return m ? `${m[1]}/${p}` : p;
+}
+
+// The topmost ancestor of a terminal: follow parentOf(address) (a parent or null)
+// up to `max` steps; a terminal with no parent is its own root. A parent that
+// cannot be looked up (gone) is where the walk ends. A cycle gives its smallest
+// address, the same from every member. More than `max` steps up gives null: unknown.
+export function findRoot(address, parentOf, max = 8) {
+  const seen = [address];
+  let cur = address;
+  for (let i = 0; i <= max; i += 1) {
+    const raw = parentOf(cur);
+    if (!raw) return cur;
+    if (i === max) return null;
+    const p = qualifyParent(cur, raw);
+    if (seen.includes(p)) return [...seen].sort()[0];
+    seen.push(p);
+    cur = p;
+  }
+  return null;
+}
+
 // Is `sender` allowed to mention `target` under the sender's office.talk?
-// Both are { address, parent, space } (labels read off hc get). Watch only:
-// the caller flags a "no" and still delivers. Always allowed: the sender
-// "you", the sender's own children, and the sender's parent.
+// Both are { address, parent, space, root } (labels read off hc get; root is
+// the topmost ancestor, see findRoot). Watch only: the caller flags a "no" and
+// still delivers. Always allowed: the sender "you", the sender's own children,
+// and the sender's parent. Family is the whole helper tree: the same root.
 export function mentionAllowed(talk, sender, target) {
   if (sender.address === "you") return true;
   if (target.parent && target.parent === sender.address) return true;
@@ -208,8 +237,9 @@ export function mentionAllowed(talk, sender, target) {
   const mode = ["off", "family", "space", "all"].includes(talk) ? talk : "off";
   if (mode === "all") return true;
   const sibling = !!sender.parent && sender.parent === target.parent;
-  if (mode === "family") return sibling;
-  if (mode === "space") return sibling || (!!sender.space && sender.space === target.space);
+  const family = sibling || (!!sender.root && sender.root === target.root);
+  if (mode === "family") return family;
+  if (mode === "space") return family || (!!sender.space && sender.space === target.space);
   return false;
 }
 

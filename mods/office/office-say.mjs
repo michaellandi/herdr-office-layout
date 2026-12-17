@@ -37,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -147,15 +147,31 @@ function resolve(name) {
   }
 }
 
+// The parent hc reports for a terminal (on its own machine), or null: gone, none or unreadable.
+function parentOf(address) {
+  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return null;
+  try {
+    return JSON.parse(r.stdout).parent || null;
+  } catch {
+    return null;
+  }
+}
+
 // A terminal's address, parent, space and talk label, or null if not live.
-function info(name) {
+// With `withRoot`, also its root: the topmost ancestor, found by following
+// parents with hc get (up to 8 steps; a terminal with no parent is its own
+// root; null when the tree is deeper). Only the family rule needs it.
+function info(name, withRoot = false) {
   const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
     if (d.state !== "live" || !d.address) return null;
     const l = d.labels || {};
-    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
+    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
+    if (withRoot) out.root = findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
+    return out;
   } catch {
     return null;
   }
@@ -175,10 +191,10 @@ function who(address) {
 function mentions(text, from) {
   const found = [];
   const flags = [];
-  const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
+  const sender = from === "you" ? { address: "you" } : info(from, true) || { address: from };
   for (const name of parseMentions(text)) {
     if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
-    const t = info(name);
+    const t = info(name, true);
     if (!t) {
       console.log(`no terminal @${name}`);
       continue;

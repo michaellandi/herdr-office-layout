@@ -38,7 +38,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawViews, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -1501,6 +1501,15 @@ export default class Office extends View {
         if (changed) cx2.notify();
       }
     });
+  }
+
+  openViews() {
+    openOverlay({ mod: "office", props: { role: "views" }, kind: "popup", width: 180, frame: "none" });
+  }
+
+  pickView(which) {
+    setShared(VIEW_DOC, which);
+    this.closeHire();
   }
 
   openDesks() {
@@ -3095,6 +3104,7 @@ export default class Office extends View {
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
+    if (this.role === "views") return drawViews(this);
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);
@@ -3107,7 +3117,8 @@ export default class Office extends View {
       let card = null;
       if (this.selected) {
         this.model = this.floorModel();
-        card = cardOverlay(this.model, this);
+        // Below the graph's bar, so Fit and the pop-out stay in reach.
+        card = cardOverlay(this.model, this, 40);
       }
       return drawGraph(this, { embedded: true, card });
     }

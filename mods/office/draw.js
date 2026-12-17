@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, setShared, props, layout, window as osWindow, openOverlay } from "herdr";
+import { run, shared, props, layout, window as osWindow, openOverlay } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -25,7 +25,7 @@ import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
-import { VIEW_DOC, viewNow } from "./view.js";
+import { viewNow } from "./view.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -46,23 +46,30 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// Office | Graph: what the main area shows (graph.js, shared "office.view").
-// One joined control, a key for each view; the shown one is lit. In a framed
-// theme each half is that frame's key, as the other header buttons are.
-function viewSwitch() {
+// The title is the view switch: "HERDR OFFICE ▾" opens a small menu with
+// Office and Graph (graph.js, shared "office.view"). In a framed theme it is
+// that frame's key, like the theme and desks buttons; plain, it is the title
+// with a hover. In the Graph view it says so.
+function titleMenu(view) {
+  const graph = viewNow() === "graph";
+  const tail = graph ? "graph ▾" : "▾";
+  const f = frameOf()?.frame;
+  return skinKey(h_flex().id("title-menu").tooltip("Office or Graph view").on_click(() => view.openViews()), { h: 26, px: 10 },
+    (sk) => [skinText(sk, "HERDR OFFICE", "md", 800), skinText(sk, tail, "xs", 600)],
+    (el) => el.px(8).h(28).gap(6).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
+      .child(div().text_size(ts("xs")).text_color(f ? bar(0) : C.dim).child(tail)));
+}
+
+// The popup behind the title: Office and Graph, the current one checked.
+export function drawViews(view) {
   const now = viewNow();
-  const half = (id, label, tip, which) => {
-    const on = now === which;
-    const go = () => setShared(VIEW_DOC, which);
-    return skinKey(h_flex().id(id).tooltip(tip).on_click(go), { on },
-      (sk) => [skinText(sk, label, "xs", 600)],
-      (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
-        .child(div().text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.ink : C.soft).child(label)));
-  };
-  const plain = !railSkin({});
-  return h_flex().id("view-switch").flex_none().items_center().gap(plain ? 0 : 3).when(plain, (el) => el.p(2).rounded(8).bg(C.chip))
-    .child(half("view-office", "Office", "The office floor", "office"))
-    .child(half("view-graph", "Graph", "Every agent and its helpers, as a graph", "graph"));
+  const rows = [["office", "Office"], ["graph", "Graph"]].map(([which, label]) => stop(h_flex().id(`pick-view-${which}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .bg(now === which ? C.chip : "#00000000").hover((s) => s.bg(C.pick))
+    .on_click(() => view.pickView(which))
+    .child(div().w(12).text_size(ts("sm")).text_color(C.good).child(now === which ? "✓" : ""))
+    .child(div().flex_1().text_size(ts("sm")).font_weight(now === which ? 700 : 500).text_color(C.ink).child(label))));
+  return v_flex().id("office-views").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
 }
 
 function desksButton(view) {
@@ -77,10 +84,9 @@ export function drawHeader(view) {
   const mac = os?.platform === "macos" && !os?.fullscreen;
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
     .when(mac, (el) => el.pl(78))
-    .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
+    .child(titleMenu(view))
     .child(spaceButton(view))
     .child(div().flex_1())
-    .child(viewSwitch())
     .child(themeButton(view))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
@@ -1770,8 +1776,8 @@ function cardClose(view) {
     (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
 }
 
-function cardFrame(view, body) {
-  return div().absolute().right(12).top(12).bottom(12).w(268)
+function cardFrame(view, body, top = 12) {
+  return div().absolute().right(12).top(top).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
       .child(div().id("office-detail").w_full().rounded(12)
         .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
@@ -2136,9 +2142,9 @@ export function drawHelperView(view) {
 
 // The card for the selected desk as a floating panel, for a view that draws
 // over the floor (the Graph view); null when nobody is selected.
-export function cardOverlay(model, view) {
+export function cardOverlay(model, view, top = 12) {
   const body = detailCard(model, view);
-  return body ? cardFrame(view, body) : null;
+  return body ? cardFrame(view, body, top) : null;
 }
 
 function detailCard(model, view) {

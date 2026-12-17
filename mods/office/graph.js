@@ -8,7 +8,7 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, shared, setShared, openOverlay, machines, settings } from "herdr";
+import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
 import { agents, spaces, panes, terminals, demoOn } from "./source.js";
 import { C, statusOf, officeStatus, art } from "./theme.js";
@@ -18,7 +18,8 @@ import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
 import { violations, treeBudget } from "./permissions.js";
 import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
-import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO } from "./draw.js";
+import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
+import { clampGraph } from "./winsize.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
 const FIT_DOC = "office.graph.fit";
@@ -27,8 +28,20 @@ const FIT_DOC = "office.graph.fit";
 const MAX_NODES = 160;
 const FLAG = "#f06a6a";
 
-export function openGraphWindow() {
-  return openOverlay({ mod: "office", props: { role: "graph" }, kind: "window", key: "office-graph", width: 0.72, height: 0.72, frame: "none" });
+// At the size it was last given (office.graphSize, kept by the rail like the
+// Threads window's), resized from any edge or corner the same way: on
+// release it reopens at the new size. A move (left or top edge) closes it
+// and opens under a fresh key, because a keyed window that has a place
+// ignores `at` (main.js openThreads does the same).
+export function openGraphWindow(size, at) {
+  const saved = shared("office.graphSize");
+  const { w, h } = size || clampGraph(saved?.w, saved?.h);
+  if (at) {
+    closeOverlay(props()?.overlay);
+    setShared("office.graphKey", `office-graph-at-${Date.now()}`);
+  }
+  const key = shared("office.graphKey") || "office-graph";
+  return openOverlay({ mod: "office", props: { role: "graph" }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
 }
 
 // The window's own state. Folded subtrees and the fit switch are shared, so
@@ -38,6 +51,10 @@ export function initGraph(view, cx) {
   view.graphCollapsed = new Set(Array.isArray(saved) ? saved.filter((a) => typeof a === "string") : []);
   view.graphFit = shared(FIT_DOC) === true;
   view.graphSeen = {};
+  // The window's size, for the resize handles (main.js startSizing).
+  const size = shared("office.graphSize");
+  view.winSize = clampGraph(size?.w, size?.h);
+  view.sizing = null;
   if (cx && cx.timer) cx.timer.every(1000, (cx2) => cx2.notify());
 }
 
@@ -142,7 +159,8 @@ function graphData(view) {
   let layout = layoutForest(forest);
   if (forest.length > 1) {
     const across = layoutForest(forest, { across: true });
-    if (fitOf(across) > fitOf(layout) + 0.02) layout = across;
+    // Side by side when that shows more, or as much in a window wider than tall.
+    if (fitOf(across) > fitOf(layout) + 0.02 || (fitOf(across) >= fitOf(layout) && avail.w > avail.h)) layout = across;
     else layout = layoutForest(forest);
   }
 
@@ -356,6 +374,8 @@ export function drawGraph(view) {
     headButton("graph-fit", view.graphFit ? "1:1" : "Fit", view.graphFit ? "Back to full size" : "Fit the whole graph in the window", (cx) => toggleFit(view, cx)),
     iconButton("graph-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
-  return div().id("office-graph-root").size_full().rounded(10).border(lk.f === "console" ? 0 : 1).border_color(C.line).overflow_hidden()
-    .child(threadsFrameView({ id: "office-graph", title: "Agent graph", left, right, body }));
+  // Every edge and corner resizes it, as the Threads window does; the scroll
+  // area and Fit follow the new size (measured, on_size_change).
+  return resizable(view, div().id("office-graph-root").relative().size_full().rounded(10).border(lk.f === "console" ? 0 : 1).border_color(C.line).overflow_hidden()
+    .child(threadsFrameView({ id: "office-graph", title: "Agent graph", left, right, body })));
 }

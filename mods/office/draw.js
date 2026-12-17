@@ -736,6 +736,15 @@ function sizeHandle(view, dir, box, cursor) {
 }
 
 export function drawThreads(view) {
+  return resizable(view, div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+    .child(threadsBody(view)));
+}
+
+// The resize handles on a window's root (the Threads pop-out and the Agent
+// Graph window): every edge and corner, the outline and readout while
+// dragging, and the ◢ grip. The view's startSizing / moveSizing / endSizing
+// (main.js) do the rest: on release the window reopens at the new size.
+export function resizable(view, root) {
   const s = view.sizing;
   const to = s?.to;
   const handles = [
@@ -747,10 +756,9 @@ export function drawThreads(view) {
     sizeHandle(view, "tr", (el) => el.top(0).right(0).size(CORNER), (el) => el.cursor_nesw_resize()),
     sizeHandle(view, "bl", (el) => el.bottom(0).left(0).size(CORNER), (el) => el.cursor_nesw_resize()),
   ];
-  return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+  return root
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
-    .child(threadsBody(view))
     // The outline sits where the window will be: shifted left or up when a
     // left or top handle grows it (that part is clipped until release).
     .when(!!to, (el) => el.child(div().absolute().top(to.y - s.oy).left(to.x - s.ox).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))

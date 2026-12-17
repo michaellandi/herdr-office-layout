@@ -2005,6 +2005,15 @@ console.log("exit ok");
   const big = sizedFrom(s("t"), 0, -5000);
   assert.equal(big.h, THREADS_MAX.h);
   assert.equal(big.y + big.h, 50 + 620);
+  // The Agent Graph window resizes the same way, within its own limits.
+  const { clampGraph, GRAPH_MIN, GRAPH_MAX, GRAPH_DEFAULT } = await import("../mods/office/winsize.js");
+  assert.deepEqual(clampGraph(undefined, undefined), GRAPH_DEFAULT);
+  const gs = (dir) => ({ dir, w: 1200, h: 760, ox: 100, oy: 50 });
+  assert.deepEqual(sizedFrom(gs("br"), 40, 30, clampGraph), { w: 1240, h: 790, x: 100, y: 50 });
+  const gsmall = sizedFrom(gs("tl"), 2000, 2000, clampGraph);
+  assert.deepEqual([gsmall.w, gsmall.h, gsmall.x + gsmall.w, gsmall.y + gsmall.h], [GRAPH_MIN.w, GRAPH_MIN.h, 1300, 810]);
+  assert.equal(sizedFrom(gs("r"), 5000, 0, clampGraph).w, GRAPH_MAX.w);
+  assert.equal(sizedFrom(gs("r"), 1000, 0).w, THREADS_MAX.w, "without a clamp it is the Threads limits");
 }
 
 // The couch spreads its sitters over its width: a wider lounge gives each

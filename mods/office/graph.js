@@ -16,8 +16,8 @@ import { truncate, formatDuration, safeId } from "./text.js";
 import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
-import * as perms from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, budgetOf, budgetWords } from "./graph-layout.js";
+import { violations, treeBudget } from "./permissions.js";
+import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO } from "./draw.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
@@ -146,39 +146,30 @@ function graphData(view) {
     else layout = layoutForest(forest);
   }
 
-  // Hire rules: flagged helpers (permissions.js) and each desk's budget.
-  // permissions.js decides when it knows a tree budget; else graph-layout's.
-  const grants = shared("office.grants");
-  const g = grants && typeof grants === "object" ? grants : undefined;
-  const deskSet = new Set(desks.map((d) => d.address));
+  // Hire rules, exactly as the floor reads them (main.js watchHelpers and
+  // budgetOf): permissions.js violations for the flags and treeBudget for
+  // each desk's line, with the same inputs (the card's records, and every
+  // terminal with a pane as a desk), so the graph and the floor agree.
+  const grants = demoOn() ? null : shared("office.grants");
+  const g = grants && typeof grants === "object" ? grants : null;
+  const deskSet = new Set(paneList.map((p) => p && p.terminal).filter(Boolean));
   let flagged = new Map();
   try {
-    flagged = perms.violations(terms, g, { desks: deskSet });
+    flagged = violations(terms, g || undefined, { desks: deskSet });
   } catch {
     flagged = new Map();
   }
   const byAddress = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, t]));
   const budgets = new Map();
-  const over = new Set();
   for (const band of forest) {
     for (const sp of band.spaces) {
       for (const root of sp.roots) {
         if (!root.desk) continue;
-        let b = null;
         try {
-          if (typeof perms.treeBudget === "function") b = perms.treeBudget(terms, g, root.address, { desks: deskSet });
-          else {
-            const t = byAddress.get(root.address);
-            const settled = perms.settle(t?.labels, g ? perms.cardRecord(g, t) : null).perms;
-            const kept = (a) => !!(g ? (perms.cardRecord(g, byAddress.get(a)) || {}).allowed : ((byAddress.get(a)?.labels || {})[perms.LABEL.allowed] === "1"));
-            b = budgetOf(root, settled, kept);
-          }
+          budgets.set(root.address, treeBudget(terms, g, root.address, { desks: deskSet }));
         } catch {
-          b = null;
+          /* no line for this desk this time */
         }
-        if (!b) continue;
-        budgets.set(root.address, b);
-        for (const a of b.over || []) over.add(a);
       }
     }
   }
@@ -198,7 +189,7 @@ function graphData(view) {
       status,
       command: info.command || null,
       ms: sinceOf(view, n.address, status, { since: info.since, status: info.sinceStatus }),
-      flag: flagged.get(n.address) || (over.has(n.address) ? "over its desk's budget" : null),
+      flag: flagged.get(n.address) || null,
     };
   });
   // Everyone live, folded or not.
@@ -242,6 +233,11 @@ function look() {
 const text = (lk, s, size, z, weight, color) => div().flex_none().whitespace_nowrap().text_size(ts(size) * z).font_weight(weight).text_color(color)
   .when(lk.mono, (el) => el.font_family(MONO)).child(lk.upper ? String(s).toUpperCase() : String(s));
 
+// A hire flag that is about the budget (permissions.js reasons: "over its
+// parent's limit of 3", "over the tree's limit of 3", "more than 6 levels
+// below its desk"), not about hiring being off.
+const overBudget = (reason) => /limit|levels below/.test(String(reason || ""));
+
 // One agent: its floor sprite in a ring of its status colour, its name, and
 // the status word with how long. A desk sits on a small desk, has a heavier
 // frame and carries its tree's budget. A node over the budget, or started
@@ -282,7 +278,7 @@ function nodeEl(view, n, z, lk) {
     .child(text(lk, shortFor(n.ms), "xs", z, 400, C.dim)));
   if (n.desk && n.budget) {
     const b = n.budget;
-    const bad = b.used > b.max || (b.over && b.over.length > 0);
+    const bad = b.hire === "off" ? b.used > 0 : (b.over || []).length > 0;
     const words = budgetWords(b);
     el = el.child(h_flex().absolute().left(0).top(s(nameTop + 30)).w(s(n.w)).justify_center()
       .child(text(lk, words, "xs", z, bad ? 800 : 500, bad ? FLAG : C.dim)));
@@ -292,7 +288,7 @@ function nodeEl(view, n, z, lk) {
   if (n.flag) {
     el = el.child(h_flex().absolute().left(0).top(s(-16)).w(s(n.w)).justify_center()
       .child(div().px(s(5)).py(s(1)).rounded(s(lk.f === "neon" ? 0 : 4)).bg(FLAG)
-        .child(text(lk, /budget/.test(n.flag) ? "over budget" : "not allowed", "xs", z * 0.85, 800, "#1a0b0b"))));
+        .child(text(lk, overBudget(n.flag) ? "over budget" : "not allowed", "xs", z * 0.85, 800, "#1a0b0b"))));
   }
   if (n.below > 0) el = el.child(foldKey(view, n, z, lk));
   return el;

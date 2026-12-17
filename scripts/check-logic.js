@@ -581,7 +581,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // The Agent Graph's layout (graph-layout.js): desks on top, helpers below,
 // a forest grouped by machine then space, tidy and stable.
 {
-  const { buildForest, layoutForest, edgeBoxes, budgetOf, budgetWords, talkEdges, rowTop, GRAPH } = await import("../mods/office/graph-layout.js");
+  const { buildForest, layoutForest, edgeBoxes, budgetWords, talkEdges, rowTop, GRAPH } = await import("../mods/office/graph-layout.js");
   const T = (address, parent, created, extra = {}) => ({ address, parent, state: "live", status: "idle", created_ms: created, ...extra });
   const D = (address, space = "s1", machine = null) => ({ address, space, spaceName: space, machine });
   const graph = (args, opts) => layoutForest(buildForest(args), opts);
@@ -719,23 +719,36 @@ import("../mods/office/people.js").then(({ withShells }) => {
     assert.ok(added[a].y === n.y && added[a].x >= n.x, `${a} moved only right (parents re-centre, the rest makes room)`);
   }
 
-  // A desk's budget: every agent below it, oldest first; the newest go over.
-  const five = buildForest({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("b1", "b", 5)] });
-  const bud = budgetOf(five[0].spaces[0].roots[0], { hire: "helpers", max: 3 });
-  assert.deepEqual([bud.used, bud.max], [5, 3]);
-  assert.deepEqual(bud.over, ["a2", "b1"]);
-  assert.deepEqual(budgetOf(five[0].spaces[0].roots[0], { hire: "off", max: 3 }).over.length, 5);
-  assert.equal(budgetOf(five[0].spaces[0].roots[0], { hire: "helpers", max: 3 }, (x) => x === "a").used, 4, "a kept one is not counted");
-  const fiveFolded = buildForest({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("b1", "b", 5)], collapsed: new Set(["a"]) });
-  assert.deepEqual(budgetOf(fiveFolded[0].spaces[0].roots[0], { hire: "helpers", max: 3 }).over, ["a2", "b1"], "folding changes nothing about who is over");
+  // The graph's budget line and flags are permissions.js's own (treeBudget,
+  // violations), the same the floor and the card use, in one wording.
+  {
+    const { treeBudget, violations: viol } = await import("../mods/office/permissions.js");
+    const lab = (hire, max) => ({ "office.hire": hire, "office.hire_max": String(max) });
+    const terms = [
+      { ...T("t1", null, 0), labels: lab("helpers", 3) },
+      T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("b1", "b", 5),
+    ];
+    const desks = new Set(["t1"]);
+    const forest = buildForest({ desks: [D("t1")], terminals: terms, panes: [{ terminal: "t1" }] });
+    const drawn = [];
+    const walkD = (n) => { drawn.push(n.address); n.children.forEach(walkD); };
+    walkD(forest[0].spaces[0].roots[0]);
+    const b = treeBudget(terms, null, "t1", { desks });
+    assert.deepEqual([b.used, b.max, b.over], [5, 3, ["a2", "b1"]]);
+    assert.ok(b.over.every((x) => drawn.includes(x)), "every agent over the budget has a node");
+    assert.deepEqual([...viol(terms, undefined, { desks }).keys()].sort(), ["a2", "b1"], "the flags are the ones over");
+    assert.equal(budgetWords(b), "5 of 3 helpers, 2 over");
+    const off = terms.map((t) => (t.address === "t1" ? { ...t, labels: lab("off", 3) } : t));
+    assert.equal(budgetWords(treeBudget(off, null, "t1", { desks })), "hiring off · 5 helpers");
+  }
 
-  // The budget line's words: never "2 of 0 helpers".
-  assert.equal(budgetWords({ hire: "off", used: 2, max: 3 }), "hiring off · 2 helpers");
-  assert.equal(budgetWords({ hire: "off", used: 1, max: 3 }), "hiring off · 1 helper");
-  assert.equal(budgetWords({ hire: "off", used: 0, max: 3 }), "hiring off");
-  assert.equal(budgetWords({ hire: "helpers", used: 7, max: 6 }), "7 of 6 helpers");
-  assert.equal(budgetWords({ hire: "helpers", used: 0, max: 1 }), "0 of 1 helper");
-  assert.equal(budgetWords(budgetOf(five[0].spaces[0].roots[0], { hire: "off", max: 3 })), "hiring off · 5 helpers");
+  // The budget line's words: never "2 of 0 helpers"; the same on the card.
+  assert.equal(budgetWords({ hire: "off", used: 2, max: 3, over: ["x", "y"] }), "hiring off · 2 helpers");
+  assert.equal(budgetWords({ hire: "off", used: 1, max: 3, over: ["x"] }), "hiring off · 1 helper");
+  assert.equal(budgetWords({ hire: "off", used: 0, max: 3, over: [] }), "hiring off");
+  assert.equal(budgetWords({ hire: "helpers", used: 7, max: 6, over: ["x"] }), "7 of 6 helpers, 1 over");
+  assert.equal(budgetWords({ hire: "helpers", used: 3, max: 3, over: [] }), "3 of 3 helpers");
+  assert.equal(budgetWords({ hire: "helpers", used: 0, max: 1, over: [] }), "0 of 1 helper");
 
   // Room for talk edges later: routed between placed nodes, nothing moves.
   const talk = talkEdges(deep, [{ from: "a1xz", to: "b" }, { from: "a1xz", to: "nobody" }]);

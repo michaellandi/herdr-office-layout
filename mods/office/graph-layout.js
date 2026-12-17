@@ -315,34 +315,14 @@ export function talkEdges(layout, pairs) {
   return out;
 }
 
-// A desk's budget line, the one wording everywhere it is drawn: "N of M
-// helpers" while hiring is on; with hiring off "hiring off", and how many
-// helpers it has anyway when it has some.
+// A desk's budget line (permissions.js treeBudget), the one wording used
+// wherever it is drawn (the desk card and the graph): "N of M helpers", and
+// how many are over when some are; with hiring off "hiring off", and how
+// many helpers it has anyway when it has some (all of them are over then).
 export function budgetWords(b) {
   if (!b) return "";
   const n = (k) => `${k} helper${k === 1 ? "" : "s"}`;
   if (b.hire === "off") return b.used ? `hiring off · ${n(b.used)}` : "hiring off";
-  return `${b.used} of ${n(b.max)}`;
-}
-
-// A desk's budget when permissions.js has no tree budget of its own (one
-// limit per desk, for every agent below it at any depth, spent oldest first):
-// { used, max, hire, over: [addresses] }. `perms` is the desk's settled
-// switches; `kept(address)` says the person allowed one.
-export function budgetOf(tree, perms, kept = () => false) {
-  const all = [];
-  const walk = (n) => {
-    for (const c of n.all || n.children) {
-      all.push(c);
-      walk(c);
-    }
-  };
-  walk(tree);
-  const counted = all.filter((n) => !kept(n.address)).sort((a, b) => byStart(a.info || a, b.info || b));
-  const hire = perms && perms.hire === "helpers" ? "helpers" : "off";
-  const max = hire === "off" ? 0 : perms.max;
-  // Folded-away agents count too (and can be over); only those cut off past
-  // the depth cap have no node here.
-  const used = counted.length + Math.max(0, tree.below - all.length);
-  return { hire, max, used, over: counted.slice(max).map((n) => n.address) };
+  const over = Array.isArray(b.over) ? b.over.length : 0;
+  return `${b.used} of ${n(b.max)}${over ? `, ${over} over` : ""}`;
 }

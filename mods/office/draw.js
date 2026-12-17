@@ -23,6 +23,7 @@ import { threadState, savedName, savedLabel, helpersAfterParents } from "./threa
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
+import { budgetWords } from "./graph-layout.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -2235,14 +2236,12 @@ function choices(id, options, current, label, pick) {
   }));
 }
 
-// "3 of 6 helpers in use": the desk's one budget, counted over every level of
-// its tree. Agents over it are flagged (or ended, with End extra helpers on),
-// newest first.
+// "3 of 6 helpers": the desk's one budget, counted over every level of its
+// tree. Agents over it are flagged (or ended, with End extra helpers on),
+// newest first. The words are graph-layout.js budgetWords, so the card and
+// the Agent Graph say the same thing.
 export function budgetText(b) {
-  const noun = (n) => `helper${n === 1 ? "" : "s"}`;
-  return b.hire === "off"
-    ? `${b.used} ${noun(b.used)} in use, but hiring is off`
-    : `${b.used} of ${b.max} helpers in use${b.over.length ? `, ${b.over.length} over` : ""}`;
+  return budgetWords(b);
 }
 
 function budgetLine(b, paused) {

@@ -226,12 +226,12 @@ C1=$(mk "$DESK" c1); C2=$(mk "$C1" c2); C3=$(mk "$C2" c3)
 echo "== 1 labels on every level"
 until_ 45 "1 every level's labels read helpers / 3 / family" 'labels_are $C1 helpers 3 family && labels_are $C2 helpers 3 family && labels_are $C3 helpers 3 family'
 until_ 20 "1 the dump agrees: 3 levels deep, root is the desk" 'dump_is "d[\"eff\"][\"$C3\"][\"depth\"]" 3 && dump_is "d[\"eff\"][\"$C3\"][\"root\"]" $DESK'
-until_ 20 "1 the desk line says 3 of 3 and nothing is flagged" 'budget_text_is $DESK "3 of 3 helpers in use" && flagged'
+until_ 20 "1 the desk line says 3 of 3 and nothing is flagged" 'budget_text_is $DESK "3 of 3 helpers" && flagged'
 
 echo "== 2 a 4th and 5th helper deep in the tree"
 C4=$(mk "$C3" c4); C5=$(mk "$C2" c5)
 until_ 30 "2 the newest two (c4, c5) are flagged, and only they" 'flagged $C4 $C5'
-until_ 20 "2 the desk line says 5 of 3, 2 over" 'budget_text_is $DESK "5 of 3 helpers in use, 2 over"'
+until_ 20 "2 the desk line says 5 of 3, 2 over" 'budget_text_is $DESK "5 of 3 helpers, 2 over"'
 stays 6 "2 show mode ended nothing" 'live_set $C1 $C2 $C3 $C4 $C5'
 
 echo "== 3 enforce end"
@@ -243,7 +243,7 @@ cmd perm "\"address\":\"$DESK\",\"change\":{\"max\":6}"
 until_ 20 "3 the desk's new limit of 6 is in force" 'dump_is "d[\"budget\"][\"$DESK\"][\"max\"]" 6 && labels_are $DESK helpers 6 family'
 C6=$(mk "$C3" c6)
 stays 14 "3 with the limit raised to 6, a 4th agent and the rest stay alive" 'live_set $C1 $C2 $C3 $C6'
-until_ 20 "3 the desk line says 4 of 6" 'budget_text_is $DESK "4 of 6 helpers in use"'
+until_ 20 "3 the desk line says 4 of 6" 'budget_text_is $DESK "4 of 6 helpers"'
 cmd doc '"key":"office.enforce","value":"show"'
 until_ 20 "3 back to show mode (flag only) before the next step" 'dump_is "d[\"enforce\"]" show'
 

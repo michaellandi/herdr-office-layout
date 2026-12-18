@@ -4,19 +4,22 @@ import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./demo-steps.js";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
+// pickFolder is read from here, so a Herdr without it still loads the mod.
+import * as herdrApi from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
-  machines, knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
+  machines, knownAgents, home, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
-import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
+import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
@@ -39,6 +42,8 @@ import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
+// On its own line: scripts/sim-tree.sh used to patch the import line above.
+import { drawSpaceSettings } from "./draw.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -258,6 +263,7 @@ export default class Office extends View {
       this.tabSync = new Map();
     }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
+    if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "hire") {
       this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
       this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
@@ -582,6 +588,7 @@ export default class Office extends View {
     }
     this.ticks += 1;
     this.sweepArchive();
+    this.pruneStartFolders();
     this.nameHires();
     this.syncTabNames();
     this.sendBriefs();
@@ -1321,9 +1328,13 @@ export default class Office extends View {
   // The header's space picker. The header block's `spaceFolder` prop, when
   // set, is where + New space starts (else Herdr's default: the focused
   // terminal's folder, else home).
+  // Herdr keeps a popup inside the window, but one taller than the window
+  // runs off it: past SPACE_ROWS rows the popup gets a share of the window's
+  // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    openOverlay({ mod: "office", props: { role: "spaces", folder }, kind: "popup", width: 260, frame: "none" });
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {
@@ -1331,12 +1342,9 @@ export default class Office extends View {
     if (overlay) closeOverlay(overlay);
   }
 
-  // Both open Herdr's prompt, which runs the command with the typed name.
+  // The gear beside a space: its settings (name, start folder for new hires).
   renameSpace(id) {
-    const space = spaces().find((s) => s.id === id);
-    this.closePicker();
-    if (!space || demoOn()) return;
-    this.askName("Rename space", space.named ? space.name : "", { name: "space.rename", args: { id } }, "Empty: named after its folder again.");
+    this.openSpaceSettings(id);
   }
 
   // Archive: put its tabs away and stop drawing it. Its terminals keep
@@ -1389,17 +1397,14 @@ export default class Office extends View {
     this.closePicker();
     if (demoOn()) return;
     const choices = this.machineChoices();
-    // With only this computer the form is Herdr's own prompt, as before.
-    if (choices.length < 2) {
-      this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
-      return;
-    }
+    // The office's own form: a name, a start folder for new hires, and with
+    // more than one machine the machine to put it on.
     openOverlay({
       mod: "office",
       props: { role: "newspace", folder: folder || null },
       kind: "dialog",
-      width: 420,
-      height: Math.min(560, 250 + 38 * choices.length),
+      width: 440,
+      height: Math.min(640, 330 + (choices.length > 1 ? 30 + 38 * choices.length : 0)),
       frame: "none",
     });
   }
@@ -1412,9 +1417,35 @@ export default class Office extends View {
     this.spaceFolder = typeof given.folder === "string" ? given.folder : null;
     this.machinePick = defaultMachine(this.machineChoices(), spaces().find((x) => x.active)?.machine ?? null);
     this.spaceNameInput = InputState.new({ placeholder: "name (optional)" });
-    this.spaceNameInput.on("submit", () => this.createSpace());
+    this.spaceNameInput.on("submit", (_e, cx2) => this.createSpace(cx2));
+    this.startFolderInput = InputState.new({ placeholder: "optional: where new hires start" });
+    this.startFolderInput.on("submit", (_e, cx2) => this.createSpace(cx2));
+    this.startFolderInput.on("change", (_e, cx2) => {
+      if (this.settingsNote) {
+        this.settingsNote = null;
+        cx2.notify();
+      }
+    });
+    this.settingsNote = null;
+    this.newSpaceWait = null;
     this.spaceNameInput.focus();
     cx.timer.after(600, () => this.spaceNameInput.focus());
+    // After Create with a start folder: the new space's id is known once it
+    // shows in spaces(); then its start folder is kept and the form closes.
+    cx.timer.every(200, (cx2) => {
+      const w = this.newSpaceWait;
+      if (!w) return;
+      const id = newSpaceId(w.before, spaces(), w.machine);
+      if (id) {
+        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id, w.path)));
+        this.newSpaceWait = null;
+        this.closeHire();
+      } else if (Date.now() > w.until) {
+        this.newSpaceWait = null;
+        this.settingsNote = "The space was made, but it did not show in time: set its start folder from its gear.";
+        cx2.notify();
+      }
+    });
   }
 
   pickMachine(name, cx) {
@@ -1425,9 +1456,222 @@ export default class Office extends View {
   // space.new with the machine. `""` is this computer. The folder is this
   // computer's, so it is only sent for a space here; a remote space starts in
   // that machine's home.
-  createSpace() {
-    run("space.new", newSpaceArgs({ name: this.spaceNameInput?.value(), machine: this.machinePick, folder: this.spaceFolder }));
-    this.closeHire();
+  // The start folder is checked first, on the machine picked, and nothing is
+  // made while it is refused.
+  createSpace(cx) {
+    if (this.settingsBusy || this.newSpaceWait || !cx) return;
+    const machine = this.machinePick ?? null;
+    const typed = String(this.startFolderInput?.value() || "");
+    this.settingsBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await this.checkStartFolder(typed, machine);
+        if (got.error) {
+          this.settingsNote = got.error;
+          return;
+        }
+        const before = spaces().map((sp) => sp.id);
+        run("space.new", newSpaceArgs({ name: this.spaceNameInput?.value(), machine, folder: this.spaceFolder }));
+        if (got.path) this.newSpaceWait = { before, machine, path: got.path, until: Date.now() + 8000 };
+        else this.closeHire();
+      } catch {
+        this.settingsNote = "Could not check that folder. Try again.";
+      } finally {
+        this.settingsBusy = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // A space's settings (the gear beside it in the space menu) and the
+  // default start folder (the ◐ menu): the office's own form, role
+  // "spacesettings", props.space = the space's id, or null for the default
+  // (this computer only). Start folders are kept in START_DOC (startpath.js).
+  openSpaceSettings(id) {
+    this.closePicker();
+    if (demoOn()) return;
+    if (id && !spaces().some((sp) => sp.id === id)) return;
+    openOverlay({
+      mod: "office",
+      props: { role: "spacesettings", space: id || null },
+      kind: "dialog",
+      width: 460,
+      height: id ? 360 : 270,
+      frame: "none",
+    });
+  }
+
+  startSpaceSettings(cx) {
+    const id = props()?.space || null;
+    const space = id ? spaces().find((sp) => sp.id === id) : null;
+    const saved = cleanStartPaths(shared(START_DOC));
+    this.settingsFor = id;
+    this.settingsNote = null;
+    this.settingsBusy = false;
+    this.spaceNameInput = null;
+    this.spaceNameShown = "";
+    if (id) {
+      // The name as Herdr shows it now, as the box's value (also a name
+      // Herdr took from the folder), with the cursor at its end.
+      const now = space?.name || "";
+      this.spaceNameShown = now;
+      this.spaceNameInput = InputState.new({ value: now, placeholder: "empty: named after its folder" });
+      this.spaceNameInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    }
+    this.startFolderInput = InputState.new({ placeholder: "not set" });
+    const current = id ? saved.spaces[id] : saved.default;
+    if (current) this.startFolderInput.set_value(current);
+    this.startFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    this.startFolderInput.on("change", (_e, cx2) => {
+      if (this.settingsNote) {
+        this.settingsNote = null;
+        cx2.notify();
+      }
+    });
+    const first = this.spaceNameInput || this.startFolderInput;
+    const atEnd = () => {
+      first.focus();
+      const n = String(first.value() || "").length;
+      first.set_selected_range({ start: n, end: n });
+    };
+    atEnd();
+    cx.timer.after(600, atEnd);
+  }
+
+  // What was typed in a Start folder box, checked on the machine it is for:
+  // { empty: true } (no folder), { path }, or { error } to show under the box.
+  async checkStartFolder(typed, machine) {
+    if (!String(typed ?? "").trim()) return { empty: true };
+    const h = await this.homeOn(machine);
+    const parsed = parseStartPath(typed, h);
+    if (parsed.error || parsed.empty) return parsed;
+    const kind = await this.folderCheck(parsed.path, machine);
+    // Shown with ~ for the home folder, as it was typed.
+    if (kind === "missing") return { error: missingNote(parsed.path, h, machine) };
+    if (kind === "file") return { error: "Not a folder: " + tildePath(parsed.path, h) };
+    if (kind === "unknown") return { error: "Could not check that folder" + (machine ? " on " + machine : "") + ". Not saved." };
+    return { path: parsed.path };
+  }
+
+  // Save (the button, or Enter in either box): nothing is saved while the
+  // folder is refused. The name goes to Herdr (space.rename, "" names it after
+  // its folder again); the folder to START_DOC.
+  saveSpaceSettings(cx) {
+    if (this.settingsBusy || !cx) return;
+    const id = this.settingsFor;
+    const space = id ? spaces().find((sp) => sp.id === id) : null;
+    if (id && !space) return this.closeHire();
+    const machine = space ? space.machine ?? null : null;
+    const typed = String(this.startFolderInput?.value() || "");
+    this.settingsBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await this.checkStartFolder(typed, machine);
+        if (got.error) {
+          this.settingsNote = got.error;
+          return;
+        }
+        if (id && this.spaceNameInput) {
+          const name = String(this.spaceNameInput.value() || "").trim();
+          // Only a changed name is sent: saving a name Herdr took from the
+          // folder unchanged leaves it following the folder.
+          if (name !== this.spaceNameShown.trim()) run("space.rename", { id, name });
+        }
+        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        this.closeHire();
+      } catch {
+        this.settingsNote = "Could not save. Try again.";
+      } finally {
+        this.settingsBusy = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // Browse… beside a Start folder box: Herdr's pickFolder, the system's
+  // folder picker. It browses this computer, so a box for another machine
+  // has no Browse; a Herdr without pickFolder has none either, and when the
+  // picker fails (no picker here, e.g. Linux without a desktop portal) the
+  // button goes away for this form. Cancel changes nothing.
+  canPickFolder(machine) {
+    return !machine && !this.noPicker && typeof herdrApi.pickFolder === "function";
+  }
+
+  browseStartFolder(machine, cx) {
+    if (!cx || this.picking || !this.canPickFolder(machine)) return;
+    this.picking = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await herdrApi.pickFolder({ prompt: "Choose" });
+        if (typeof got === "string" && got && this.startFolderInput) {
+          let here = null;
+          try { here = home(); } catch { here = null; }
+          const text = tildePath(got, here);
+          this.startFolderInput.set_value(text);
+          this.startFolderInput.focus();
+          this.startFolderInput.set_selected_range({ start: text.length, end: text.length });
+          this.settingsNote = null;
+        }
+      } catch {
+        this.noPicker = true;
+        this.settingsNote = "No folder picker on this computer: type the folder.";
+      } finally {
+        this.picking = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // Clear empties the box; Save then removes the start folder.
+  clearStartFolder(cx) {
+    if (this.startFolderInput) this.startFolderInput.set_value("");
+    this.settingsNote = null;
+    if (cx) cx.notify();
+  }
+
+  // Floor, every tick: start folders of spaces that are gone are dropped
+  // (startpath.js pruneStartPaths). Spaces on a machine that is not ready are
+  // kept: they are only missing from the list for now.
+  pruneStartFolders() {
+    const doc = shared(START_DOC);
+    if (!doc || demoOn()) return;
+    const list = spaces() || [];
+    if (!list.length) return;
+    let ready = new Set();
+    try {
+      ready = new Set((machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+    } catch {
+      ready = new Set();
+    }
+    const next = storedStartPaths(pruneStartPaths(doc, list.map((sp) => sp.id), ready));
+    if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+  }
+
+  // The home folder on a machine (null: this computer), for ~.
+  async homeOn(machine) {
+    if ((machine ?? null) === null) {
+      try { return home(); } catch { return null; }
+    }
+    try {
+      const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine, timeout: 8000 });
+      return r && r.code === 0 ? String(r.stdout || "").trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Is `path` a folder on that machine? "dir", "file", "missing", or "unknown"
+  // when the machine could not be asked.
+  async folderCheck(path, machine) {
+    const on = (machine ?? null) === null ? undefined : machine;
+    try {
+      const d = await exec("test", ["-d", path], { on, timeout: 8000 });
+      if (d && d.code === 0) return "dir";
+      const e = await exec("test", ["-e", path], { on, timeout: 8000 });
+      return e && e.code === 0 ? "file" : "missing";
+    } catch {
+      return "unknown";
+    }
   }
 
   themeId() {
@@ -1443,7 +1687,10 @@ export default class Office extends View {
 
   openThemes(cx) {
     this.findThemes(cx);
-    openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, frame: "none" });
+    // As tall as its rows (drawn at K): with the switches and the default
+    // start folder the content was taller than the popup Herdr measured.
+    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 170);
+    openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
   // The ◐ menu's two switches. Not on the demo floor, which never sends.
@@ -2070,8 +2317,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space);
     this.closeHire();
   }
 
@@ -2082,8 +2328,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space, true);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space, true);
     this.closeHire();
   }
 
@@ -3090,6 +3335,7 @@ export default class Office extends View {
     if (this.role === "pane") return drawPane(this);
     if (this.role === "hire") return drawHire(this);
     if (this.role === "newspace") return drawNewSpace(this);
+    if (this.role === "spacesettings") return drawSpaceSettings(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

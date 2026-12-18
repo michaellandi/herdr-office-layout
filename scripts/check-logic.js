@@ -307,12 +307,12 @@ import("../mods/office/people.js").then(({ withShells }) => {
   for (let i = 1; i <= DEPTH_CAP + 4; i++) chain.push(t(`n${i}`, i === 1 ? "t1" : `n${i - 1}`, "idle"));
   assert.equal(descendants(childrenOf(chain, []), "n1").length, DEPTH_CAP);
   // Machine-qualified addresses group the same way; a bare parent on a qualified child is on its machine.
-  const remote = [t("dev-server/t1d", "dev-server/t1", "idle"), t("dev-server/t1e", "dev-server/t1d", "working"), t("dev-server/t1f", "t1d", "idle"), t("t1d", "t1", "idle")];
+  const remote = [t("studio/t1d", "studio/t1", "idle"), t("studio/t1e", "studio/t1d", "working"), t("studio/t1f", "t1d", "idle"), t("t1d", "t1", "idle")];
   const rm = helpersByParent(remote, [], 3);
-  assert.deepEqual([...rm.keys()].sort(), ["dev-server/t1", "dev-server/t1d", "t1"]);
-  assert.equal(rm.get("dev-server/t1")[0].below, 2);
-  assert.equal(rm.get("t1")[0].below, 0, "the local t1d is another terminal than dev-server/t1d");
-  assert.equal(parentAddress({ address: "dev-server/t1d", parent: "t1" }), "dev-server/t1");
+  assert.deepEqual([...rm.keys()].sort(), ["studio/t1", "studio/t1d", "t1"]);
+  assert.equal(rm.get("studio/t1")[0].below, 2);
+  assert.equal(rm.get("t1")[0].below, 0, "the local t1d is another terminal than studio/t1d");
+  assert.equal(parentAddress({ address: "studio/t1d", parent: "t1" }), "studio/t1");
   assert.equal(parentAddress({ address: "t1d", parent: "t1" }), "t1");
   assert.equal(parentAddress({ address: "t1d" }), null);
   // Finished terminals are ignored, and so is what hangs only from them; a promoted one (it has a pane) is a desk.
@@ -475,15 +475,15 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(treeBudget(mixed, { ...grants, ...promotedRecord }, "p", { desks: new Set(["c1"]) }).used, 0, "a promoted agent's tree is not the old desk's");
 
   // Remote-qualified addresses, and a bare parent on a qualified child.
-  const R = T("dev-server/t1", null, fullLabels, 1);
-  const remote = [R, T("dev-server/t1d", "dev-server/t1", {}, 2), T("dev-server/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
-  const gr = { "dev-server/t1": desk(R, { hire: "helpers", max: 3, talk: "space" }) };
+  const R = T("studio/t1", null, fullLabels, 1);
+  const remote = [R, T("studio/t1d", "studio/t1", {}, 2), T("studio/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
+  const gr = { "studio/t1": desk(R, { hire: "helpers", max: 3, talk: "space" }) };
   e = effectiveAll(remote, gr);
-  assert.equal(e.get("dev-server/t1e").perms.talk, "space");
-  assert.equal(e.get("dev-server/t1e").root, "dev-server/t1");
-  assert.equal(e.get("dev-server/t1e").depth, 2);
+  assert.equal(e.get("studio/t1e").perms.talk, "space");
+  assert.equal(e.get("studio/t1e").root, "studio/t1");
+  assert.equal(e.get("studio/t1e").depth, 2);
   assert.equal(e.get("t1d").perms.hire, "off", "the local t1d is another tree");
-  assert.equal(treeBudget(remote, gr, "dev-server/t1").used, 2);
+  assert.equal(treeBudget(remote, gr, "studio/t1").used, 2);
 
   // Labels follow the effective switches.
   let plan = labelPlan(rooted(clean(chain, grants.p)), grants);
@@ -539,22 +539,22 @@ import("../mods/office/people.js").then(({ withShells }) => {
     assert.deepEqual(rootArgs(rp, "c"), [`${LABEL.root}=c`], "an orphan is its own root");
     assert.deepEqual(rootArgs(rp, "a"), []);
     // Machine-qualified addresses, and a bare parent on a qualified child.
-    const RD = T("dev-server/t1", null, fullLabels, 1);
-    const rtree = [RD, T("dev-server/t1d", "dev-server/t1", {}, 2), T("dev-server/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
+    const RD = T("studio/t1", null, fullLabels, 1);
+    const rtree = [RD, T("studio/t1d", "studio/t1", {}, 2), T("studio/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
     rp = labelPlan(rtree, gr);
     // Written the way the terminal's own core names it: a bare address on the remote machine.
-    assert.deepEqual(rootArgs(rp, "dev-server/t1e"), [`${LABEL.root}=t1`]);
-    assert.deepEqual(rootArgs(rp, "dev-server/t1d"), [`${LABEL.root}=t1`]);
-    assert.deepEqual(rootArgs(rp, "dev-server/t1"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "studio/t1e"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "studio/t1d"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "studio/t1"), [`${LABEL.root}=t1`]);
     // Once written, nothing more to do (the plan reads its own form back).
-    const rwritten = rtree.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: t.address.startsWith("dev-server/") ? "t1" : t.address } }));
-    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "dev-server/t1e"), []);
-    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "dev-server/t1"), []);
+    const rwritten = rtree.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: t.address.startsWith("studio/") ? "t1" : t.address } }));
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1e"), []);
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1"), []);
     const { ownForm } = await import("../mods/office/permissions.js");
-    assert.equal(ownForm("dev-server/t1d", "dev-server/t1"), "t1");
-    assert.equal(ownForm("dev-server/t1d", "t1"), "t1");
+    assert.equal(ownForm("studio/t1d", "studio/t1"), "t1");
+    assert.equal(ownForm("studio/t1d", "t1"), "t1");
     assert.equal(ownForm("t5", "t1"), "t1");
-    assert.equal(ownForm("t5", "dev-server/t1"), "dev-server/t1", "another machine is left as it is");
+    assert.equal(ownForm("t5", "studio/t1"), "studio/t1", "another machine is left as it is");
     assert.deepEqual(rootArgs(rp, "t1d"), [`${LABEL.root}=t1d`], "the local t1d, whose parent t1 is not live here, is its own root");
     // A cycle gives every member a root and ends.
     assert.equal(labelPlan([T("x", "y", {}, 1), T("y", "x", {}, 2)], {}).length, 2);
@@ -969,6 +969,16 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(shown.keep.map((e) => e.id), ["s2"]);
   assert.equal(without(list, "s1").length, 2);
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
+  // The space menu's rows: each live space once, plus the ARCHIVED heading;
+  // an archive entry for a gone space draws nothing. Past SPACE_ROWS it scrolls.
+  const { spaceMenuRows, SPACE_ROWS } = await import("../mods/office/archive.js");
+  assert.equal(spaceMenuRows(spacesNow, []), 2);
+  assert.equal(spaceMenuRows(spacesNow, list), 3);
+  assert.equal(spaceMenuRows([{ id: "s9" }], list), 1);
+  assert.equal(spaceMenuRows(null, null), 0);
+  const many = Array.from({ length: SPACE_ROWS + 1 }, (_, i) => ({ id: `m${i}` }));
+  assert.ok(spaceMenuRows(many.slice(0, SPACE_ROWS), []) <= SPACE_ROWS);
+  assert.ok(spaceMenuRows(many, []) > SPACE_ROWS);
 }
 
 // Archive, restore and expiry, including the floor's storage. The clock is a
@@ -1681,22 +1691,22 @@ console.log("exit ok");
   }
   // Family is the whole helper tree: the same root, however far apart.
   {
-    const parents = { t2: "t1", t3: "t1", t4: "t2", t5: "t4", t6: "t5", t7: "t3", x2: "x1", "dev-server/t1d": "t1", "dev-server/t1m": "dev-server/t1d", ca: "cb", cb: "ca", d1: "d0", d2: "d1", d3: "d2", d4: "d3", d5: "d4", d6: "d5", d7: "d6", d8: "d7", d9: "d8", g2: "gone" };
+    const parents = { t2: "t1", t3: "t1", t4: "t2", t5: "t4", t6: "t5", t7: "t3", x2: "x1", "studio/t1d": "t1", "studio/t1m": "studio/t1d", ca: "cb", cb: "ca", d1: "d0", d2: "d1", d3: "d2", d4: "d3", d5: "d4", d6: "d5", d7: "d6", d8: "d7", d9: "d8", g2: "gone" };
     const parentOf = (a) => parents[a] || null;
     const node = (address) => ({ address, parent: parents[address] || null, space: null, root: T.findRoot(address, parentOf) });
     assert.equal(T.findRoot("t1", parentOf), "t1", "no parent: its own root");
     assert.equal(T.findRoot("t6", parentOf), "t1", "four levels up");
     assert.equal(T.findRoot("t7", parentOf), "t1");
     assert.equal(T.findRoot("x2", parentOf), "x1");
-    assert.equal(T.findRoot("dev-server/t1d", parentOf), "dev-server/t1", "an unqualified parent is on the child's machine");
-    assert.equal(T.findRoot("dev-server/t1m", parentOf), "dev-server/t1");
+    assert.equal(T.findRoot("studio/t1d", parentOf), "studio/t1", "an unqualified parent is on the child's machine");
+    assert.equal(T.findRoot("studio/t1m", parentOf), "studio/t1");
     assert.equal(T.findRoot("ca", parentOf), "ca", "a cycle ends at its smallest address");
     assert.equal(T.findRoot("cb", parentOf), "ca", "the same from every member");
     assert.equal(T.findRoot("g2", parentOf), "gone", "a gone parent is where the walk ends");
     assert.equal(T.findRoot("d8", parentOf), "d0", "eight steps up is allowed");
     assert.equal(T.findRoot("d9", parentOf), null, "deeper than eight steps is unknown");
-    assert.equal(T.qualifyParent("dev-server/t1d", "t1"), "dev-server/t1");
-    assert.equal(T.qualifyParent("dev-server/t1d", "other/t1"), "other/t1");
+    assert.equal(T.qualifyParent("studio/t1d", "t1"), "studio/t1");
+    assert.equal(T.qualifyParent("studio/t1d", "other/t1"), "other/t1");
     assert.equal(T.qualifyParent("t2", "t1"), "t1");
     const fam = (a, b) => T.mentionAllowed("family", node(a), node(b));
     assert.ok(fam("t2", "t3"), "siblings");
@@ -1704,8 +1714,8 @@ console.log("exit ok");
     assert.ok(fam("t1", "t6") && fam("t6", "t1"), "a desk and its great-great-grandchild, both ways");
     assert.ok(fam("t5", "t3"));
     assert.ok(!fam("t2", "x2") && !fam("t1", "x1"), "two different trees");
-    assert.ok(fam("dev-server/t1m", "dev-server/t1d") && fam("dev-server/t1m", "dev-server/t1"), "remote addresses");
-    assert.ok(!fam("dev-server/t1m", "t2"), "the same short name on another machine is another tree");
+    assert.ok(fam("studio/t1m", "studio/t1d") && fam("studio/t1m", "studio/t1"), "remote addresses");
+    assert.ok(!fam("studio/t1m", "t2"), "the same short name on another machine is another tree");
     assert.ok(fam("ca", "cb"), "a cycle still groups its members");
     assert.ok(!fam("d9", "d7") && !fam("d9", "t1"), "an unknown root allows nothing");
     assert.ok(!T.mentionAllowed("off", node("t4"), node("t7")), "off stays off");
@@ -1818,16 +1828,16 @@ console.log("exit ok");
   }
   {
     const { defaultMachine, newSpaceArgs } = await import("../mods/office/spaces-machine.js");
-    const two = [{ name: null, ready: true }, { name: "dev-server", ready: true }, { name: "lab", ready: false }];
-    assert.equal(defaultMachine(two, "dev-server"), "dev-server", "starts on the shown space's machine");
+    const two = [{ name: null, ready: true }, { name: "studio", ready: true }, { name: "lab", ready: false }];
+    assert.equal(defaultMachine(two, "studio"), "studio", "starts on the shown space's machine");
     assert.equal(defaultMachine(two, null), null, "this computer when the shown space is here");
     assert.equal(defaultMachine(two, undefined), null);
     assert.equal(defaultMachine(two, "lab"), null, "a machine that cannot take a space falls back to this computer");
     assert.equal(defaultMachine(two, "gone"), null, "an unknown machine falls back to this computer");
-    assert.equal(defaultMachine(null, "dev-server"), null);
+    assert.equal(defaultMachine(null, "studio"), null);
     assert.deepEqual(newSpaceArgs({ name: "  api  ", machine: null, folder: "/Users/you/work" }), { machine: "", name: "api", folder: "/Users/you/work" }, "this computer: empty machine, the folder is sent");
-    assert.deepEqual(newSpaceArgs({ name: "", machine: "dev-server", folder: "/Users/you/work" }), { machine: "dev-server" }, "a remote space never gets this computer's folder");
-    assert.deepEqual(newSpaceArgs({ name: "x", machine: "dev-server" }), { machine: "dev-server", name: "x" });
+    assert.deepEqual(newSpaceArgs({ name: "", machine: "studio", folder: "/Users/you/work" }), { machine: "studio" }, "a remote space never gets this computer's folder");
+    assert.deepEqual(newSpaceArgs({ name: "x", machine: "studio" }), { machine: "studio", name: "x" });
     assert.deepEqual(newSpaceArgs({ name: undefined, machine: undefined, folder: null }), { machine: "" });
   }
   {
@@ -2211,6 +2221,78 @@ console.log("exit ok");
   // The kept view, made safe.
   assert.equal(P.cleanView({ z: 1, x: NaN, y: 0 }), null);
   assert.deepEqual(P.cleanView({ z: 9, x: 1, y: 2 }), { z: P.ZOOM_MAX, x: 1, y: 2 });
+}
+
+// Workspace settings: where new hires start (startpath.js).
+{
+  const S = await import("../mods/office/startpath.js");
+  const H = "/Users/you";
+  // parseStartPath
+  assert.deepEqual(S.parseStartPath("", H), { empty: true });
+  assert.deepEqual(S.parseStartPath("   ", H), { empty: true });
+  assert.deepEqual(S.parseStartPath(null, H), { empty: true });
+  assert.deepEqual(S.parseStartPath("~", H), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("~/code/app", H), { path: "/Users/you/code/app" });
+  assert.deepEqual(S.parseStartPath("  ~/code/app/  ", H), { path: "/Users/you/code/app" }, "trimmed, trailing slash dropped");
+  assert.deepEqual(S.parseStartPath("~/", "/Users/you/"), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("'/srv/api'", H), { path: "/srv/api" }, "quotes from a paste are dropped");
+  assert.deepEqual(S.parseStartPath("/srv//api/./x/../y", H), { path: "/srv/api/y" });
+  assert.deepEqual(S.parseStartPath("/../../etc", H), { path: "/etc" });
+  assert.deepEqual(S.parseStartPath("/", H), { path: "/" });
+  assert.ok(S.parseStartPath("code/app", H).error, "a relative path is an error");
+  assert.ok(S.parseStartPath("~other/code", H).error, "~user is not expanded");
+  assert.ok(S.parseStartPath("~/code", null).error, "no home known: ~ cannot expand");
+  assert.deepEqual(S.parseStartPath("~/code", "/home/remote"), { path: "/home/remote/code" }, "~ uses the home of the machine it is for");
+  // stored settings
+  assert.deepEqual(S.cleanStartPaths(undefined), { default: null, spaces: {} });
+  assert.deepEqual(S.cleanStartPaths({ default: "rel", spaces: { a: "/ok", b: "nope", c: 3 } }), { default: null, spaces: { a: "/ok" } }, "only absolute paths are kept");
+  assert.deepEqual(S.cleanStartPaths({ spaces: ["/x"] }), { default: null, spaces: {} });
+  let st = S.withStartPath(null, "default", "/work");
+  st = S.withStartPath(st, "sp1", "/work/api");
+  assert.deepEqual(S.storedStartPaths(st), { default: "/work", spaces: { sp1: "/work/api" } });
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(st, "sp1", null)), { default: "/work" }, "clearing a space drops it");
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(S.withStartPath(st, "sp1", ""), "default", null)), {});
+  assert.deepEqual(S.pruneStartPaths(st, ["sp2"]), { default: "/work", spaces: {} }, "gone spaces are forgotten");
+  assert.deepEqual(S.pruneStartPaths(st, ["sp1"]), { default: "/work", spaces: { sp1: "/work/api" } });
+  const withRemote = S.withStartPath(st, "studio/sp9", "/srv/x");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set()).spaces, { sp1: "/work/api", "studio/sp9": "/srv/x" }, "a machine that is not ready keeps its spaces' entries");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set(["studio"])).spaces, { sp1: "/work/api" }, "a ready machine's gone space is dropped");
+  assert.equal(S.spaceMachine("studio/sp9"), "studio");
+  assert.equal(S.spaceMachine("sp1"), null);
+  // newSpaceId: the space New space made, on its machine
+  assert.equal(S.newSpaceId(["a"], [{ id: "a", machine: null }, { id: "b", machine: null }], null), "b");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], null), null, "not on this computer");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], "studio"), "studio/c");
+  // missingNote: Desktop, Documents and Downloads may be macOS keeping Herdr out
+  assert.equal(S.missingNote("/srv/x", H), "No such folder: /srv/x");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Desktop/app", H)));
+  assert.ok(S.missingNote("/Users/you/Desktop/app", H).startsWith("No such folder: ~/Desktop/app."), "shown with ~");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Downloads", H)));
+  assert.ok(!/Full Disk Access/.test(S.missingNote("/Users/you/Desktopx", H)));
+  assert.equal(S.missingNote("/home/me/Desktop/a", "/home/me", "studio"), "No such folder on studio: ~/Desktop/a", "another machine: no macOS hint");
+  // hireStart: space > default (this computer only) > the space's folder
+  const local = { id: "sp1", folder: "/home/you/proj", machine: null };
+  const other = { id: "sp2", folder: "/home/you/other", machine: null };
+  const remote = { id: "sp3", folder: "/srv/app", machine: "studio" };
+  const remoteHome = { id: "sp4", folder: "", machine: "studio" };
+  assert.deepEqual(S.hireStart(local, null), { folder: "/home/you/proj", from: null }, "nothing set: the space's folder, as before");
+  assert.deepEqual(S.hireStart({ id: "x", folder: "" }, {}), { folder: null, from: null });
+  assert.deepEqual(S.hireStart(local, st), { folder: "/work/api", from: "space" }, "the space's own start path wins");
+  assert.deepEqual(S.hireStart(other, st), { folder: "/work", from: "default" }, "else the default");
+  assert.deepEqual(S.hireStart(remote, st), { folder: "/srv/app", from: null }, "the default is this computer's: a remote space keeps its own folder");
+  assert.deepEqual(S.hireStart(remote, { spaces: { sp3: "/srv/work" } }), { folder: "/srv/work", from: "space" }, "a remote space can have its own start path");
+  assert.deepEqual(S.hireStart(remoteHome, st), { folder: null, from: null }, "remote with no folder: no folder sent, its machine's home");
+  assert.deepEqual(S.hireStart(null, st), { folder: null, from: null }, "no space known: its machine is unknown, so not the default");
+  // withStartFolder
+  assert.deepEqual(S.withStartFolder({ focus: true, space: "sp1", folder: "/home/you/proj" }, local, st), { focus: true, space: "sp1", folder: "/work/api" });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/home/you/other" }, other, null), { focus: true, folder: "/home/you/other" }, "unset: unchanged");
+  assert.deepEqual(S.withStartFolder({ focus: true }, remoteHome, st), { focus: true });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/stale" }, { id: "z", folder: "" }, null), { focus: true }, "no folder known: none sent");
+  // display
+  assert.equal(S.tildePath("/Users/you/code", H), "~/code");
+  assert.equal(S.tildePath("/Users/you", H), "~");
+  assert.equal(S.tildePath("/Users/youx", H), "/Users/youx");
+  assert.equal(S.tildePath("/srv", null), "/srv");
 }
 
 // The mod shell has no setTimeout or setInterval: a call would throw where it

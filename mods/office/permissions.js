@@ -334,7 +334,7 @@ export function treeBudget(terminals, grants, root, opts = {}) {
   return { hire: perms.hire, max: perms.max, used: counted.length, over: [...over, ...deep.filter((x) => !kept(x.t)).map((x) => x.t.address)] };
 }
 
-// An address as the terminal `address`'s own core names it: "dev-server/t1" is "t1" there. `other` is
+// An address as the terminal `address`'s own core names it: "studio/t1" is "t1" there. `other` is
 // returned without its machine prefix when it is on the same machine as `address`, else unchanged.
 // office.root is written this way, because the tools that read it (office-say, run on that machine's core)
 // only see local addresses; they put the machine back (qualifyParent) when they compare.

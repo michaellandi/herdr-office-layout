@@ -198,7 +198,7 @@ export function parseMentions(text) {
 }
 
 // A parent as hc get gives it, made to name a terminal on the child's machine:
-// "t1" under "dev-server/t1d" is "dev-server/t1"; an address with a machine already is left alone.
+// "t1" under "studio/t1d" is "studio/t1"; an address with a machine already is left alone.
 export function qualifyParent(address, parent) {
   const p = String(parent || "");
   if (!p || p.includes("/")) return p;

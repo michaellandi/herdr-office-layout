@@ -62,6 +62,7 @@ scripts/install.sh --reload
 Your own things are kept outside the checkout, so an update does not touch them:
 
 - **Switches** (Answer for me, End extra helpers) are in the ◐ menu, kept in Herdr's shared documents.
+- **Start folders** for new hires (a space's gear, and the ◐ menu's default) are kept in Herdr's shared documents too (`office.startPaths`).
 - **Your themes** go in `~/.config/herdr-app/office-themes/` (see [themes](mods/office/themes/README.md)).
 - **Looks, desk order, the lounge, the punch clock and card permissions** are in the mod's local storage in `~/.config/herdr-app/data/office/`.
 - **Window sizes and which columns are shown** are kept by Herdr in `layouts/.state/`.
@@ -79,6 +80,7 @@ Want your own layout instead (a different arrangement, extra panels)? Duplicate 
 - **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
 - **Agent graph.** The **Graph** button in the header, left of the look menu, swaps the floor for every live agent drawn as a tree: desks at the top, their helpers below, helpers of helpers below those, grouped by machine and space. The same button, now reading **Office**, brings the floor back, and the pop-out in the graph's bar moves it into a window. Click a helper for its window, a desk to focus it (double-click for its card). See [docs/details.md](docs/details.md#agent-graph).
 - **Header and rail.** Switch, rename, archive and restore spaces, switch between the office and the agent graph, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
+- **Start folders.** A new hire starts in its space's folder. To start somewhere else without changing directory after each hire, give the space a start folder: the gear beside it in the header's space menu opens its settings (its name and start folder, typed or picked with **Browse…**), and **+ New space** asks for one too. **Default start folder** in the ◐ menu covers every space on this computer that has none. See [details](docs/details.md#start-folders-where-new-hires-start).
 - **Hire.** A new agent may have up to 3 helpers in its whole tree (its helpers and theirs) until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
 
 ![The Threads window: the list, an open thread and the reply box](docs/threads/window.png)
@@ -133,6 +135,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | --- | --- | --- | --- |
 | Answer for me (`office.send`) | ◐ menu | off | card buttons type answers into agents |
 | End extra helpers (`office.enforce`) | ◐ menu | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
+| Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in the ◐ menu | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 
 The stock layout has no `send` or `enforce` props on the floor block, so updating it does not change the name of the mod's storage file. A layout you keep yourself may still have them; they are only starting values, used when a switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.

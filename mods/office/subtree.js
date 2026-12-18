@@ -5,7 +5,7 @@
 //
 // Pure logic, no drawing. The data is `terminals()` from the core: a terminal
 // started with `hc run` has a `parent`, an address on this computer ("t7") or
-// qualified by a machine ("dev-server/t7d", its parent "dev-server/t7").
+// qualified by a machine ("studio/t7d", its parent "studio/t7").
 
 import { helperRank } from "./helperorder.js";
 
@@ -16,7 +16,7 @@ import { helperRank } from "./helperorder.js";
 // every address it has seen, so a cycle ends at once, whatever the cap.
 export const DEPTH_CAP = 6;
 
-// A parent written without the machine of its child ("t1" on a "dev-server/t1d"
+// A parent written without the machine of its child ("t1" on a "studio/t1d"
 // terminal) is on that child's machine.
 export function parentAddress(t) {
   if (!t || !t.parent) return null;

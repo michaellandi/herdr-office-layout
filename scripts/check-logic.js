@@ -2213,6 +2213,78 @@ console.log("exit ok");
   assert.deepEqual(P.cleanView({ z: 9, x: 1, y: 2 }), { z: P.ZOOM_MAX, x: 1, y: 2 });
 }
 
+// Workspace settings: where new hires start (startpath.js).
+{
+  const S = await import("../mods/office/startpath.js");
+  const H = "/Users/you";
+  // parseStartPath
+  assert.deepEqual(S.parseStartPath("", H), { empty: true });
+  assert.deepEqual(S.parseStartPath("   ", H), { empty: true });
+  assert.deepEqual(S.parseStartPath(null, H), { empty: true });
+  assert.deepEqual(S.parseStartPath("~", H), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("~/code/app", H), { path: "/Users/you/code/app" });
+  assert.deepEqual(S.parseStartPath("  ~/code/app/  ", H), { path: "/Users/you/code/app" }, "trimmed, trailing slash dropped");
+  assert.deepEqual(S.parseStartPath("~/", "/Users/you/"), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("'/srv/api'", H), { path: "/srv/api" }, "quotes from a paste are dropped");
+  assert.deepEqual(S.parseStartPath("/srv//api/./x/../y", H), { path: "/srv/api/y" });
+  assert.deepEqual(S.parseStartPath("/../../etc", H), { path: "/etc" });
+  assert.deepEqual(S.parseStartPath("/", H), { path: "/" });
+  assert.ok(S.parseStartPath("code/app", H).error, "a relative path is an error");
+  assert.ok(S.parseStartPath("~other/code", H).error, "~user is not expanded");
+  assert.ok(S.parseStartPath("~/code", null).error, "no home known: ~ cannot expand");
+  assert.deepEqual(S.parseStartPath("~/code", "/home/remote"), { path: "/home/remote/code" }, "~ uses the home of the machine it is for");
+  // stored settings
+  assert.deepEqual(S.cleanStartPaths(undefined), { default: null, spaces: {} });
+  assert.deepEqual(S.cleanStartPaths({ default: "rel", spaces: { a: "/ok", b: "nope", c: 3 } }), { default: null, spaces: { a: "/ok" } }, "only absolute paths are kept");
+  assert.deepEqual(S.cleanStartPaths({ spaces: ["/x"] }), { default: null, spaces: {} });
+  let st = S.withStartPath(null, "default", "/work");
+  st = S.withStartPath(st, "sp1", "/work/api");
+  assert.deepEqual(S.storedStartPaths(st), { default: "/work", spaces: { sp1: "/work/api" } });
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(st, "sp1", null)), { default: "/work" }, "clearing a space drops it");
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(S.withStartPath(st, "sp1", ""), "default", null)), {});
+  assert.deepEqual(S.pruneStartPaths(st, ["sp2"]), { default: "/work", spaces: {} }, "gone spaces are forgotten");
+  assert.deepEqual(S.pruneStartPaths(st, ["sp1"]), { default: "/work", spaces: { sp1: "/work/api" } });
+  const withRemote = S.withStartPath(st, "studio/sp9", "/srv/x");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set()).spaces, { sp1: "/work/api", "studio/sp9": "/srv/x" }, "a machine that is not ready keeps its spaces' entries");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set(["studio"])).spaces, { sp1: "/work/api" }, "a ready machine's gone space is dropped");
+  assert.equal(S.spaceMachine("studio/sp9"), "studio");
+  assert.equal(S.spaceMachine("sp1"), null);
+  // newSpaceId: the space New space made, on its machine
+  assert.equal(S.newSpaceId(["a"], [{ id: "a", machine: null }, { id: "b", machine: null }], null), "b");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], null), null, "not on this computer");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], "studio"), "studio/c");
+  // missingNote: Desktop, Documents and Downloads may be macOS keeping Herdr out
+  assert.equal(S.missingNote("/srv/x", H), "No such folder: /srv/x");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Desktop/app", H)));
+  assert.ok(S.missingNote("/Users/you/Desktop/app", H).startsWith("No such folder: ~/Desktop/app."), "shown with ~");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Downloads", H)));
+  assert.ok(!/Full Disk Access/.test(S.missingNote("/Users/you/Desktopx", H)));
+  assert.equal(S.missingNote("/home/me/Desktop/a", "/home/me", "studio"), "No such folder on studio: ~/Desktop/a", "another machine: no macOS hint");
+  // hireStart: space > default (this computer only) > the space's folder
+  const local = { id: "sp1", folder: "/home/you/proj", machine: null };
+  const other = { id: "sp2", folder: "/home/you/other", machine: null };
+  const remote = { id: "sp3", folder: "/srv/app", machine: "dev-server" };
+  const remoteHome = { id: "sp4", folder: "", machine: "dev-server" };
+  assert.deepEqual(S.hireStart(local, null), { folder: "/home/you/proj", from: null }, "nothing set: the space's folder, as before");
+  assert.deepEqual(S.hireStart({ id: "x", folder: "" }, {}), { folder: null, from: null });
+  assert.deepEqual(S.hireStart(local, st), { folder: "/work/api", from: "space" }, "the space's own start path wins");
+  assert.deepEqual(S.hireStart(other, st), { folder: "/work", from: "default" }, "else the default");
+  assert.deepEqual(S.hireStart(remote, st), { folder: "/srv/app", from: null }, "the default is this computer's: a remote space keeps its own folder");
+  assert.deepEqual(S.hireStart(remote, { spaces: { sp3: "/srv/work" } }), { folder: "/srv/work", from: "space" }, "a remote space can have its own start path");
+  assert.deepEqual(S.hireStart(remoteHome, st), { folder: null, from: null }, "remote with no folder: no folder sent, its machine's home");
+  assert.deepEqual(S.hireStart(null, st), { folder: null, from: null }, "no space known: its machine is unknown, so not the default");
+  // withStartFolder
+  assert.deepEqual(S.withStartFolder({ focus: true, space: "sp1", folder: "/home/you/proj" }, local, st), { focus: true, space: "sp1", folder: "/work/api" });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/home/you/other" }, other, null), { focus: true, folder: "/home/you/other" }, "unset: unchanged");
+  assert.deepEqual(S.withStartFolder({ focus: true }, remoteHome, st), { focus: true });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/stale" }, { id: "z", folder: "" }, null), { focus: true }, "no folder known: none sent");
+  // display
+  assert.equal(S.tildePath("/Users/you/code", H), "~/code");
+  assert.equal(S.tildePath("/Users/you", H), "~");
+  assert.equal(S.tildePath("/Users/youx", H), "/Users/youx");
+  assert.equal(S.tildePath("/srv", null), "/srv");
+}
+
 // The mod shell has no setTimeout or setInterval: a call would throw where it
 // runs (cx.timer.after / every instead). Comments may name them.
 {

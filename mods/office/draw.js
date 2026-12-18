@@ -2,7 +2,8 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, setShared, props, layout, window as osWindow, openOverlay } from "herdr";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home } from "herdr";
+import { START_DOC, hireStart, tildePath, cleanStartPaths } from "./startpath.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -106,10 +107,11 @@ export function drawSpaces(view) {
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
       .child(div().flex_1().text_size(ts("sm")).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
+      // Its settings: name and start folder for new hires.
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
-        .text_size(ts("xs")).text_color(C.dim).cursor_pointer().hover((s) => s.bg(C.hover).text_color(C.ink))
+        .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
-        .child("✎")))
+        .child(svg("mods/office/gear.svg").size(13).text_color(C.dim))))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
       .child(div().w(18).text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
@@ -170,7 +172,23 @@ export function drawThemes(view) {
     .when(shared("office.demo") !== true, (el) => el
       .child(div().h(1).mx(4).my(2).bg(C.line))
       .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
-      .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end")));
+      .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
+      .child(defaultStartRow(view)));
+}
+
+// The default start folder for new hires (startpath.js), this computer only:
+// a row that opens its small form (drawSpaceSettings with no space).
+function defaultStartRow(view) {
+  const saved = cleanStartPaths(shared(START_DOC)).default;
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  return stop(h_flex().id("default-start").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => view.openSpaceSettings(null))
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
+    .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
 }
 
 // A labelled on/off row in the ◐ menu; the choice is kept in shared documents (settings.js).
@@ -2661,7 +2679,8 @@ export function drawHire(view) {
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
-    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}` : "New tab in the current space")
+        .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC)))))
     .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
     .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
       .child(div().pl(92).child(((typed) => labelHint(typed.bad,
@@ -2755,8 +2774,9 @@ export function drawNewSpace(view) {
       .child(skinKey(div().id("newspace-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
     .child(stop(div().child(Input.new(view.spaceNameInput).id("newspace-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Machine"))
-    .child(v_flex().gap(6).children(choices.map((c, i) => {
+    .child(startFolderField(view, remote ? view.machinePick : null, remote ? "A folder on " + view.machinePick + "; ~ is its home. Empty: new hires start in the space's folder." : "Empty: new hires start in the space's folder (or the default, ◐ menu)."))
+    .when(choices.length > 1, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Machine")))
+    .when(choices.length > 1, (el) => el.child(v_flex().gap(6).children(choices.map((c, i) => {
       const on = view.machinePick === c.name;
       const label = c.name === null ? "This computer" : c.name;
       const note = c.ready ? null : c.layout === "loading" ? "connecting" : "offline";
@@ -2765,16 +2785,68 @@ export function drawNewSpace(view) {
         (el) => el.h(30).px(12).gap(8).flex().items_center().rounded(6).bg(on ? C.pick : C.chip).border(1).border_color(on ? C.accent : C.line).text_color(c.ready ? C.ink : C.dim).cursor_pointer()
           .child(div().text_size(ts("sm")).font_weight(on ? 700 : 500).child(`${on ? "● " : "○ "}${label}`))
           .when(!!note, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.dim).child(note))));
-    })))
+    }))))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(remote ? "Starts in that machine's home. Empty name: named after where it starts." : "Empty name: named after its folder."))
     .child(div().flex_1())
     .child(h_flex().gap(8).justify_end()
       .child(skinKey(div().id("newspace-cancel").on_click(() => view.closeHire()), { under: C.card, h: 30, px: 14 },
         (sk) => [skinText(sk, "Cancel", "sm", 700)],
         (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Cancel")))
-      .child(skinKey(div().id("newspace-create").on_click(() => view.createSpace()), { go: true, under: C.card, h: 30, px: 14 },
+      .child(skinKey(div().id("newspace-create").on_click((_e, cx) => view.createSpace(cx)), { go: true, under: C.card, h: 30, px: 14 },
         (sk) => [skinText(sk, "Create", "sm", 700)],
         (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.accent).text_size(ts("sm")).font_weight(700).text_color(C.accentInk).cursor_pointer().child("Create"))));
+}
+
+// "Start folder for new hires": a box with Clear, and under it the error
+// (view.settingsNote, in the bad colour) or `hint`. Used by the space's
+// settings, the default's form and New space.
+function startFolderField(view, machine, hint) {
+  const note = view.settingsNote;
+  return v_flex().gap(4)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(machine ? `Start folder for new hires (on ${machine})` : "Start folder for new hires"))
+    .child(h_flex().gap(6).items_center()
+      .child(stop(div().flex_1().min_w(0).child(Input.new(view.startFolderInput).id("start-folder").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      .child(skinKey(div().id("start-folder-clear").tooltip("Empty the box; Save then removes the start folder").on_click((_e, cx) => view.clearStartFolder(cx)), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Clear", "sm", 700)],
+        (el) => el.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Clear"))))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim).child(note || hint));
+}
+
+// A space's settings (its gear in the space menu): its name and where new
+// hires start. With no space (the ◐ menu's row) it is the default start
+// folder, for spaces on this computer. Enter in a box saves.
+export function drawSpaceSettings(view) {
+  const id = view.settingsFor;
+  const space = id ? spaces().find((sp) => sp.id === id) : null;
+  const machine = space ? space.machine ?? null : null;
+  const saved = cleanStartPaths(shared(START_DOC));
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  const short = (p) => truncate(tildePath(p, here), 40);
+  let hint;
+  if (!id) hint = "For spaces on this computer without a start folder of their own. Empty: each space's folder.";
+  else if (machine) hint = `A folder on ${machine}; ~ is its home. Empty: the space's folder (the default is for this computer only).`;
+  else hint = saved.default ? `Empty: the default, ${short(saved.default)}.` : "Empty: the space's folder.";
+  const title = id ? "Space settings" : "Default start folder";
+  const root = v_flex().id("office-spacesettings").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, text, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(h_flex().gap(8).items_center().min_w(0)
+        .child(div().flex_none().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
+        .when(!!space, (el) => el.child(div().min_w(0).truncate().text_size(ts("sm")).text_color(C.dim).child(truncate(space.name || "space", 24) + (machine ? ` · on ${machine}` : "")))))
+      .child(skinKey(div().id("spacesettings-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .when(!!view.spaceNameInput, (el) => el
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
+      .child(stop(div().child(Input.new(view.spaceNameInput).id("spacesettings-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))))
+    .child(startFolderField(view, machine, hint))
+    .child(div().flex_1())
+    .child(h_flex().gap(8).justify_end()
+      .child(button("spacesettings-cancel", "Cancel", false, () => view.closeHire()))
+      .child(button("spacesettings-save", view.settingsBusy ? "Checking…" : "Save", true, (cx) => view.saveSpaceSettings(cx))));
 }
 
 export function drawStandup(view) {

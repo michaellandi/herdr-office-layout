@@ -46,22 +46,20 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// The title is the view switch: "HERDR OFFICE ▾" opens a small menu with
-// Office and Graph (graph.js, shared "office.view"). In a framed theme it is
-// that frame's key, like the theme and desks buttons; plain, it is the title
-// with a hover. In the Graph view it says so.
-function titleMenu(view) {
+// The view dropdown, right beside the theme one and built the same way:
+// "<icon> Office ▾" or "<icon> Graph ▾" (graph.js, shared "office.view").
+function viewButton(view) {
   const graph = viewNow() === "graph";
-  const tail = graph ? "graph ▾" : "▾";
-  const f = frameOf()?.frame;
-  return skinKey(h_flex().id("title-menu").tooltip("Office or Graph view").on_click(() => view.openViews()), { h: 26, px: 10 },
-    (sk) => [skinText(sk, "HERDR OFFICE", "md", 800), skinText(sk, tail, "xs", 600)],
-    (el) => el.px(8).h(28).gap(6).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
-      .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
-      .child(div().text_size(ts("xs")).text_color(f ? bar(0) : C.dim).child(tail)));
+  const icon = graph ? "mods/office/graph.svg" : "mods/office/desk.svg";
+  const label = `${graph ? "Graph" : "Office"} ▾`;
+  return skinKey(h_flex().id("view-switch").tooltip("Office or Graph view").on_click(() => view.openViews()), {},
+    (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(svg(icon).size(12).text_color(C.soft))
+      .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// The popup behind the title: Office and Graph, the current one checked.
+// The popup behind the view dropdown: Office and Graph, the current one checked.
 export function drawViews(view) {
   const now = viewNow();
   const rows = [["office", "Office"], ["graph", "Graph"]].map(([which, label]) => stop(h_flex().id(`pick-view-${which}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
@@ -84,9 +82,10 @@ export function drawHeader(view) {
   const mac = os?.platform === "macos" && !os?.fullscreen;
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
     .when(mac, (el) => el.pl(78))
-    .child(titleMenu(view))
+    .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
+    .child(viewButton(view))
     .child(themeButton(view))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));

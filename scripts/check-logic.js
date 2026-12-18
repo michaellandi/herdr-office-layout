@@ -756,6 +756,24 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(talk[0].kind, "talk");
 }
 
+// A theme switch moves every desk and person at once, and tokens that keep their element id slide from the
+// old theme's places (issue 59): ids carry the look they are drawn for, so a switch makes new elements.
+{
+  const { lookSuffix, tokenId } = await import("../mods/office/lookkey.js");
+  assert.equal(tokenId("desk-t1", "starship"), "desk-t1-starship");
+  assert.notEqual(tokenId("who-t3", "dark"), tokenId("who-t3", "starship"), "a switch gives new elements, which start in place instead of sliding");
+  assert.equal(tokenId("who-t3", "dark"), tokenId("who-t3", "dark"), "within a look the same element slides on a move");
+  assert.equal(lookSuffix("My Theme!"), "-mytheme", "only letters, digits, - and _");
+  assert.equal(lookSuffix(""), "");
+  assert.equal(lookSuffix(null), "");
+  // The floor names its three sliding tokens this way and no other.
+  const src = (await import("node:fs")).readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  assert.ok(!/\.id\(`desk-\$\{id\}`\)/.test(src), "a desk id without the look slides across a theme switch");
+  assert.ok(!/\.id\(`who-\$\{id\}`\)/.test(src) && !/\.id\(`whoin-\$\{id\}`\)/.test(src), "a person's id without the look slides across a theme switch");
+  assert.ok((src.match(/tokenId\(/g) || []).length >= 3, "desks and both kinds of person tokens use tokenId");
+  console.log("look keys ok");
+}
+
 // The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
 {
   const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");

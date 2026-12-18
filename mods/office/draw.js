@@ -23,6 +23,7 @@ import { threadState, savedName, savedLabel, helpersAfterParents } from "./threa
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
+import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -1452,7 +1453,8 @@ function personToken(person, spot, model, view) {
   // A walk: as long as the distance needs at a stroll, after a small delay
   // of their own (see walkFor), the same for both axes so the path is straight.
   const pace = { duration: spot.walk ? spot.walk.dur : 900, delay: spot.walk ? spot.walk.delay : 0, easing: "ease-in-out" };
-  const card = v_flex().id(spot.bottom != null ? `whoin-${id}` : `who-${id}`)
+  const look = view.lookKey;
+  const card = v_flex().id(tokenId(spot.bottom != null ? `whoin-${id}` : `who-${id}`, look))
     .w(108).items_center().cursor_pointer()
     // Seated people are part of their desk: pressing them drags it too.
     .when(seated, (el) => el
@@ -1469,7 +1471,7 @@ function personToken(person, spot, model, view) {
   // animated, so the token sits on the bottom edge and is lifted by a
   // relative top offset, which can.
   if (spot.bottom != null) {
-    return div().id(`who-${id}`).absolute().left(spot.x).bottom(0).w(108)
+    return div().id(tokenId(`who-${id}`, look)).absolute().left(spot.x).bottom(0).w(108)
       .transition("left", pace)
       .child(card.relative().top(-spot.bottom).transition("top", pace));
   }
@@ -1654,7 +1656,7 @@ function deskArt(desk, person, view, helpers = [], space = null) {
   const tagRows = deskLabelFit(typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || []).rows;
   const nameTop = tagRows >= 3 ? 79 : tagRows === 2 ? 86 : 93;
   const deskH = Math.min(148, Math.max(128, nameTop + 20 + tagRows * 15 + 4));
-  return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(deskH).cursor_pointer()
+  return div().id(tokenId(`desk-${id}`, view.lookKey)).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(deskH).cursor_pointer()
     // Desks slide to their new seat after a drop.
     .transition("left", { duration: 260, easing: "ease-in-out" })
     .transition("top", { duration: 260, easing: "ease-in-out" })
@@ -2417,6 +2419,10 @@ export function drawFloor(model, view) {
     if (found) { k = found.k; best = found.t; } else { k = MIN_K; best = fits(MIN_K); }
   }
   k = setScale(k);
+  // The tokens below are named for the look they are drawn for (lookkey.js), and what each person
+  // remembers of their last walk belongs to the old look: a switch starts them in place.
+  const look = view.themeId();
+  if (view.lookKey !== look) { view.lookKey = look; view.walks = new Map(); }
   let scene = best.sc;
   view.scaleNow = k;
   view.scene = scene;

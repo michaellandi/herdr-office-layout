@@ -418,7 +418,7 @@ export default class Office extends View {
     cx.timer.every(2000, (cx2) => this.tick(cx2));
     // The floor block's second view (graph.js): its folds and Fit, and the
     // seconds on its nodes, which move once a second while it shows.
-    initGraphState(this);
+    initGraphState(this, cx);
     cx.timer.every(1000, (cx2) => { if (viewNow() === "graph") cx2.notify(); });
     // Themes: the shipped folders and the person's own, now and every few seconds.
     this.findThemes(cx);

@@ -2150,6 +2150,69 @@ console.log("exit ok");
   }
 }
 
+// Pan and zoom for the Agent Graph (panzoom.js).
+{
+  const P = await import("../mods/office/panzoom.js");
+  const size = { w: 2000, h: 1000 };
+  const box = { w: 800, h: 500 };
+  assert.equal(P.clampZoom(5), P.ZOOM_MAX);
+  assert.equal(P.clampZoom(0.01), P.ZOOM_MIN);
+  assert.equal(P.clampZoom(NaN), 1);
+  // Zoom toward a point keeps the layout point under it.
+  const v0 = { z: 1, x: 300, y: 100 };
+  const at = { x: 200, y: 150 };
+  const under = (v) => [(at.x + v.x) / v.z, (at.y + v.y) / v.z];
+  const v1 = P.zoomAt(v0, 1.5, at, size, box);
+  assert.equal(v1.z, 1.5);
+  assert.deepEqual(under(v1).map((n) => Math.round(n)), under(v0).map((n) => Math.round(n)), "the point under the pointer stays put");
+  const v2 = P.zoomAt(v1, 0.5, at, size, box);
+  assert.deepEqual(under(v2).map((n) => Math.round(n)), under(v0).map((n) => Math.round(n)));
+  // Without a point: the middle of the viewport.
+  const mid = P.zoomAt(v0, 2, null, size, box);
+  assert.equal(Math.round((400 + mid.x) / 2), 700);
+  // Pan stays inside the forest: at least KEEP px of it in view on each side.
+  assert.deepEqual(P.clampPan({ z: 1, x: -5000, y: -5000 }, size, box), { z: 1, x: -(800 - P.KEEP), y: -(500 - P.KEEP) });
+  assert.deepEqual(P.clampPan({ z: 1, x: 9000, y: 9000 }, size, box), { z: 1, x: 2000 - P.KEEP, y: 1000 - P.KEEP });
+  assert.deepEqual(P.clampPan({ z: 1, x: 10, y: 20 }, size, box), { z: 1, x: 10, y: 20 });
+  // A tiny forest can still be moved around but never lost.
+  const tiny = P.clampPan({ z: 1, x: 5000, y: 0 }, { w: 30, h: 30 }, box);
+  assert.equal(tiny.x, 0, "all of a small forest stays in view");
+  // Wheel: content follows the fingers; Cmd/Ctrl wheel zooms toward the pointer.
+  assert.deepEqual(P.panBy(v0, 40, -20, size, box), { z: 1, x: 260, y: 120 });
+  assert.ok(P.wheelZoom(v0, -100, at, size, box).z > 1, "wheel up zooms in");
+  assert.ok(P.wheelZoom(v0, 100, at, size, box).z < 1);
+  assert.ok(P.pinchZoom(v0, 0.1, at, size, box).z > 1.09);
+  // Steps for - and +.
+  assert.equal(P.stepZoom(1, 1), 1.1);
+  assert.equal(P.stepZoom(1, -1), 0.9);
+  assert.equal(P.stepZoom(2, 1), 2);
+  assert.equal(P.stepZoom(0.25, -1), 0.25);
+  assert.equal(P.stepZoom(0.8, 1), 0.9);
+  // Fit: the whole forest, never above 100%, centred across, from the top.
+  const fit = P.fitView(size, box);
+  assert.ok(fit.z <= 1 && size.w * fit.z <= box.w && size.h * fit.z <= box.h, JSON.stringify(fit));
+  assert.equal(fit.y, -P.FIT_PAD);
+  assert.ok(Math.abs(-fit.x * 2 + size.w * fit.z - box.w) < 1, "centred across");
+  const small = P.fitView({ w: 300, h: 200 }, box);
+  assert.equal(small.z, 1, "a small forest is not blown up");
+  assert.equal(P.fitView({ w: 100000, h: 100000 }, box).z, P.ZOOM_MIN);
+  // A background drag: moves follow the pointer in view units; a move with the
+  // button up ends it.
+  const press = P.pressPan(v0, { position: { x: 100, y: 100 } });
+  const m1 = P.movePan(press, { position: { x: 160, y: 70 }, pressed_button: "left" }, 2, size, box);
+  assert.deepEqual([m1.view.x, m1.view.y], [270, 115]);
+  assert.ok(m1.drag.moved);
+  const m2 = P.movePan(m1.drag, { position: { x: 170, y: 70 } }, 2, size, box);
+  assert.ok(m2.ended && m2.drag === null);
+  assert.deepEqual(P.movePan(null, {}, 1, size, box), { drag: null, view: null, ended: false });
+  // A new agent (a bigger forest) does not move the view.
+  const kept = P.clampPan(v0, { w: 2400, h: 1300 }, box);
+  assert.deepEqual(kept, { z: 1, x: 300, y: 100 });
+  // The kept view, made safe.
+  assert.equal(P.cleanView({ z: 1, x: NaN, y: 0 }), null);
+  assert.deepEqual(P.cleanView({ z: 9, x: 1, y: 2 }), { z: P.ZOOM_MAX, x: 1, y: 2 });
+}
+
 // The mod shell has no setTimeout or setInterval: a call would throw where it
 // runs (cx.timer.after / every instead). Comments may name them.
 {

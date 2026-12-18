@@ -7,7 +7,7 @@
 // time: the same key reopens it in place.
 
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
 import { agents, spaces, panes, terminals, demoOn } from "./source.js";
@@ -21,9 +21,12 @@ import { buildForest, layoutForest, edgeBoxes, GRAPH } from "./graph-layout.js";
 import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
+import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
-const FIT_DOC = "office.graph.fit";
+// Zoom and pan, kept per view ("embedded" for the floor block's Graph view,
+// "window" for the pop-out) so each reopens where it was left.
+const VIEWS_DOC = "office.graph.views";
 // Past this many boxes the window would build too much per frame (QuickJS
 // has a render budget); the rest are counted, not drawn.
 const MAX_NODES = 160;
@@ -55,15 +58,155 @@ export function openGraphWindow(size, at) {
 // the window reopens as it was left.
 // What the graph keeps on a view, for the window and for the floor block's
 // Graph view alike.
-export function initGraphState(view) {
+export function initGraphState(view, cx = null) {
   const saved = shared(COLLAPSED_DOC);
   view.graphCollapsed = new Set(Array.isArray(saved) ? saved.filter((a) => typeof a === "string") : []);
-  view.graphFit = shared(FIT_DOC) === true;
   view.graphSeen = {};
+  // Zoom and pan (panzoom.js): the kept view, else none yet, which makes the
+  // first draw fit the forest.
+  view.graphWhich = view.role === "graph" ? "window" : "embedded";
+  const views = shared(VIEWS_DOC);
+  view.graphView = cleanView(views && views[view.graphWhich]);
+  view.graphPan = null;
+  view.graphDirty = false;
+  try {
+    view.zoomSlider = SliderState.new({ min: ZOOM_MIN * 100, max: ZOOM_MAX * 100, step: 1, value: Math.round((view.graphView?.z || 1) * 100) });
+    view.zoomSlider.on("change", (value, cx) => setZoom(view, Number(value) / 100, null, cx, false));
+    view.zoomSlider.on("release", (_v, cx) => saveView(view, cx));
+  } catch {
+    view.zoomSlider = null;
+  }
+  // A wheel or pinch is kept a moment after it stops.
+  if (cx && cx.timer) cx.timer.every(600, (cx2) => graphTick(view, cx2));
 }
 
+// Kept in the shared document, at the end of a gesture (a drag's release, a
+// slider's release, a button) and a moment after a wheel stops.
+function saveView(view, cx) {
+  view.graphDirty = false;
+  if (!view.graphView) return;
+  const all = { ...(shared(VIEWS_DOC) || {}) };
+  all[view.graphWhich] = { z: view.graphView.z, x: Math.round(view.graphView.x), y: Math.round(view.graphView.y) };
+  setShared(VIEWS_DOC, all);
+  if (cx) cx.notify();
+}
+
+// Window pixels per unit of the view: the app's zoom times the office's scale.
+function unitOf() {
+  let zoom = 1;
+  try {
+    const z = Number(settings()?.zoom);
+    if (Number.isFinite(z) && z > 0.3 && z < 4) zoom = z;
+  } catch {
+    /* no settings: assume 1 */
+  }
+  return zoom * K;
+}
+
+// The viewport's size in view units, and the forest's at zoom 1.
+const boxOf = (view) => ({ w: (view.graphBox?.w || 900) / K, h: (view.graphBox?.h || 500) / K });
+const sizeOf = (view) => view.graphSize || { w: 1, h: 1 };
+
+function setView(view, next, cx, save = true) {
+  view.graphView = next;
+  if (view.zoomSlider) {
+    const pct = Math.round(next.z * 100);
+    try { if (Math.round(Number(view.zoomSlider.value())) !== pct) view.zoomSlider.set_value(pct); } catch { /* no slider */ }
+  }
+  if (save) saveView(view, null);
+  else view.graphDirty = true;
+  if (cx) cx.notify();
+}
+
+// To zoom `z`, toward `at` (a viewport point in view units), else its middle.
+function setZoom(view, z, at, cx, save = true) {
+  const v = view.graphView || { z: 1, x: 0, y: 0 };
+  if (Math.abs(clampZoom(z) - v.z) < 0.001) return;
+  setView(view, zoomAt(v, z, at, sizeOf(view), boxOf(view)), cx, save);
+}
+
+export function fitGraph(view, cx) {
+  setView(view, fitView(sizeOf(view), boxOf(view)), cx);
+}
+
+// The background: a drag pans (window-level move and release, so it always
+// ends, as edgedrag.js does), a double-click fits. Presses on a node stop
+// before they get here, so a drag never starts on one.
+function pressBackground(view, e, cx) {
+  cx.stop_propagation();
+  if ((e?.click_count || 1) >= 2) {
+    view.graphPan = null;
+    fitGraph(view, cx);
+    return;
+  }
+  view.graphPan = pressPan(view.graphView, e);
+  cx.notify();
+}
+
+function moveBackground(view, e, cx) {
+  if (!view.graphPan) return;
+  const step = movePan(view.graphPan, e, unitOf(), sizeOf(view), boxOf(view));
+  view.graphPan = step.drag;
+  if (step.ended) {
+    saveView(view, cx);
+    return;
+  }
+  if (step.view) setView(view, step.view, cx, false);
+}
+
+function releaseBackground(view, cx) {
+  if (!view.graphPan) return;
+  view.graphPan = null;
+  saveView(view, cx);
+}
+
+// The wheel and the trackpad scroll the view both ways; with Cmd or Ctrl held
+// they zoom toward the pointer. A pinch zooms too.
+function wheel(view, e, cx) {
+  if (!view.graphView) return;
+  const u = unitOf();
+  const at = e?.local_position ? { x: e.local_position.x / u, y: e.local_position.y / u } : null;
+  const m = e?.modifiers || {};
+  const next = m.platform || m.control
+    ? wheelZoom(view.graphView, (e?.delta?.y || 0) / u, at, sizeOf(view), boxOf(view))
+    : panBy(view.graphView, (e?.delta?.x || 0) / u, (e?.delta?.y || 0) / u, sizeOf(view), boxOf(view));
+  setView(view, next, cx, false);
+}
+
+function pinch(view, e, cx) {
+  if (!view.graphView) return;
+  const u = unitOf();
+  const at = e?.local_position ? { x: e.local_position.x / u, y: e.local_position.y / u } : null;
+  setView(view, pinchZoom(view.graphView, e?.delta || 0, at, sizeOf(view), boxOf(view)), cx, false);
+}
+
+// The zoom control in the graph's bar: -, a slider, + and the percentage,
+// then Fit. In the frame's colours.
+function zoomControl(view, lk) {
+  const z = view.graphView?.z || 1;
+  const pct = `${Math.round(z * 100)}%`;
+  const groove = lk.f ? alpha(bar(0), "44") : C.chip;
+  const fill = lk.f ? bar(0) : C.soft;
+  const knob = lk.f === "console" ? bar(1) : lk.f ? bar(0) : C.ink;
+  const slider = view.zoomSlider
+    ? stopDown(div().id("graph-zoom-slider").w(96).flex_none().child(Slider.new(view.zoomSlider).child(
+      SliderTrack.new(view.zoomSlider).flex().items_center().h(18).w_full().cursor_pointer().child(
+        SliderIndicator.new(view.zoomSlider).relative().w_full().h(4).rounded(2).bg(groove)
+          .range_style((r) => r.rounded(2).bg(fill))
+          .child(SliderThumb.new(view.zoomSlider).size(12).rounded(lk.f === "neon" ? 0 : 6).bg(knob).ml(-6).mt(-4))))))
+    : null;
+  return h_flex().id("graph-zoom").flex_none().gap(4).items_center()
+    .child(headButton("graph-zoom-out", "−", "Zoom out", (cx) => setZoom(view, stepZoom(z, -1), null, cx)))
+    .when(!!slider, (el) => el.child(slider))
+    .child(headButton("graph-zoom-in", "+", "Zoom in", (cx) => setZoom(view, stepZoom(z, 1), null, cx)))
+    .child(div().flex_none().w(40).text_size(ts("xs")).text_color(C.dim).when(lk.mono, (el) => el.font_family(MONO)).child(pct))
+    .child(headButton("graph-fit", "Fit", "Fit the whole graph (or double-click the background)", (cx) => fitGraph(view, cx)));
+}
+
+const stopDown = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+
 export function initGraph(view, cx) {
-  initGraphState(view);
+  initGraphState(view, cx);
   // The window's size, for the resize handles (main.js startSizing).
   const size = shared("office.graphSize");
   view.winSize = clampGraph(size?.w, size?.h);
@@ -71,16 +214,20 @@ export function initGraph(view, cx) {
   if (cx && cx.timer) cx.timer.every(1000, (cx2) => cx2.notify());
 }
 
+// Saves a view changed by the wheel once it has been still for a tick.
+function graphTick(view, cx) {
+  if (view.graphDirty && !view.graphPan) {
+    if (view.graphStill) {
+      view.graphStill = false;
+      saveView(view, cx);
+    } else view.graphStill = true;
+  } else view.graphStill = false;
+}
+
 function toggleFold(view, address, cx) {
   if (view.graphCollapsed.has(address)) view.graphCollapsed.delete(address);
   else view.graphCollapsed.add(address);
   setShared(COLLAPSED_DOC, [...view.graphCollapsed]);
-  if (cx) cx.notify();
-}
-
-function toggleFit(view, cx) {
-  view.graphFit = !view.graphFit;
-  setShared(FIT_DOC, view.graphFit);
   if (cx) cx.notify();
 }
 
@@ -386,27 +533,42 @@ export function drawGraph(view, opts = {}) {
   const d = graphData(view);
   const lk = look();
   const { layout } = d;
-  // Fit: the whole graph in the window, never larger than 1:1.
-  const z = view.graphFit ? d.fitZ : 1;
+  // Zoom and pan (panzoom.js). The first draw with a measured viewport fits
+  // the forest; after that the view is only kept inside the forest's bounds
+  // as it grows or shrinks, so a new agent never moves it.
+  view.graphSize = { w: layout.width, h: layout.height };
+  if (!view.graphView && view.graphBox) view.graphView = fitView(view.graphSize, boxOf(view));
+  if (view.graphView) view.graphView = clampPan(view.graphView, view.graphSize, boxOf(view));
+  const vw = view.graphView || { z: 1, x: 0, y: 0 };
+  const z = vw.z;
   const shown = d.nodes.slice(0, MAX_NODES);
   const shownSet = new Set(shown.map((n) => n.address));
   const lines = edgeBoxes(layout.edges.filter((e) => shownSet.has(e.to)), 1)
     .map((b) => div().absolute().left(b.x * z).top(b.y * z).w(Math.max(1, b.w * z)).h(Math.max(1, b.h * z)).bg(lk.line));
-  const canvas = div().relative().flex_none().w(layout.width * z).h(layout.height * z)
+  const canvas = div().absolute().left(-vw.x).top(-vw.y).w(layout.width * z).h(layout.height * z)
     .children(lines)
     .children(layout.labels.map((l) => labelEl(l, z, lk)))
     .children(shown.map((n) => nodeEl(view, n, z, lk)));
   const empty = !d.nodes.length;
-  const body = div().id(view.graphFit ? "graph-scroll-fit" : "graph-scroll").flex_1().min_h(0).w_full().overflow_scrollbar()
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+  // The viewport: no scroll container (its content would scroll only inside
+  // GPUI and the pan could not be kept, fitted or zoomed toward a point); the
+  // drawing is placed at -pan and everything else is the handlers below.
+  const body = div().id("graph-viewport").relative().flex_1().min_h(0).w_full().overflow_hidden()
+    .when(!!view.graphPan, (el) => el.cursor_grabbing())
+    .when(!view.graphPan, (el) => el.cursor_grab())
+    .on_mouse_down("left", (e, cx) => pressBackground(view, e, cx))
+    .on_window_mouse_move((e, cx) => moveBackground(view, e, cx))
+    .on_window_mouse_up("left", (_e, cx) => releaseBackground(view, cx))
+    .on_scroll_wheel((e, cx) => wheel(view, e, cx))
+    .on_pinch((e, cx) => pinch(view, e, cx))
     .on_size_change((size, cx) => measured(view, size, cx))
     .child(empty
       ? v_flex().p(20).child(div().text_size(ts("sm")).text_color(C.dim).child("No agents yet."))
       : canvas)
-    .when(d.nodes.length > shown.length, (el) => el.child(div().p(12).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
+    .when(d.nodes.length > shown.length, (el) => el.child(div().absolute().left(12).bottom(8).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
   const count = `${d.total} agent${d.total === 1 ? "" : "s"} · ${d.desks} desk${d.desks === 1 ? "" : "s"}`;
   const left = [div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!lk.f, (el) => el.font_family(MONO)).child(lk.upper ? count.toUpperCase() : count)];
-  const fitKey = headButton("graph-fit", view.graphFit ? "1:1" : "Fit", view.graphFit ? "Back to full size" : "Fit the whole graph in the window", (cx) => toggleFit(view, cx));
+  const fitKey = zoomControl(view, lk);
   if (embedded) {
     // The floor's Graph view: the same body on the floor's colour, under a
     // slim bar. Pop out opens the window; the switch in the header leaves.

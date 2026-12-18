@@ -111,7 +111,7 @@ The switches on a desk's card cover its whole tree. Every helper below the desk 
 
 ![A desk's card with its budget line: 7 of 6 helpers, 1 over](docs/agent-graph/desk-card.png)
 
-The rail's **Graph** button draws all of it at once: every live agent as a tree, desks at the top and their helpers below, grouped by machine and then by space. Each agent shows its status and how long; a desk shows its budget, and a helper over it or started against the rules is marked. Click a helper for its window or a desk to focus it, fold a subtree away, or press **Fit** to see everything. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the window in [docs/details.md](docs/details.md#agent-graph).
+The rail's **Graph** button draws all of it at once: every live agent as a tree, desks at the top and their helpers below, grouped by machine and then by space. Each agent shows its status and how long; a desk shows its budget, and a helper over it or started against the rules is marked. Click a helper for its window or a desk to focus it, fold a subtree away, drag and scroll to move around, zoom with the slider, Cmd and the wheel or a pinch, or press **Fit** to see everything. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the window in [docs/details.md](docs/details.md#agent-graph).
 
 ![The Agent graph window: three desks on two machines, a four-level tree under one of them, and a helper marked over budget](docs/agent-graph/graph.png)
 

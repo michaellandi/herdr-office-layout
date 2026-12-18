@@ -1,10 +1,12 @@
-// The Agent Graph: a Herdr window (role "graph") that draws every live agent
-// as a tree. Desks at the top, their helpers below, helpers of helpers below
-// those, joined by elbow lines; grouped by machine, then space. The layout is
-// graph-layout.js (pure, tested); this file only reads Herdr's lists and draws.
+// The Agent Graph: every live agent as a tree. Desks at the top, their
+// helpers below, helpers of helpers below those, joined by elbow lines;
+// grouped by machine, then space. The layout is graph-layout.js (pure,
+// tested); this file only reads Herdr's lists and draws.
 //
-// Opened from the rail's Graph button (main.js openGraph). One window at a
-// time: the same key reopens it in place.
+// Shown two ways: in the floor block's place, when the header's Graph button
+// switches the view (shared "office.view"), and in a Herdr window (role
+// "graph") from the pop-out in the graph's bar. One window at a time: the
+// same key reopens it in place.
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
@@ -585,8 +587,8 @@ export function drawGraph(view, opts = {}) {
     fitKey,
     iconButton("graph-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
-  // Every edge and corner resizes it, as the Threads window does; the scroll
-  // area and Fit follow the new size (measured, on_size_change).
+  // Every edge and corner resizes it, as the Threads window does; the
+  // viewport and Fit follow the new size (measured, on_size_change).
   return resizable(view, div().id("office-graph-root").relative().size_full().rounded(10).border(lk.f === "console" ? 0 : 1).border_color(C.line).overflow_hidden()
     .child(threadsFrameView({ id: "office-graph", title: "Agent graph", left, right, body })));
 }

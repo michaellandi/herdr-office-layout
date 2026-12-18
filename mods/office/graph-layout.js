@@ -24,7 +24,7 @@ import { childrenOf, DEPTH_CAP } from "./subtree.js";
 
 export const GRAPH = {
   nodeW: 140, // every node's box (wide enough for "HIRING OFF · 2 HELPERS" in mono)
-  deskH: 96, // a desk row: sprite on a desk, name, status, budget line
+  deskH: 76, // a desk row: sprite on a desk, name, status
   helperH: 74, // a helper row: sprite, name, status
   gapX: 14, // between siblings
   gapY: 36, // between rows (the elbows run in it)

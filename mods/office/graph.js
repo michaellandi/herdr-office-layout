@@ -16,8 +16,8 @@ import { truncate, formatDuration, safeId } from "./text.js";
 import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
-import { violations, treeBudget } from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, budgetWords, GRAPH } from "./graph-layout.js";
+import { violations } from "./permissions.js";
+import { buildForest, layoutForest, edgeBoxes, GRAPH } from "./graph-layout.js";
 import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
@@ -189,10 +189,10 @@ function graphData(view) {
     else layout = layoutForest(forest, { sizes });
   }
 
-  // Hire rules, exactly as the floor reads them (main.js watchHelpers and
-  // budgetOf): permissions.js violations for the flags and treeBudget for
-  // each desk's line, with the same inputs (the card's records, and every
-  // terminal with a pane as a desk), so the graph and the floor agree.
+  // Hire rules, exactly as the floor reads them (main.js watchHelpers):
+  // permissions.js violations for the flags, with the same inputs (the
+  // card's records, and every terminal with a pane as a desk), so the graph
+  // and the floor agree. The budget line lives on the card, not on a node.
   const grants = demoOn() ? null : shared("office.grants");
   const g = grants && typeof grants === "object" ? grants : null;
   const deskSet = new Set(paneList.map((p) => p && p.terminal).filter(Boolean));
@@ -203,24 +203,11 @@ function graphData(view) {
     flagged = new Map();
   }
   const byAddress = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, t]));
-  const budgets = new Map();
-  for (const band of forest) {
-    for (const sp of band.spaces) {
-      for (const root of sp.roots) {
-        if (!root.desk) continue;
-        try {
-          budgets.set(root.address, treeBudget(terms, g, root.address, { desks: deskSet }));
-        } catch {
-          /* no line for this desk this time */
-        }
-      }
-    }
-  }
 
   const nodes = layout.nodes.map((n) => {
     if (n.desk) {
       const d = n.info;
-      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, budget: budgets.get(n.address) || null, labels: labelsOf.get(n.address) || [] };
+      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, labels: labelsOf.get(n.address) || [] };
     }
     const t = byAddress.get(n.address);
     const info = helpers[n.address] || {};
@@ -312,7 +299,7 @@ const overBudget = (reason) => /limit|levels below/.test(String(reason || ""));
 
 // One agent: its floor sprite in a ring of its status colour, its name, and
 // the status word with how long. A desk sits on a small desk, has a heavier
-// frame and carries its tree's budget. A node over the budget, or started
+// frame. A node over the budget, or started
 // against the hire rules, gets a red frame and a tag.
 function nodeEl(view, n, z, lk) {
   const s = (v) => v * z;
@@ -348,13 +335,6 @@ function nodeEl(view, n, z, lk) {
     .child(div().flex_none().w(s(6)).h(s(6)).rounded(s(3)).bg(st.color))
     .child(text(lk, st.word, "xs", z, 800, st.color))
     .child(text(lk, shortFor(n.ms), "xs", z, 400, C.dim)));
-  if (n.desk && n.budget) {
-    const b = n.budget;
-    const bad = b.hire === "off" ? b.used > 0 : (b.over || []).length > 0;
-    const words = budgetWords(b);
-    el = el.child(h_flex().absolute().left(0).top(s(nameTop + 30)).w(s(n.w)).justify_center()
-      .child(text(lk, words, "xs", z, bad ? 800 : 500, bad ? FLAG : C.dim)));
-  }
   // The tag sits just above the frame: GPUI paints a box's border over its
   // children, so a tag on the border line would be crossed by it.
   if (n.flag) {

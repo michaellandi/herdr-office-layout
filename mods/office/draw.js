@@ -2831,6 +2831,10 @@ function startFolderField(view, machine, hint) {
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(machine ? `Start folder for new hires (on ${machine})` : "Start folder for new hires"))
     .child(h_flex().gap(6).items_center()
       .child(stop(div().flex_1().min_w(0).child(Input.new(view.startFolderInput).id("start-folder").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      // The system's folder picker, this computer only (main.js browseStartFolder).
+      .when(view.canPickFolder(machine), (el) => el.child(skinKey(div().id("start-folder-browse").tooltip("Choose a folder on this computer").on_click((_e, cx) => view.browseStartFolder(machine, cx)), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Browse…", "sm", 700)],
+        (e2) => e2.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Browse…"))))
       .child(skinKey(div().id("start-folder-clear").tooltip("Empty the box; Save then removes the start folder").on_click((_e, cx) => view.clearStartFolder(cx)), { under: C.card, h: 30, px: 12 },
         (sk) => [skinText(sk, "Clear", "sm", 700)],
         (el) => el.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Clear"))))

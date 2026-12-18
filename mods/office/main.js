@@ -4,6 +4,8 @@ import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./demo-steps.js";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
+// pickFolder is read from here, so a Herdr without it still loads the mod.
+import * as herdrApi from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
   machines, knownAgents, home, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
@@ -1581,6 +1583,40 @@ export default class Office extends View {
         this.settingsNote = "Could not save. Try again.";
       } finally {
         this.settingsBusy = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // Browse… beside a Start folder box: Herdr's pickFolder, the system's
+  // folder picker. It browses this computer, so a box for another machine
+  // has no Browse; a Herdr without pickFolder has none either, and when the
+  // picker fails (no picker here, e.g. Linux without a desktop portal) the
+  // button goes away for this form. Cancel changes nothing.
+  canPickFolder(machine) {
+    return !machine && !this.noPicker && typeof herdrApi.pickFolder === "function";
+  }
+
+  browseStartFolder(machine, cx) {
+    if (!cx || this.picking || !this.canPickFolder(machine)) return;
+    this.picking = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await herdrApi.pickFolder({ prompt: "Choose" });
+        if (typeof got === "string" && got && this.startFolderInput) {
+          let here = null;
+          try { here = home(); } catch { here = null; }
+          const text = tildePath(got, here);
+          this.startFolderInput.set_value(text);
+          this.startFolderInput.focus();
+          this.startFolderInput.set_selected_range({ start: text.length, end: text.length });
+          this.settingsNote = null;
+        }
+      } catch {
+        this.noPicker = true;
+        this.settingsNote = "No folder picker on this computer: type the folder.";
+      } finally {
+        this.picking = false;
         cx2.notify();
       }
     });

@@ -23,6 +23,7 @@ import { buildForest, layoutForest, edgeBoxes, GRAPH } from "./graph-layout.js";
 import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
+import { VIEW_DOC } from "./view.js";
 import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
@@ -530,6 +531,17 @@ function labelEl(l, z, lk) {
     .child(text(lk, truncate(l.text || "space", 24), "xs", z, 700, ink));
 }
 
+// The pop-out moves the graph into its window: the window opens and the floor
+// block goes back to the office. A desk card open over the graph is put away
+// with it. Closing the window leaves the floor as it is; the header's Graph
+// button still shows the graph there too, when asked.
+function popOutGraph(view, cx) {
+  openGraphWindow();
+  setShared(VIEW_DOC, "office");
+  if (view.selected && typeof view.clear === "function") view.clear(cx);
+  else if (cx) cx.notify();
+}
+
 export function drawGraph(view, opts = {}) {
   const embedded = opts.embedded === true;
   const d = graphData(view);
@@ -576,7 +588,7 @@ export function drawGraph(view, opts = {}) {
     // slim bar. Pop out opens the window; the switch in the header leaves.
     const bar2 = h_flex().flex_none().h(30).px(12).gap(8).items_center().bg(C.header).border_b(1).border_color(lk.f ? lk.line : C.line)
       .children(left).child(div().flex_1()).child(fitKey)
-      .child(iconButton("graph-popout", "mods/office/popout.svg", "Open in a window", () => openGraphWindow()));
+      .child(iconButton("graph-popout", "mods/office/popout.svg", "Move to a window", (cx) => popOutGraph(view, cx)));
     return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
       .on_size_change((size, cx) => view.resized(size, cx))
       .child(bar2).child(body)

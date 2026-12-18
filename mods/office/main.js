@@ -1503,9 +1503,13 @@ export default class Office extends View {
     this.settingsNote = null;
     this.settingsBusy = false;
     this.spaceNameInput = null;
+    this.spaceNameShown = "";
     if (id) {
-      this.spaceNameInput = InputState.new({ placeholder: "empty: named after its folder" });
-      if (space?.named) this.spaceNameInput.set_value(space.name || "");
+      // The name as Herdr shows it now, as the box's value (also a name
+      // Herdr took from the folder), with the cursor at its end.
+      const now = space?.name || "";
+      this.spaceNameShown = now;
+      this.spaceNameInput = InputState.new({ value: now, placeholder: "empty: named after its folder" });
       this.spaceNameInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
     }
     this.startFolderInput = InputState.new({ placeholder: "not set" });
@@ -1519,8 +1523,13 @@ export default class Office extends View {
       }
     });
     const first = this.spaceNameInput || this.startFolderInput;
-    first.focus();
-    cx.timer.after(600, () => first.focus());
+    const atEnd = () => {
+      first.focus();
+      const n = String(first.value() || "").length;
+      first.set_selected_range({ start: n, end: n });
+    };
+    atEnd();
+    cx.timer.after(600, atEnd);
   }
 
   // What was typed in a Start folder box, checked on the machine it is for:
@@ -1558,7 +1567,9 @@ export default class Office extends View {
         }
         if (id && this.spaceNameInput) {
           const name = String(this.spaceNameInput.value() || "").trim();
-          if (name !== (space.named ? space.name || "" : "")) run("space.rename", { id, name });
+          // Only a changed name is sent: saving a name Herdr took from the
+          // folder unchanged leaves it following the folder.
+          if (name !== this.spaceNameShown.trim()) run("space.rename", { id, name });
         }
         setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
         this.closeHire();

@@ -97,3 +97,12 @@ export function fnv(id) {
   }
   return h;
 }
+
+// Geist Mono (the copy Herdr ships) has a ligature that draws " --" as one
+// glyph in the dashes' cell, so the space before the dashes disappears and
+// `npm test -- --run` reads `npm test----run` (#62). A no-break space is not
+// part of that ligature, so spaces that touch a hyphen are drawn as no-break
+// spaces. Only what is drawn changes; the command itself is kept as it is.
+export function keepDashSpaces(str) {
+  return String(str ?? "").replace(/ (?=-)|(?<=-) /g, "\u00a0");
+}

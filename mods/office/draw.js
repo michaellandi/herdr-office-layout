@@ -9,7 +9,7 @@ import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
-import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv } from "./text.js";
+import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv, keepDashSpaces } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
 import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
@@ -1595,7 +1595,7 @@ function monitorText(person, id) {
   }
   if (person.status === "working" && person.command) {
     return v_flex()
-      .child(mono(div()).font_weight(700).text_color(C.ink).child(centered(person.command)))
+      .child(mono(div()).font_weight(700).text_color(C.ink).child(centered(keepDashSpaces(person.command))))
       .child(mono(div().id(`chug-${id}`)).text_color(st.fg).frames(chugFrames(), FRAME_MS));
   }
   return v_flex()
@@ -1668,7 +1668,7 @@ function helperBlob(helper, i, view, more = 0) {
     .when(!!label, (el) => el.child(div().absolute().top(33).left(-15).w(60).flex().justify_center()
       .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
-        .child(truncate(label, more > 0 ? 6 : 10) + (more > 0 ? ` +${more}` : "")))))
+        .child(keepDashSpaces(truncate(label, more > 0 ? 6 : 10)) + (more > 0 ? ` +${more}` : "")))))
     .when(helper.below > 0, (el) => el.child(belowBadge(helper.below)))
     .when(st === "blocked", (el) => el.child(div().absolute().top(-12).left(11).text_size(12).font_weight(800).text_color(statusOf("blocked").fg).child("!")))
     // Started against its parent's permissions: a red ring and a tag.
@@ -1893,7 +1893,7 @@ function helperRows(helpers, view, byParent = null, ownerName = "") {
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
-        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child((h.command ? truncate(h.command, open || !sub.length ? 22 : 14) : "—") + (!open && sub.length ? `  +${sub.length} below` : ""))))
+        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child((h.command ? keepDashSpaces(truncate(h.command, open || !sub.length ? 22 : 14)) : "—") + (!open && sub.length ? `  +${sub.length} below` : ""))))
       .child(v_flex().items_end()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
         .child(div().text_size(ts("xs")).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
@@ -2258,7 +2258,7 @@ function askBlock(person, model, view, id) {
   if (person.askCommand && person.askCommand.length) {
     const box = v_flex().mt(2).px(6).py(4).rounded(4).bg(C.screen).border(1).border_color(C.line);
     for (const [i, row] of person.askCommand.entries()) {
-      box.child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(i ? C.soft : C.ink).child(truncate(row, 90)));
+      box.child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(i ? C.soft : C.ink).child(keepDashSpaces(truncate(row, 90))));
     }
     block.child(box);
   }

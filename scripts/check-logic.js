@@ -9,7 +9,7 @@ import { assignSeats, moveSeat, SEAT_KEEP_MS } from "../mods/office/seats.js";
 import { assignRooms } from "../mods/office/rooms.js";
 import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/place.js";
 import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/send.js";
-import { dirBase } from "../mods/office/text.js";
+import { dirBase, keepDashSpaces } from "../mods/office/text.js";
 import { matches } from "../mods/office/filter.js";
 import { STATUS } from "../mods/office/theme.js";
 
@@ -2293,6 +2293,18 @@ console.log("exit ok");
   assert.equal(S.tildePath("/Users/you", H), "~");
   assert.equal(S.tildePath("/Users/youx", H), "/Users/youx");
   assert.equal(S.tildePath("/srv", null), "/srv");
+}
+
+// #62: spaces that touch a hyphen are drawn as no-break spaces, so Geist Mono's
+// ligature cannot swallow them; nothing else changes.
+{
+  const NB = "\u00a0";
+  assert.equal(keepDashSpaces("Shell npm test -- --run login.spec.ts"), `Shell npm test${NB}--${NB}--run login.spec.ts`);
+  assert.equal(keepDashSpaces("git log --oneline -- src"), `git log${NB}--oneline${NB}--${NB}src`);
+  assert.equal(keepDashSpaces("npm test"), "npm test");
+  assert.equal(keepDashSpaces("a - b"), `a${NB}-${NB}b`);
+  assert.equal(keepDashSpaces(""), "");
+  assert.equal(keepDashSpaces(null), "");
 }
 
 // The mod shell has no setTimeout or setInterval: a call would throw where it

@@ -17,7 +17,8 @@ import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
 import { violations, treeBudget } from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
+import { buildForest, layoutForest, edgeBoxes, budgetWords, GRAPH } from "./graph-layout.js";
+import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
 
@@ -27,6 +28,12 @@ const FIT_DOC = "office.graph.fit";
 // has a render budget); the rest are counted, not drawn.
 const MAX_NODES = 160;
 const FLAG = "#f06a6a";
+// The row under a node's status for its #labels (reserved on every node once
+// any drawn node has labels), and the room its chips have in the 140px box.
+export const LABEL_H = 18;
+const CHIP_ROOM = 128;
+const CHIP_CHARS = 9;
+const chipWidth = (text) => String(text).length * 5.2 + 8;
 
 // At the size it was last given (office.graphSize, kept by the rail like the
 // Threads window's), resized from any edge or corner the same way: on
@@ -164,17 +171,22 @@ function graphData(view) {
     order = [];
   }
   const forest = buildForest({ desks, terminals: terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
+  // The labels each terminal carries (what the floor shows under a name). When
+  // a drawn node has any, every node gets a row for them, so rows stay level.
+  const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));
+  const withLabels = layoutForest(forest).nodes.some((n) => (labelsOf.get(n.address) || []).length > 0);
+  const sizes = withLabels ? { deskH: GRAPH.deskH + LABEL_H, helperH: GRAPH.helperH + LABEL_H } : undefined;
   // Machines one under the other, or side by side when that fits the
   // window better (a wide window). Only the window's shape decides, never a
   // status, so nobody moves while you watch.
   const avail = availOf(view);
   const fitOf = (l) => Math.min(1, avail.w / Math.max(1, l.width), avail.h / Math.max(1, l.height));
-  let layout = layoutForest(forest);
+  let layout = layoutForest(forest, { sizes });
   if (forest.length > 1) {
-    const across = layoutForest(forest, { across: true });
+    const across = layoutForest(forest, { across: true, sizes });
     // Side by side when that shows more, or as much in a window wider than tall.
     if (fitOf(across) > fitOf(layout) + 0.02 || (fitOf(across) >= fitOf(layout) && avail.w > avail.h)) layout = across;
-    else layout = layoutForest(forest);
+    else layout = layoutForest(forest, { sizes });
   }
 
   // Hire rules, exactly as the floor reads them (main.js watchHelpers and
@@ -208,7 +220,7 @@ function graphData(view) {
   const nodes = layout.nodes.map((n) => {
     if (n.desk) {
       const d = n.info;
-      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, budget: budgets.get(n.address) || null };
+      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, budget: budgets.get(n.address) || null, labels: labelsOf.get(n.address) || [] };
     }
     const t = byAddress.get(n.address);
     const info = helpers[n.address] || {};
@@ -221,6 +233,7 @@ function graphData(view) {
       command: info.command || null,
       ms: sinceOf(view, n.address, status, { since: info.since, status: info.sinceStatus }),
       flag: flagged.get(n.address) || null,
+      labels: labelsOf.get(n.address) || [],
     };
   });
   // Everyone live, folded or not.
@@ -263,6 +276,34 @@ function look() {
 
 const text = (lk, s, size, z, weight, color) => div().flex_none().whitespace_nowrap().text_size(ts(size) * z).font_weight(weight).text_color(color)
   .when(lk.mono, (el) => el.font_family(MONO)).child(lk.upper ? String(s).toUpperCase() : String(s));
+
+// How many of a node's labels fit one line, the rest counted in a "+N" chip.
+function chipsFit(labels) {
+  const words = labels.map((l) => `#${truncate(l, CHIP_CHARS)}`);
+  for (let shown = words.length; shown > 0; shown -= 1) {
+    const more = words.length - shown;
+    const need = words.slice(0, shown).reduce((sum, w) => sum + chipWidth(w) + 3, 0) + (more ? chipWidth(`+${more}`) + 3 : 0);
+    if (need - 3 <= CHIP_ROOM) return { words: words.slice(0, shown), more };
+  }
+  return { words: [], more: words.length };
+}
+
+// The labels as small chips in the frame's style, centred under the status.
+function chipRow(n, z, lk) {
+  const s = (v) => v * z;
+  const fit = chipsFit(n.labels);
+  const chip = (label, tip) => {
+    const el = h_flex().flex_none().h(s(13)).px(s(4)).items_center().rounded(s(lk.f === "neon" ? 0 : lk.f === "crt" ? 3 : 6))
+      .bg(lk.f === "console" ? bar(2) : lk.f ? alpha(bar(0), "1a") : C.chip)
+      .when(lk.f === "neon" || lk.f === "crt", (x) => x.border(1).border_color(alpha(bar(0), "77")))
+      .child(text(lk, label, "xs", z * 0.8, 600, lk.f === "console" ? "#000000" : lk.f ? bar(0) : C.soft));
+    return tip ? el.tooltip(tip) : el;
+  };
+  const rest = n.labels.slice(fit.words.length).map((l) => `#${l}`).join(" ");
+  return h_flex().absolute().left(0).top(s(n.h - LABEL_H)).w(s(n.w)).justify_center().items_center().gap(s(3))
+    .children(fit.words.map((w) => chip(w)))
+    .when(fit.more > 0, (r) => r.child(chip(`+${fit.more}`, rest)));
+}
 
 // A hire flag that is about the budget (permissions.js reasons: "over its
 // parent's limit of 3", "over the tree's limit of 3", "more than 6 levels
@@ -321,6 +362,7 @@ function nodeEl(view, n, z, lk) {
       .child(div().px(s(5)).py(s(1)).rounded(s(lk.f === "neon" ? 0 : 4)).bg(FLAG)
         .child(text(lk, overBudget(n.flag) ? "over budget" : "not allowed", "xs", z * 0.85, 800, "#1a0b0b"))));
   }
+  if (n.labels && n.labels.length) el = el.child(chipRow(n, z, lk));
   if (n.below > 0) el = el.child(foldKey(view, n, z, lk));
   return el;
 }

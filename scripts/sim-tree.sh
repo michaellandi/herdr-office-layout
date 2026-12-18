@@ -150,7 +150,8 @@ def walk(n):
 walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 # The hook, only in this copy.
 m=home+'/mods/office/main.js'; s=open(m).read()
-s=s.replace('drawHelperView, openHelperView, helperShape }','drawHelperView, openHelperView, helperShape, budgetText }',1)
+# Its own import line, so it never depends on how main.js's draw.js import list reads.
+s='import { budgetText } from "./draw.js";\n'+s
 k="    cx.timer.every(2000, (cx2) => this.tick(cx2));"
 hook=k+'''
     if (this.role === "floor") {

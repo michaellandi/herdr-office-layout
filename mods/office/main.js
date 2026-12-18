@@ -17,7 +17,7 @@ import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStart
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
-import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
+import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
@@ -1326,9 +1326,13 @@ export default class Office extends View {
   // The header's space picker. The header block's `spaceFolder` prop, when
   // set, is where + New space starts (else Herdr's default: the focused
   // terminal's folder, else home).
+  // Herdr keeps a popup inside the window, but one taller than the window
+  // runs off it: past SPACE_ROWS rows the popup gets a share of the window's
+  // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    openOverlay({ mod: "office", props: { role: "spaces", folder }, kind: "popup", width: 260, frame: "none" });
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {

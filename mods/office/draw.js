@@ -9,7 +9,7 @@ import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
-import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
+import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
 import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
@@ -86,9 +86,11 @@ export function drawHeader(view) {
 // One button, the shown space, opening a list of every space.
 function spaceButton(view) {
   const active = spaces().find((s) => s.active);
-  const name = truncate(active?.name || "space", 20);
+  const full = active?.name || "space";
+  const name = truncate(full, 20);
   const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
-  return skinKey(h_flex().id("space-switch").on_click(() => view.openSpaces()), { on: true, px: 10 },
+  // A long name is cut short, with the whole name on hover.
+  return skinKey(h_flex().id("space-switch").flex_none().when(name !== full, (el) => el.tooltip(full)).on_click(() => view.openSpaces()), { on: true, px: 10 },
     (sk) => [skinText(sk, name, "xs", 700), skinText(sk, more, "xs", 500)],
     (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
@@ -105,38 +107,61 @@ export function drawSpaces(view) {
       .bg(space.active ? C.chip : "#00000000")
       .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
-      .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
-      .child(div().flex_1().text_size(ts("sm")).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
+      .child(div().size(7).flex_none().rounded(4).bg(st ? st.fg : C.faint))
+      // The name takes what the row has left and is cut with "…" (the full
+      // name on hover); the dot, gear, archive and key keep their places.
+      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink))
       // Its settings: name and start folder for new hires.
-      .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
+      .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex_none().flex().items_center().justify_center().rounded(4)
         .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
         .child(svg("mods/office/gear.svg").size(13).text_color(C.dim))))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
-      .child(div().w(18).text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
+      .child(div().w(18).flex_none().text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
-  const add = stop(h_flex().id("new-space").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+  const add = stop(h_flex().id("new-space").flex_none().h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
     .on_click(() => view.newSpace())
-    .child(div().w(7).text_size(ts("sm")).text_color(C.good).child("+"))
+    .child(div().w(7).flex_none().text_size(ts("sm")).text_color(C.good).child("+"))
     .child(div().flex_1().text_size(ts("sm")).font_weight(600).text_color(C.good).child("New space"))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(props()?.folder ? dirBase(props().folder) || "" : "")));
   const now = Date.now();
   const live = new Map(spaces().map((sp) => [sp.id, sp]));
   const kept = archive.filter((e) => live.has(e.id));
   const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
-    .child(div().flex_1().text_size(ts("sm")).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
+    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
     .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
-  return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
-    .children(rows)
-    .child(div().h(1).mx(4).my(2).bg(C.line))
+  // A long list (props.tall: main.js openSpaces gave the popup a height)
+  // scrolls inside the card, with New space always in view.
+  const tall = props()?.tall === true;
+  const list = (id, children, maxH) => !tall
+    ? v_flex().id(id).w_full().gap(2).children(children)
+    : div().id(id).when(!maxH, (el) => el.flex_1().min_h(0)).when(!!maxH, (el) => el.flex_none().max_h(maxH))
+      .overflow_y_scrollbar().child(v_flex().w_full().gap(2).children(children));
+  const card = v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .when(tall, (el) => el.max_h_full())
+    .child(list("spaces-list", rows))
+    .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
     .child(add)
     .when(archivedRows.length > 0, (el) => el
-      .child(div().h(1).mx(4).my(2).bg(C.line))
-      .child(div().px(10).pt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
-      .children(archivedRows));
+      .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
+      .child(div().flex_none().px(10).pt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
+      .child(list("archived-list", archivedRows, 140)));
+  if (!tall) return card;
+  // The popup is taller than a short card: a click below it closes the menu,
+  // as a click outside would.
+  return v_flex().id("office-spaces-popup").size_full().on_click(() => view.closePicker())
+    .child(stop(card));
+}
+
+// A space's name in a picker row: it fills what is left and ends in "…" when
+// it does not fit, with the full name as its tooltip.
+function spaceName(id, name, weight, color) {
+  return div().id(id).flex_1().min_w(0).truncate().text_size(ts("sm")).font_weight(weight).text_color(color)
+    .when(textWidth(name) > 18, (el) => el.tooltip(name))
+    .child(name);
 }
 
 // A small text button inside a picker row; the row's own click is stopped.

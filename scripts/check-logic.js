@@ -969,6 +969,16 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(shown.keep.map((e) => e.id), ["s2"]);
   assert.equal(without(list, "s1").length, 2);
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
+  // The space menu's rows: each live space once, plus the ARCHIVED heading;
+  // an archive entry for a gone space draws nothing. Past SPACE_ROWS it scrolls.
+  const { spaceMenuRows, SPACE_ROWS } = await import("../mods/office/archive.js");
+  assert.equal(spaceMenuRows(spacesNow, []), 2);
+  assert.equal(spaceMenuRows(spacesNow, list), 3);
+  assert.equal(spaceMenuRows([{ id: "s9" }], list), 1);
+  assert.equal(spaceMenuRows(null, null), 0);
+  const many = Array.from({ length: SPACE_ROWS + 1 }, (_, i) => ({ id: `m${i}` }));
+  assert.ok(spaceMenuRows(many.slice(0, SPACE_ROWS), []) <= SPACE_ROWS);
+  assert.ok(spaceMenuRows(many, []) > SPACE_ROWS);
 }
 
 // Archive, restore and expiry, including the floor's storage. The clock is a

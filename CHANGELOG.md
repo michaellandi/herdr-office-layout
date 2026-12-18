@@ -2,6 +2,10 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+- **A theme switch no longer leaves desks and people at the old theme's places** (#59). Switching between a grid theme and Starship's bridge moves every desk and person, and Herdr slides an element that it has seen before from its old place to its new one. In a window that was not being redrawn (covered by other windows, or just after the switch) the first frame showed the new theme's rooms and art with desks and people still where the old theme had them, and sometimes nobody drawn. A desk or a person is now a new element for each look, so it starts in place. `scripts/sim-themes.sh` cycles the themes with 2 and 3 spaces and compares the first frame after each switch with the settled one. Not changed: pictures of a theme that has not been used yet load a moment late (a window nobody is looking at draws desks without art for that one frame), and the "could not be re-rendered" banner on a first launch was not reproduced.
+
 ## 1.3.0
 
 Agent graphs: helpers that start helpers, switches that follow the whole tree, and a window that draws it.

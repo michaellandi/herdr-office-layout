@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, props, layout, window as osWindow, openOverlay } from "herdr";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -25,7 +25,7 @@ import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
-import { viewNow } from "./view.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -46,28 +46,19 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// The view dropdown, right beside the theme one and built the same way:
-// "<icon> Office ▾" or "<icon> Graph ▾" (graph.js, shared "office.view").
-function viewButton(view) {
-  const graph = viewNow() === "graph";
-  const icon = graph ? "mods/office/graph.svg" : "mods/office/desk.svg";
-  const label = `${graph ? "Graph" : "Office"} ▾`;
-  return skinKey(h_flex().id("view-switch").tooltip("Office or Graph view").on_click(() => view.openViews()), {},
+// The view button, right before the theme dropdown: it names where a click
+// takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
+// in the Graph view (graph.js, shared "office.view"). Same skinned key as the
+// theme button; no caret and no popup, there are only two views.
+function viewButton() {
+  const toGraph = viewNow() === "office";
+  const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
+  const label = toGraph ? "Graph" : "Office";
+  return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
     (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
     (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(svg(icon).size(12).text_color(C.soft))
       .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
-}
-
-// The popup behind the view dropdown: Office and Graph, the current one checked.
-export function drawViews(view) {
-  const now = viewNow();
-  const rows = [["office", "Office"], ["graph", "Graph"]].map(([which, label]) => stop(h_flex().id(`pick-view-${which}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-    .bg(now === which ? C.chip : "#00000000").hover((s) => s.bg(C.pick))
-    .on_click(() => view.pickView(which))
-    .child(div().w(12).text_size(ts("sm")).text_color(C.good).child(now === which ? "✓" : ""))
-    .child(div().flex_1().text_size(ts("sm")).font_weight(now === which ? 700 : 500).text_color(C.ink).child(label))));
-  return v_flex().id("office-views").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
 }
 
 function desksButton(view) {
@@ -85,7 +76,7 @@ export function drawHeader(view) {
     .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
-    .child(viewButton(view))
+    .child(viewButton())
     .child(themeButton(view))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));

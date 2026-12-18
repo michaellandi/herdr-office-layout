@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, props, layout, window as osWindow, openOverlay } from "herdr";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay } from "herdr";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -25,6 +25,7 @@ import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -45,6 +46,21 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// The view button, right before the theme dropdown: it names where a click
+// takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
+// in the Graph view (graph.js, shared "office.view"). Same skinned key as the
+// theme button; no caret and no popup, there are only two views.
+function viewButton() {
+  const toGraph = viewNow() === "office";
+  const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
+  const label = toGraph ? "Graph" : "Office";
+  return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
+    (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(svg(icon).size(12).text_color(C.soft))
+      .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
+}
+
 function desksButton(view) {
   const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
   return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
@@ -60,6 +76,7 @@ export function drawHeader(view) {
     .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
+    .child(viewButton())
     .child(themeButton(view))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
@@ -239,7 +256,6 @@ export function drawRail(view) {
     .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
     .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
     .child(threadsButton(view))
-    .child(graphButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -304,20 +320,6 @@ function threadsButton(view) {
     .child(svg("mods/office/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
-    .when(!!sk?.corner, (el) => el.child(sk.corner)));
-}
-
-// The Agent Graph (graph.js): a window with every agent as a tree. Styled
-// like the Threads button in every frame.
-function graphButton(view) {
-  const sk = railSkin({});
-  const ink = sk ? sk.ink : C.soft;
-  const base = h_flex().id("graph-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
-  return stop((sk ? sk.style(base) : base.rounded(6).bg(C.chip).hover((s) => s.bg(C.hover)))
-    .tooltip("Every agent and its helpers, as a graph")
-    .on_click(() => view.openGraph())
-    .child(svg("mods/office/graph.svg").size(13).text_color(ink))
-    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Graph"))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 
@@ -1764,8 +1766,8 @@ function cardClose(view) {
     (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
 }
 
-function cardFrame(view, body) {
-  return div().absolute().right(12).top(12).bottom(12).w(268)
+function cardFrame(view, body, top = 12) {
+  return div().absolute().right(12).top(top).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
       .child(div().id("office-detail").w_full().rounded(12)
         .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
@@ -2126,6 +2128,13 @@ export function drawHelperView(view) {
   else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
   else box = box.border_b(1).border_color(C.line);
   return box.child(div().relative().w_full().child(top)).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
+}
+
+// The card for the selected desk as a floating panel, for a view that draws
+// over the floor (the Graph view); null when nobody is selected.
+export function cardOverlay(model, view, top = 12) {
+  const body = detailCard(model, view);
+  return body ? cardFrame(view, body, top) : null;
 }
 
 function detailCard(model, view) {

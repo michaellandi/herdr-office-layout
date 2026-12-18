@@ -1,13 +1,15 @@
-// The Agent Graph: a Herdr window (role "graph") that draws every live agent
-// as a tree. Desks at the top, their helpers below, helpers of helpers below
-// those, joined by elbow lines; grouped by machine, then space. The layout is
-// graph-layout.js (pure, tested); this file only reads Herdr's lists and draws.
+// The Agent Graph: every live agent as a tree. Desks at the top, their
+// helpers below, helpers of helpers below those, joined by elbow lines;
+// grouped by machine, then space. The layout is graph-layout.js (pure,
+// tested); this file only reads Herdr's lists and draws.
 //
-// Opened from the rail's Graph button (main.js openGraph). One window at a
-// time: the same key reopens it in place.
+// Shown two ways: in the floor block's place, when the header's Graph button
+// switches the view (shared "office.view"), and in a Herdr window (role
+// "graph") from the pop-out in the graph's bar. One window at a time: the
+// same key reopens it in place.
 
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
 import { agents, spaces, panes, terminals, demoOn } from "./source.js";
@@ -16,17 +18,28 @@ import { truncate, formatDuration, safeId } from "./text.js";
 import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
-import { violations, treeBudget } from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, budgetWords } from "./graph-layout.js";
+import { violations } from "./permissions.js";
+import { buildForest, layoutForest, edgeBoxes, GRAPH } from "./graph-layout.js";
+import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
+import { VIEW_DOC } from "./view.js";
+import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
-const FIT_DOC = "office.graph.fit";
+// Zoom and pan, kept per view ("embedded" for the floor block's Graph view,
+// "window" for the pop-out) so each reopens where it was left.
+const VIEWS_DOC = "office.graph.views";
 // Past this many boxes the window would build too much per frame (QuickJS
 // has a render budget); the rest are counted, not drawn.
 const MAX_NODES = 160;
 const FLAG = "#f06a6a";
+// The row under a node's status for its #labels (reserved on every node once
+// any drawn node has labels), and the room its chips have in the 140px box.
+export const LABEL_H = 18;
+const CHIP_ROOM = 128;
+const CHIP_CHARS = 9;
+const chipWidth = (text) => String(text).length * 5.2 + 8;
 
 // At the size it was last given (office.graphSize, kept by the rail like the
 // Threads window's), resized from any edge or corner the same way: on
@@ -46,16 +59,172 @@ export function openGraphWindow(size, at) {
 
 // The window's own state. Folded subtrees and the fit switch are shared, so
 // the window reopens as it was left.
-export function initGraph(view, cx) {
+// What the graph keeps on a view, for the window and for the floor block's
+// Graph view alike.
+export function initGraphState(view, cx = null) {
   const saved = shared(COLLAPSED_DOC);
   view.graphCollapsed = new Set(Array.isArray(saved) ? saved.filter((a) => typeof a === "string") : []);
-  view.graphFit = shared(FIT_DOC) === true;
   view.graphSeen = {};
+  // Zoom and pan (panzoom.js): the kept view, else none yet, which makes the
+  // first draw fit the forest.
+  view.graphWhich = view.role === "graph" ? "window" : "embedded";
+  const views = shared(VIEWS_DOC);
+  view.graphView = cleanView(views && views[view.graphWhich]);
+  view.graphPan = null;
+  view.graphDirty = false;
+  try {
+    view.zoomSlider = SliderState.new({ min: ZOOM_MIN * 100, max: ZOOM_MAX * 100, step: 1, value: Math.round((view.graphView?.z || 1) * 100) });
+    view.zoomSlider.on("change", (value, cx) => setZoom(view, Number(value) / 100, null, cx, false));
+    view.zoomSlider.on("release", (_v, cx) => saveView(view, cx));
+  } catch {
+    view.zoomSlider = null;
+  }
+  // A wheel or pinch is kept a moment after it stops.
+  if (cx && cx.timer) cx.timer.every(600, (cx2) => graphTick(view, cx2));
+}
+
+// Kept in the shared document, at the end of a gesture (a drag's release, a
+// slider's release, a button) and a moment after a wheel stops.
+function saveView(view, cx) {
+  view.graphDirty = false;
+  if (!view.graphView) return;
+  const all = { ...(shared(VIEWS_DOC) || {}) };
+  all[view.graphWhich] = { z: view.graphView.z, x: Math.round(view.graphView.x), y: Math.round(view.graphView.y) };
+  setShared(VIEWS_DOC, all);
+  if (cx) cx.notify();
+}
+
+// Window pixels per unit of the view: the app's zoom times the office's scale.
+function unitOf() {
+  let zoom = 1;
+  try {
+    const z = Number(settings()?.zoom);
+    if (Number.isFinite(z) && z > 0.3 && z < 4) zoom = z;
+  } catch {
+    /* no settings: assume 1 */
+  }
+  return zoom * K;
+}
+
+// The viewport's size in view units, and the forest's at zoom 1.
+const boxOf = (view) => ({ w: (view.graphBox?.w || 900) / K, h: (view.graphBox?.h || 500) / K });
+const sizeOf = (view) => view.graphSize || { w: 1, h: 1 };
+
+function setView(view, next, cx, save = true) {
+  view.graphView = next;
+  if (view.zoomSlider) {
+    const pct = Math.round(next.z * 100);
+    try { if (Math.round(Number(view.zoomSlider.value())) !== pct) view.zoomSlider.set_value(pct); } catch { /* no slider */ }
+  }
+  if (save) saveView(view, null);
+  else view.graphDirty = true;
+  if (cx) cx.notify();
+}
+
+// To zoom `z`, toward `at` (a viewport point in view units), else its middle.
+function setZoom(view, z, at, cx, save = true) {
+  const v = view.graphView || { z: 1, x: 0, y: 0 };
+  if (Math.abs(clampZoom(z) - v.z) < 0.001) return;
+  setView(view, zoomAt(v, z, at, sizeOf(view), boxOf(view)), cx, save);
+}
+
+export function fitGraph(view, cx) {
+  setView(view, fitView(sizeOf(view), boxOf(view)), cx);
+}
+
+// The background: a drag pans (window-level move and release, so it always
+// ends, as edgedrag.js does), a double-click fits. Presses on a node stop
+// before they get here, so a drag never starts on one.
+function pressBackground(view, e, cx) {
+  cx.stop_propagation();
+  if ((e?.click_count || 1) >= 2) {
+    view.graphPan = null;
+    fitGraph(view, cx);
+    return;
+  }
+  view.graphPan = pressPan(view.graphView, e);
+  cx.notify();
+}
+
+function moveBackground(view, e, cx) {
+  if (!view.graphPan) return;
+  const step = movePan(view.graphPan, e, unitOf(), sizeOf(view), boxOf(view));
+  view.graphPan = step.drag;
+  if (step.ended) {
+    saveView(view, cx);
+    return;
+  }
+  if (step.view) setView(view, step.view, cx, false);
+}
+
+function releaseBackground(view, cx) {
+  if (!view.graphPan) return;
+  view.graphPan = null;
+  saveView(view, cx);
+}
+
+// The wheel and the trackpad scroll the view both ways; with Cmd or Ctrl held
+// they zoom toward the pointer. A pinch zooms too.
+function wheel(view, e, cx) {
+  if (!view.graphView) return;
+  const u = unitOf();
+  const at = e?.local_position ? { x: e.local_position.x / u, y: e.local_position.y / u } : null;
+  const m = e?.modifiers || {};
+  const next = m.platform || m.control
+    ? wheelZoom(view.graphView, (e?.delta?.y || 0) / u, at, sizeOf(view), boxOf(view))
+    : panBy(view.graphView, (e?.delta?.x || 0) / u, (e?.delta?.y || 0) / u, sizeOf(view), boxOf(view));
+  setView(view, next, cx, false);
+}
+
+function pinch(view, e, cx) {
+  if (!view.graphView) return;
+  const u = unitOf();
+  const at = e?.local_position ? { x: e.local_position.x / u, y: e.local_position.y / u } : null;
+  setView(view, pinchZoom(view.graphView, e?.delta || 0, at, sizeOf(view), boxOf(view)), cx, false);
+}
+
+// The zoom control in the graph's bar: -, a slider, + and the percentage,
+// then Fit. In the frame's colours.
+function zoomControl(view, lk) {
+  const z = view.graphView?.z || 1;
+  const pct = `${Math.round(z * 100)}%`;
+  const groove = lk.f ? alpha(bar(0), "44") : C.chip;
+  const fill = lk.f ? bar(0) : C.soft;
+  const knob = lk.f === "console" ? bar(1) : lk.f ? bar(0) : C.ink;
+  const slider = view.zoomSlider
+    ? stopDown(div().id("graph-zoom-slider").w(96).flex_none().child(Slider.new(view.zoomSlider).child(
+      SliderTrack.new(view.zoomSlider).flex().items_center().h(18).w_full().cursor_pointer().child(
+        SliderIndicator.new(view.zoomSlider).relative().w_full().h(4).rounded(2).bg(groove)
+          .range_style((r) => r.rounded(2).bg(fill))
+          .child(SliderThumb.new(view.zoomSlider).size(12).rounded(lk.f === "neon" ? 0 : 6).bg(knob).ml(-6).mt(-4))))))
+    : null;
+  return h_flex().id("graph-zoom").flex_none().gap(4).items_center()
+    .child(headButton("graph-zoom-out", "−", "Zoom out", (cx) => setZoom(view, stepZoom(z, -1), null, cx)))
+    .when(!!slider, (el) => el.child(slider))
+    .child(headButton("graph-zoom-in", "+", "Zoom in", (cx) => setZoom(view, stepZoom(z, 1), null, cx)))
+    .child(div().flex_none().w(40).text_size(ts("xs")).text_color(C.dim).when(lk.mono, (el) => el.font_family(MONO)).child(pct))
+    .child(headButton("graph-fit", "Fit", "Fit the whole graph (or double-click the background)", (cx) => fitGraph(view, cx)));
+}
+
+const stopDown = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+
+export function initGraph(view, cx) {
+  initGraphState(view, cx);
   // The window's size, for the resize handles (main.js startSizing).
   const size = shared("office.graphSize");
   view.winSize = clampGraph(size?.w, size?.h);
   view.sizing = null;
   if (cx && cx.timer) cx.timer.every(1000, (cx2) => cx2.notify());
+}
+
+// Saves a view changed by the wheel once it has been still for a tick.
+function graphTick(view, cx) {
+  if (view.graphDirty && !view.graphPan) {
+    if (view.graphStill) {
+      view.graphStill = false;
+      saveView(view, cx);
+    } else view.graphStill = true;
+  } else view.graphStill = false;
 }
 
 function toggleFold(view, address, cx) {
@@ -65,16 +234,12 @@ function toggleFold(view, address, cx) {
   if (cx) cx.notify();
 }
 
-function toggleFit(view, cx) {
-  view.graphFit = !view.graphFit;
-  setShared(FIT_DOC, view.graphFit);
-  if (cx) cx.notify();
-}
-
-// A click on a desk does what a click on the floor does: focus its terminal.
-// A double-click also opens its card on the floor (the floor reads
-// office.openCard on its next tick). A helper opens its own window, the same
-// one the floor opens.
+// A click on a desk does what a click on the floor does: focus its terminal
+// (and, with the card open, move the card to it). A double-click opens its
+// card, over the graph: in the floor block's Graph view the card is the
+// floor's own, drawn on top of the graph; from the window the floor is asked
+// to open it. Nothing here ever changes the view. A helper opens its own
+// window, the same one the floor opens.
 function clickNode(view, n, e, cx) {
   cx.stop_propagation();
   if (demoOn()) return;
@@ -82,8 +247,13 @@ function clickNode(view, n, e, cx) {
     view.showHelper(n.address, cx);
     return;
   }
+  const twice = !!e && e.click_count >= 2;
+  if (view.role === "floor") {
+    view.focusAgent(n.address, cx, twice);
+    return;
+  }
   run("agent.focus", { terminal: n.address });
-  if (e && e.click_count >= 2) setShared("office.openCard", { address: n.address, at: Date.now() });
+  if (twice) setShared("office.openCard", { address: n.address, at: Date.now() });
 }
 
 // How long, short enough to sit beside NEEDS YOU in a node ("12m", not
@@ -151,23 +321,28 @@ function graphData(view) {
     order = [];
   }
   const forest = buildForest({ desks, terminals: terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
+  // The labels each terminal carries (what the floor shows under a name). When
+  // a drawn node has any, every node gets a row for them, so rows stay level.
+  const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));
+  const withLabels = layoutForest(forest).nodes.some((n) => (labelsOf.get(n.address) || []).length > 0);
+  const sizes = withLabels ? { deskH: GRAPH.deskH + LABEL_H, helperH: GRAPH.helperH + LABEL_H } : undefined;
   // Machines one under the other, or side by side when that fits the
   // window better (a wide window). Only the window's shape decides, never a
   // status, so nobody moves while you watch.
   const avail = availOf(view);
   const fitOf = (l) => Math.min(1, avail.w / Math.max(1, l.width), avail.h / Math.max(1, l.height));
-  let layout = layoutForest(forest);
+  let layout = layoutForest(forest, { sizes });
   if (forest.length > 1) {
-    const across = layoutForest(forest, { across: true });
+    const across = layoutForest(forest, { across: true, sizes });
     // Side by side when that shows more, or as much in a window wider than tall.
     if (fitOf(across) > fitOf(layout) + 0.02 || (fitOf(across) >= fitOf(layout) && avail.w > avail.h)) layout = across;
-    else layout = layoutForest(forest);
+    else layout = layoutForest(forest, { sizes });
   }
 
-  // Hire rules, exactly as the floor reads them (main.js watchHelpers and
-  // budgetOf): permissions.js violations for the flags and treeBudget for
-  // each desk's line, with the same inputs (the card's records, and every
-  // terminal with a pane as a desk), so the graph and the floor agree.
+  // Hire rules, exactly as the floor reads them (main.js watchHelpers):
+  // permissions.js violations for the flags, with the same inputs (the
+  // card's records, and every terminal with a pane as a desk), so the graph
+  // and the floor agree. The budget line lives on the card, not on a node.
   const grants = demoOn() ? null : shared("office.grants");
   const g = grants && typeof grants === "object" ? grants : null;
   const deskSet = new Set(paneList.map((p) => p && p.terminal).filter(Boolean));
@@ -178,24 +353,11 @@ function graphData(view) {
     flagged = new Map();
   }
   const byAddress = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, t]));
-  const budgets = new Map();
-  for (const band of forest) {
-    for (const sp of band.spaces) {
-      for (const root of sp.roots) {
-        if (!root.desk) continue;
-        try {
-          budgets.set(root.address, treeBudget(terms, g, root.address, { desks: deskSet }));
-        } catch {
-          /* no line for this desk this time */
-        }
-      }
-    }
-  }
 
   const nodes = layout.nodes.map((n) => {
     if (n.desk) {
       const d = n.info;
-      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, budget: budgets.get(n.address) || null };
+      return { ...n, name: d.name, cast: d.cast, status: d.status, command: null, ms: d.ms, labels: labelsOf.get(n.address) || [] };
     }
     const t = byAddress.get(n.address);
     const info = helpers[n.address] || {};
@@ -208,6 +370,7 @@ function graphData(view) {
       command: info.command || null,
       ms: sinceOf(view, n.address, status, { since: info.since, status: info.sinceStatus }),
       flag: flagged.get(n.address) || null,
+      labels: labelsOf.get(n.address) || [],
     };
   });
   // Everyone live, folded or not.
@@ -251,6 +414,34 @@ function look() {
 const text = (lk, s, size, z, weight, color) => div().flex_none().whitespace_nowrap().text_size(ts(size) * z).font_weight(weight).text_color(color)
   .when(lk.mono, (el) => el.font_family(MONO)).child(lk.upper ? String(s).toUpperCase() : String(s));
 
+// How many of a node's labels fit one line, the rest counted in a "+N" chip.
+function chipsFit(labels) {
+  const words = labels.map((l) => `#${truncate(l, CHIP_CHARS)}`);
+  for (let shown = words.length; shown > 0; shown -= 1) {
+    const more = words.length - shown;
+    const need = words.slice(0, shown).reduce((sum, w) => sum + chipWidth(w) + 3, 0) + (more ? chipWidth(`+${more}`) + 3 : 0);
+    if (need - 3 <= CHIP_ROOM) return { words: words.slice(0, shown), more };
+  }
+  return { words: [], more: words.length };
+}
+
+// The labels as small chips in the frame's style, centred under the status.
+function chipRow(n, z, lk) {
+  const s = (v) => v * z;
+  const fit = chipsFit(n.labels);
+  const chip = (label, tip) => {
+    const el = h_flex().flex_none().h(s(13)).px(s(4)).items_center().rounded(s(lk.f === "neon" ? 0 : lk.f === "crt" ? 3 : 6))
+      .bg(lk.f === "console" ? bar(2) : lk.f ? alpha(bar(0), "1a") : C.chip)
+      .when(lk.f === "neon" || lk.f === "crt", (x) => x.border(1).border_color(alpha(bar(0), "77")))
+      .child(text(lk, label, "xs", z * 0.8, 600, lk.f === "console" ? "#000000" : lk.f ? bar(0) : C.soft));
+    return tip ? el.tooltip(tip) : el;
+  };
+  const rest = n.labels.slice(fit.words.length).map((l) => `#${l}`).join(" ");
+  return h_flex().absolute().left(0).top(s(n.h - LABEL_H)).w(s(n.w)).justify_center().items_center().gap(s(3))
+    .children(fit.words.map((w) => chip(w)))
+    .when(fit.more > 0, (r) => r.child(chip(`+${fit.more}`, rest)));
+}
+
 // A hire flag that is about the budget (permissions.js reasons: "over its
 // parent's limit of 3", "over the tree's limit of 3", "more than 6 levels
 // below its desk"), not about hiring being off.
@@ -258,7 +449,7 @@ const overBudget = (reason) => /limit|levels below/.test(String(reason || ""));
 
 // One agent: its floor sprite in a ring of its status colour, its name, and
 // the status word with how long. A desk sits on a small desk, has a heavier
-// frame and carries its tree's budget. A node over the budget, or started
+// frame. A node over the budget, or started
 // against the hire rules, gets a red frame and a tag.
 function nodeEl(view, n, z, lk) {
   const s = (v) => v * z;
@@ -294,13 +485,6 @@ function nodeEl(view, n, z, lk) {
     .child(div().flex_none().w(s(6)).h(s(6)).rounded(s(3)).bg(st.color))
     .child(text(lk, st.word, "xs", z, 800, st.color))
     .child(text(lk, shortFor(n.ms), "xs", z, 400, C.dim)));
-  if (n.desk && n.budget) {
-    const b = n.budget;
-    const bad = b.hire === "off" ? b.used > 0 : (b.over || []).length > 0;
-    const words = budgetWords(b);
-    el = el.child(h_flex().absolute().left(0).top(s(nameTop + 30)).w(s(n.w)).justify_center()
-      .child(text(lk, words, "xs", z, bad ? 800 : 500, bad ? FLAG : C.dim)));
-  }
   // The tag sits just above the frame: GPUI paints a box's border over its
   // children, so a tag on the border line would be crossed by it.
   if (n.flag) {
@@ -308,6 +492,7 @@ function nodeEl(view, n, z, lk) {
       .child(div().px(s(5)).py(s(1)).rounded(s(lk.f === "neon" ? 0 : 4)).bg(FLAG)
         .child(text(lk, overBudget(n.flag) ? "over budget" : "not allowed", "xs", z * 0.85, 800, "#1a0b0b"))));
   }
+  if (n.labels && n.labels.length) el = el.child(chipRow(n, z, lk));
   if (n.below > 0) el = el.child(foldKey(view, n, z, lk));
   return el;
 }
@@ -346,36 +531,76 @@ function labelEl(l, z, lk) {
     .child(text(lk, truncate(l.text || "space", 24), "xs", z, 700, ink));
 }
 
-export function drawGraph(view) {
+// The pop-out moves the graph into its window: the window opens and the floor
+// block goes back to the office. A desk card open over the graph is put away
+// with it. Closing the window leaves the floor as it is; the header's Graph
+// button still shows the graph there too, when asked.
+function popOutGraph(view, cx) {
+  openGraphWindow();
+  setShared(VIEW_DOC, "office");
+  if (view.selected && typeof view.clear === "function") view.clear(cx);
+  else if (cx) cx.notify();
+}
+
+export function drawGraph(view, opts = {}) {
+  const embedded = opts.embedded === true;
   const d = graphData(view);
   const lk = look();
   const { layout } = d;
-  // Fit: the whole graph in the window, never larger than 1:1.
-  const z = view.graphFit ? d.fitZ : 1;
+  // Zoom and pan (panzoom.js). The first draw with a measured viewport fits
+  // the forest; after that the view is only kept inside the forest's bounds
+  // as it grows or shrinks, so a new agent never moves it.
+  view.graphSize = { w: layout.width, h: layout.height };
+  if (!view.graphView && view.graphBox) view.graphView = fitView(view.graphSize, boxOf(view));
+  if (view.graphView) view.graphView = clampPan(view.graphView, view.graphSize, boxOf(view));
+  const vw = view.graphView || { z: 1, x: 0, y: 0 };
+  const z = vw.z;
   const shown = d.nodes.slice(0, MAX_NODES);
   const shownSet = new Set(shown.map((n) => n.address));
   const lines = edgeBoxes(layout.edges.filter((e) => shownSet.has(e.to)), 1)
     .map((b) => div().absolute().left(b.x * z).top(b.y * z).w(Math.max(1, b.w * z)).h(Math.max(1, b.h * z)).bg(lk.line));
-  const canvas = div().relative().flex_none().w(layout.width * z).h(layout.height * z)
+  const canvas = div().absolute().left(-vw.x).top(-vw.y).w(layout.width * z).h(layout.height * z)
     .children(lines)
     .children(layout.labels.map((l) => labelEl(l, z, lk)))
     .children(shown.map((n) => nodeEl(view, n, z, lk)));
   const empty = !d.nodes.length;
-  const body = div().id(view.graphFit ? "graph-scroll-fit" : "graph-scroll").flex_1().min_h(0).w_full().overflow_scrollbar()
-    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+  // The viewport: no scroll container (its content would scroll only inside
+  // GPUI and the pan could not be kept, fitted or zoomed toward a point); the
+  // drawing is placed at -pan and everything else is the handlers below.
+  const body = div().id("graph-viewport").relative().flex_1().min_h(0).w_full().overflow_hidden()
+    .when(!!view.graphPan, (el) => el.cursor_grabbing())
+    .when(!view.graphPan, (el) => el.cursor_grab())
+    .on_mouse_down("left", (e, cx) => pressBackground(view, e, cx))
+    .on_window_mouse_move((e, cx) => moveBackground(view, e, cx))
+    .on_window_mouse_up("left", (_e, cx) => releaseBackground(view, cx))
+    .on_scroll_wheel((e, cx) => wheel(view, e, cx))
+    .on_pinch((e, cx) => pinch(view, e, cx))
     .on_size_change((size, cx) => measured(view, size, cx))
     .child(empty
       ? v_flex().p(20).child(div().text_size(ts("sm")).text_color(C.dim).child("No agents yet."))
       : canvas)
-    .when(d.nodes.length > shown.length, (el) => el.child(div().p(12).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
+    .when(d.nodes.length > shown.length, (el) => el.child(div().absolute().left(12).bottom(8).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
   const count = `${d.total} agent${d.total === 1 ? "" : "s"} · ${d.desks} desk${d.desks === 1 ? "" : "s"}`;
   const left = [div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!lk.f, (el) => el.font_family(MONO)).child(lk.upper ? count.toUpperCase() : count)];
+  const fitKey = zoomControl(view, lk);
+  if (embedded) {
+    // The floor's Graph view: the same body on the floor's colour, under a
+    // slim bar. Pop out opens the window; the switch in the header leaves.
+    const bar2 = h_flex().flex_none().h(30).px(12).gap(8).items_center().bg(C.header).border_b(1).border_color(lk.f ? lk.line : C.line)
+      .children(left).child(div().flex_1()).child(fitKey)
+      .child(iconButton("graph-popout", "mods/office/popout.svg", "Move to a window", (cx) => popOutGraph(view, cx)));
+    return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
+      .on_size_change((size, cx) => view.resized(size, cx))
+      .child(bar2).child(body)
+      // The floor's card for the selected desk, floating over the graph.
+      .when(!!opts.card, (el) => el.child(opts.card));
+  }
   const right = [
-    headButton("graph-fit", view.graphFit ? "1:1" : "Fit", view.graphFit ? "Back to full size" : "Fit the whole graph in the window", (cx) => toggleFit(view, cx)),
+    fitKey,
     iconButton("graph-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
-  // Every edge and corner resizes it, as the Threads window does; the scroll
-  // area and Fit follow the new size (measured, on_size_change).
+  // Every edge and corner resizes it, as the Threads window does; the
+  // viewport and Fit follow the new size (measured, on_size_change).
   return resizable(view, div().id("office-graph-root").relative().size_full().rounded(10).border(lk.f === "console" ? 0 : 1).border_color(C.line).overflow_hidden()
     .child(threadsFrameView({ id: "office-graph", title: "Agent graph", left, right, body })));
 }

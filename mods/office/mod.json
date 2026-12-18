@@ -11,6 +11,16 @@
       "title": "Next office look",
       "command": "office.theme-next",
       "words": "theme look color style dark light"
+    },
+    {
+      "title": "Show the office floor",
+      "command": "office.view-office",
+      "words": "office floor view switch"
+    },
+    {
+      "title": "Show the agent graph in the office area",
+      "command": "office.view-graph",
+      "words": "graph agents tree view switch"
     }
   ]
 }

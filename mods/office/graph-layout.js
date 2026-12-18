@@ -23,8 +23,8 @@
 import { childrenOf, DEPTH_CAP } from "./subtree.js";
 
 export const GRAPH = {
-  nodeW: 140, // every node's box (wide enough for "HIRING OFF · 2 HELPERS" in mono)
-  deskH: 96, // a desk row: sprite on a desk, name, status, budget line
+  nodeW: 140, // every node's box (room for a name, NEEDS YOU and its time, and a row of label chips)
+  deskH: 76, // a desk row: sprite on a desk, name, status
   helperH: 74, // a helper row: sprite, name, status
   gapX: 14, // between siblings
   gapY: 36, // between rows (the elbows run in it)
@@ -316,7 +316,8 @@ export function talkEdges(layout, pairs) {
 }
 
 // A desk's budget line (permissions.js treeBudget), the one wording used
-// wherever it is drawn (the desk card and the graph): "N of M helpers", and
+// wherever it is drawn (the desk card; the graph's nodes carry no budget
+// line, only the over budget tag): "N of M helpers", and
 // how many are over when some are; with hiring off "hiring off", and how
 // many helpers it has anyway when it has some (all of them are over then).
 export function budgetWords(b) {

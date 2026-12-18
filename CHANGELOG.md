@@ -5,6 +5,11 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 ## Unreleased
 
 - **A theme switch no longer leaves desks and people at the old theme's places** (#59). Switching between a grid theme and Starship's bridge moves every desk and person, and Herdr slides an element that it has seen before from its old place to its new one. In a window that was not being redrawn (covered by other windows, or just after the switch) the first frame showed the new theme's rooms and art with desks and people still where the old theme had them, and sometimes nobody drawn. A desk or a person is now a new element for each look, so it starts in place. `scripts/sim-themes.sh` cycles the themes with 2 and 3 spaces and compares the first frame after each switch with the settled one. Not changed: pictures of a theme that has not been used yet load a moment late (a window nobody is looking at draws desks without art for that one frame), and the "could not be re-rendered" banner on a first launch was not reproduced.
+- **The agent graph in the office's place.** A one-click button in the header, left of the look menu, switches the main area between the office and the agent graph: it reads **Graph** in the office and **Office** in the graph. The rail's Graph button is gone; the pop-out in the graph's bar moves the graph into a window of its own (the main area goes back to the office, and a desk card open over the graph is put away).
+- **Clicks in the graph.** A click on a desk focuses its terminal and stays in the graph; a double-click opens its card as a panel under the graph's bar.
+- **Labels in the graph.** An agent's labels show as small chips under its status, as many as fit, then **+N**.
+- **No budget line on graph nodes.** A desk's budget stays on its card; the **over budget** and **not allowed** tags on the agents stay.
+- **Pan and zoom.** Drag the graph's background or scroll to move around; Cmd (Ctrl) and the wheel, or a pinch, zoom toward the pointer. The bar has **−**, a slider and **+** with the percentage (25 to 200 percent) and **Fit**, which a double-click on the background also does; the first open fits. The 1:1 / Fit toggle is gone. Zoom and place are kept separately for the graph in the office's place and for its window (`office.graph.views`), and a new agent does not move them.
 
 ## 1.3.0
 

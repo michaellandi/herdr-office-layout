@@ -2,7 +2,9 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
-## Unreleased
+## 1.4.0
+
+The agent graph as a view: left-to-right capsules in the floor's place, with pan and zoom, plus Space settings with start folders.
 
 - **The agent graph runs left to right, in capsules.** A desk is at the left, its helpers in the next column and their helpers after those, each agent a capsule (sprite in a status ring, name, status and how long) joined to its parent by a curve in the child's status colour, drawn as native paths. Desks are a little wider and taller. An agent that needs you has a soft glow that pulses slowly. The fold chevron is at the right of the capsule; label chips, **over budget** and **not allowed** tags, clicks, double-clicks, hover, pan, zoom, **Fit** and the pop-out are as before. All looks use their own colours and frames. The tree is tidier for deep chains and a lot cheaper to draw: at 160 agents about 1,800 elements and 5 paths instead of about 2,300 elements (the old elbows were a box per straight piece). The graph is taller instead of wider for a very wide fan-out: fold the branch or use **Fit**. Saved zoom and place (`office.graph.views`) were made for the old layout, so they carry a version now and are ignored once: the first open after the upgrade fits.
 - **Commands keep the spaces around `--`** (#62). The Geist Mono that Herdr ships draws ` --` as one glyph in the dashes' cell, so the desk card's **stuck on** box showed `npm test -- --run login.spec.ts` as `npm test----run login.spec.ts`. Spaces that touch a hyphen are now drawn as no-break spaces, which that ligature leaves alone, in the stuck on box, the helper rows, the labels under helpers and the monitor text. Only what is drawn changes; the command itself is kept as it is.

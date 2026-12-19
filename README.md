@@ -113,13 +113,13 @@ The switches on a desk's card cover its whole tree. Every helper below the desk 
 
 ![A desk's card with its budget line: 7 of 6 helpers, 1 over](docs/agent-graph/desk-card.png)
 
-The header's **Graph** button draws all of it at once, in the floor's place: every live agent as a tree, left to right: a desk at the left and its helpers in columns to the right, each a capsule joined to its parent by a curve in the helper's status colour, grouped by machine and then by space. Each agent shows its status and how long, and its labels as small chips; a helper over its desk's budget or started against the rules is marked. Click a helper for its window or a desk to focus it (a double-click opens its card over the graph), fold a subtree away with the chevron at the right of its capsule, drag and scroll to move around, zoom with the slider, Cmd and the wheel or a pinch, or press **Fit** to see everything. The pop-out in the graph's bar moves it into a window of its own. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the window in [docs/details.md](docs/details.md#agent-graph).
+The header's **Graph** button draws all of it at once, in the floor's place: every live agent as a tree, left to right: a desk at the left and its helpers in columns to the right, each a capsule joined to its parent by a curve in the helper's status colour, grouped by machine and then by space. Each agent shows its status and how long, and its labels as small chips; a helper over its desk's budget or started against the rules is marked. Click a helper for its window or a desk to focus it (a double-click opens its card over the graph), fold a subtree away with the chevron at the right of its capsule, drag and scroll to move around, zoom with the slider, Cmd and the wheel or a pinch, or press **Fit** to see everything. The pop-out in the graph's bar moves it into a window of its own. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the graph in [docs/details.md](docs/details.md#agent-graph).
 
-![The Agent graph window: three desks on two machines, a four-level tree under one of them, and a helper marked over budget](docs/agent-graph/graph.png)
+![The Graph view in the floor's place: three desks on two machines, each a capsule at the left with its helpers in columns to the right, joined by curves in each helper's status colour; two helpers under Ada are marked over budget, and the helpers on the studio machine are marked not allowed](docs/agent-graph/graph.png)
 
-The same window in Cyberpunk's neon frame:
+The same Graph view in Cyberpunk's neon frame, with square capsules:
 
-![The Agent graph window in the Cyberpunk theme](docs/agent-graph/graph-cyberpunk.png)
+![The Graph view in the Cyberpunk theme: the same left-to-right capsules in neon boxes, with the over budget and not allowed tags](docs/agent-graph/graph-cyberpunk.png)
 
 ## Answering for you
 

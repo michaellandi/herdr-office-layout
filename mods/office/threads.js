@@ -27,7 +27,7 @@ const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u
 // One message, made safe to store and draw.
 // `name` is the author's display name when it was written, and `helper` is
 // true if the author was a helper (had a parent), so the label survives the
-// terminal: speaker() prefers a live lookup, then these, then the address.
+// terminal: speaker() prefers a live lookup, then these, then a stored name.
 export function makeMessage({ from, kind, text, state, links, flags, at, name, helper }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
@@ -68,19 +68,91 @@ export function rememberName(thread, address, name, helper = false) {
   return thread;
 }
 
+// The last name a member wrote on one of their messages, or null.
+export function nameFromMessages(thread, address) {
+  const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const m = msgs[i];
+    if (m && m.from === address && m.name) return { name: m.name, helper: m.helper === true };
+  }
+  return null;
+}
+
 // What to show for an author when the terminal cannot be looked up: the name
-// kept with the message, else the thread's name for that member, else null.
+// kept with the message, else the thread's name for that member, else a name
+// from any message they sent, else null.
 export function savedName(thread, msgOrAddress) {
   if (msgOrAddress && typeof msgOrAddress === "object") {
-    return msgOrAddress.name ? { name: msgOrAddress.name, helper: msgOrAddress.helper === true } : null;
+    if (msgOrAddress.name) return { name: msgOrAddress.name, helper: msgOrAddress.helper === true };
+    return savedName(thread, msgOrAddress.from);
   }
   const e = thread?.names?.[msgOrAddress];
-  return e && e.name ? { name: e.name, helper: e.helper === true } : null;
+  if (e && e.name) return { name: e.name, helper: e.helper === true };
+  return nameFromMessages(thread, msgOrAddress);
 }
 
 // The label for a stored name: "Helper: name" for a helper, else the name;
 // the address when nothing was stored.
 export const savedLabel = (saved, address) => (saved && saved.name ? (saved.helper ? `Helper: ${saved.name}` : saved.name) : address);
+
+// Shown for a member whose terminal is gone and whose name was never kept.
+export const UNKNOWN_MEMBER = "someone";
+
+// How many names the participant line shows before "+N".
+export const PARTICIPANTS_SHOWN = 6;
+
+// Fill `thread.names` from live lookups and from names on messages, so a
+// name that was learned is not lost when the terminal is gone. Live names
+// win (a rename). A stored name is kept when nothing newer is known.
+// `liveOf(address)` returns `{ name, helper }` or null. The thread is changed
+// and returned.
+export function learnNames(thread, liveOf = null) {
+  if (!thread) return thread;
+  const addrs = new Set([...(thread.members || []), ...((thread.messages || []).map((m) => m && m.from).filter(Boolean))]);
+  for (const a of addrs) {
+    if (!a || a === "you") continue;
+    const live = typeof liveOf === "function" ? liveOf(a) : null;
+    const liveName = live && String(live.name || "").trim();
+    if (liveName && liveName !== a) {
+      rememberName(thread, a, liveName, live.helper === true);
+      continue;
+    }
+    if (thread.names?.[a]?.name) continue;
+    const fromMsg = nameFromMessages(thread, a);
+    if (fromMsg) rememberName(thread, a, fromMsg.name, fromMsg.helper);
+  }
+  return thread;
+}
+
+// The name to show for one member: a live desk or terminal, else the stored
+// name, else a name on a message they sent, else UNKNOWN_MEMBER. `live` is
+// `{ name, helper }` from the desk or terminal, or null when it is gone.
+export function memberName(thread, address, live = null) {
+  if (address === "you") return { plain: "you", helper: false, known: true };
+  if (live) {
+    const liveName = String(live.name || "").trim();
+    return { plain: liveName || String(address), helper: live.helper === true, known: true };
+  }
+  const saved = savedName(thread, address);
+  if (saved && saved.name && saved.name !== address) return { plain: saved.name, helper: saved.helper === true, known: true };
+  return { plain: UNKNOWN_MEMBER, helper: saved?.helper === true, known: false };
+}
+
+// Compact participant line: people first, then helpers under one "helpers:"
+// prefix, then "+N" when there are more than `max` members. `full` is the
+// same list with every name, for a hover tooltip.
+export function participantsLine(people, max = PARTICIPANTS_SHOWN) {
+  const list = Array.isArray(people) ? people : [];
+  const folk = list.filter((p) => p && !p.helper);
+  const helpers = list.filter((p) => p && p.helper);
+  const ordered = [...folk, ...helpers];
+  const lineOf = (arr) => arr.map((p, i) => (p.helper && (i === 0 || !arr[i - 1].helper) ? `helpers: ${p.plain}` : p.plain)).join(", ");
+  const full = lineOf(ordered);
+  const cap = Number.isInteger(max) && max > 0 ? max : PARTICIPANTS_SHOWN;
+  if (ordered.length <= cap) return { text: full, full, more: 0 };
+  const shown = ordered.slice(0, cap);
+  return { text: `${lineOf(shown)} +${ordered.length - cap}`, full, more: ordered.length - cap };
+}
 
 export function makeThread({ id, topic, from, members, at }) {
   const by = clean(from || "you", 64);
@@ -127,7 +199,7 @@ export function threadState(thread) {
 // A thread read back from a document, or null if it is not one.
 export function readThread(value) {
   if (!value || typeof value !== "object" || !validId(value.id) || !Array.isArray(value.messages)) return null;
-  return {
+  const thread = {
     id: value.id,
     topic: clean(value.topic, 200) || "untitled",
     from: clean(value.from, 64),
@@ -136,6 +208,9 @@ export function readThread(value) {
     ...(Object.keys(cleanNames(value.names)).length ? { names: cleanNames(value.names) } : {}),
     messages: value.messages.filter((m) => m && typeof m === "object").map((m) => makeMessage(m)),
   };
+  // Older threads kept names only on messages; copy those onto the thread so
+  // the participant line can use them after the terminal is gone.
+  return learnNames(thread);
 }
 
 export function readIndex(value) {

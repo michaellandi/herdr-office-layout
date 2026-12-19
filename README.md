@@ -61,7 +61,7 @@ scripts/install.sh --reload
 
 Your own things are kept outside the checkout, so an update does not touch them:
 
-- **Switches** (Answer for me, End extra helpers) are in the ◐ menu, kept in Herdr's shared documents.
+- **Switches** (Answer for me, End extra helpers, Helper limit) are in the ◐ menu, kept in Herdr's shared documents.
 - **Start folders** for new hires (a space's gear, and the ◐ menu's default) are kept in Herdr's shared documents too (`office.startPaths`).
 - **Your themes** go in `~/.config/herdr-app/office-themes/` (see [themes](mods/office/themes/README.md)).
 - **Looks, desk order, the lounge, the punch clock and card permissions** are in the mod's local storage in `~/.config/herdr-app/data/office/`.
@@ -135,6 +135,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | --- | --- | --- | --- |
 | Answer for me (`office.send`) | ◐ menu | off | card buttons type answers into agents |
 | End extra helpers (`office.enforce`) | ◐ menu | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
+| Helper limit (`office.hireLimit`) | ◐ menu | 100 | the most helpers any card may allow; a lower limit cuts cards above it while it is set (extras flagged, not ended before your next card change) |
 | Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in the ◐ menu | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 

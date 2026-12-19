@@ -34,7 +34,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, LIMIT_DOC, setLimitSource, maxLimit, cleanLimit, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -43,7 +43,7 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit } from "./draw.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -102,6 +102,18 @@ function armTree() {
   setShared("office.treeArmed", true);
   writeJson(ARMED_STORE, true);
 }
+
+// A lower helper limit (the ◐ menu) is a narrowing the person did not make on
+// any card: as on the upgrade to tree rules, extras it makes are flagged and
+// not ended until the person's next change on a card (armTree).
+function disarmTree() {
+  setShared("office.treeArmed", false);
+  writeJson(ARMED_STORE, false);
+}
+
+// Every copy of the mod reads the helper limit from its shared document
+// (permissions.js maxLimit).
+setLimitSource(() => shared(LIMIT_DOC));
 
 function readJson(key) {
   try {
@@ -261,7 +273,13 @@ export default class Office extends View {
       this.labelFor = null;
       this.labelPending = new Map();
       this.tabSync = new Map();
+      // The card's helper count, typed: click the number, Enter or leaving the box sets it.
+      this.maxInput = InputState.new({ placeholder: "" });
+      this.maxInput.on("submit", (_e, cx2) => this.submitMax(cx2));
+      this.maxInput.on("blur", (_e, cx2) => this.submitMax(cx2));
+      this.maxFor = null;
     }
+    if (this.role === "hirelimit") this.startHireLimit(cx);
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "hire") {
@@ -1689,7 +1707,7 @@ export default class Office extends View {
     this.findThemes(cx);
     // As tall as its rows (drawn at K): with the switches and the default
     // start folder the content was taller than the popup Herdr measured.
-    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 170);
+    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 225);
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -1999,6 +2017,68 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
+  // The card's helper count as a box: the number is typed instead of
+  // stepped (going to 40 is not 37 clicks). Enter, or leaving the box, sets
+  // it, clamped to 1 through the helper limit; anything not a number leaves
+  // the count as it was.
+  openMax(address, cx) {
+    if (!this.maxInput) return;
+    const now = String(this.permsOf(address).max);
+    this.maxFor = address;
+    this.maxInput.set_value(now);
+    this.maxInput.focus();
+    this.maxInput.set_selected_range({ start: 0, end: now.length });
+    if (cx) cx.notify();
+  }
+
+  submitMax(cx) {
+    const address = this.maxFor;
+    if (!address) return;
+    this.maxFor = null;
+    const n = clampMax(this.maxInput ? this.maxInput.value() : "");
+    if (n !== null && n !== this.permsOf(address).max) this.setPerm(address, { max: n }, cx);
+    else if (cx) cx.notify();
+  }
+
+  // The ◐ menu's Helper limit: the office's own small form (role
+  // "hirelimit"), the number kept in the shared document LIMIT_DOC.
+  openHireLimit() {
+    this.closePicker();
+    if (demoOn()) return;
+    openOverlay({ mod: "office", props: { role: "hirelimit" }, kind: "dialog", width: 420, height: 250, frame: "none" });
+  }
+
+  startHireLimit(cx) {
+    this.limitNote = null;
+    this.limitInput = InputState.new({ value: String(maxLimit()), placeholder: String(cleanLimit(null)) });
+    this.limitInput.on("submit", (_e, cx2) => this.saveHireLimit(cx2));
+    this.limitInput.on("change", (_e, cx2) => {
+      if (this.limitNote) {
+        this.limitNote = null;
+        cx2.notify();
+      }
+    });
+    const atEnd = () => {
+      this.limitInput.focus();
+      const n = String(this.limitInput.value() || "").length;
+      this.limitInput.set_selected_range({ start: 0, end: n });
+    };
+    atEnd();
+    cx.timer.after(600, atEnd);
+  }
+
+  saveHireLimit(cx) {
+    const typed = String(this.limitInput ? this.limitInput.value() : "").trim();
+    const n = Number(typed);
+    if (!/^[0-9]+$/.test(typed) || !Number.isInteger(n) || n < 1) {
+      this.limitNote = "A whole number from 1.";
+      if (cx) cx.notify();
+      return;
+    }
+    setShared(LIMIT_DOC, cleanLimit(n));
+    this.closeHire();
+  }
+
   dropLabel(address, label, cx) {
     const person = this.personOf(address);
     if (person) this.setLabels(address, removeLabel(this.labelsOf(person), label), cx);
@@ -2130,7 +2210,12 @@ export default class Office extends View {
       for (const k of Object.keys(change)) if (after[k] !== undefined) limits[k] = ceiling && after[k] === ceiling[k] ? null : after[k];
       this.recordNarrow(address, limits);
     } else {
-      this.recordGrant(address, after);
+      // With the helper limit lowered, the count in force is cut to it; a
+      // change to another switch keeps the card's own number in its record,
+      // so raising the limit again gives it back.
+      const old = demoOn() ? null : cardRecord(cardGrants() || {}, terminals().find((x) => x.address === address));
+      const keep = change.max === undefined && old && Number.isInteger(old.max) && old.max > after.max ? { ...after, max: old.max } : after;
+      this.recordGrant(address, keep);
     }
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
@@ -2244,6 +2329,9 @@ export default class Office extends View {
       this.syncHelperLabels(list, grants, desks, cx);
       this.noticeTreeChanges(cx);
     }
+    const limit = maxLimit();
+    if (this.lastLimit !== undefined && limit < this.lastLimit) disarmTree();
+    this.lastLimit = limit;
     this.endPaused = shared("office.enforce") === "end" && this.violations.size > 0 && !treeArmed();
     if (shared("office.enforce") !== "end" || !this.violations.size || this.endPaused) return;
     // Ended only when the labels, taken at their word, agree it is a violation:
@@ -3382,6 +3470,7 @@ export default class Office extends View {
     if (this.role === "hire") return drawHire(this);
     if (this.role === "newspace") return drawNewSpace(this);
     if (this.role === "spacesettings") return drawSpaceSettings(this);
+    if (this.role === "hirelimit") return drawHireLimit(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

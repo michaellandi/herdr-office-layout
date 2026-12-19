@@ -31,7 +31,44 @@ export const LABEL = {
 export const HIRE = ["off", "helpers"];
 export const TALK = ["off", "family", "space", "all"];
 export const MAX_DEFAULT = 3;
-export const MAX_LIMIT = 6;
+
+// The helper limit: the most any card may allow (a desk's "up to N", and so
+// every helper under it). The person sets it in the ◐ menu; it is kept in the
+// shared document LIMIT_DOC, unset meaning LIMIT_DEFAULT. Lowering it is a
+// narrowing like any other: cards keep their records, the numbers in force
+// are cut to the limit, and the tree budget flags the extras (main.js pauses
+// ending them until the person's next change on a card).
+export const LIMIT_DOC = "office.hireLimit";
+export const LIMIT_DEFAULT = 100;
+export const LIMIT_TOP = 999;
+
+// A stored or typed limit as a whole number from 1 to LIMIT_TOP, else the default.
+export function cleanLimit(value) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  return Number.isInteger(n) && n >= 1 ? Math.min(LIMIT_TOP, n) : LIMIT_DEFAULT;
+}
+
+// Where the limit is read from: main.js points this at the shared document.
+// Without a source (office-say, the checks) it is the default.
+let limitSource = () => undefined;
+export function setLimitSource(fn) {
+  limitSource = typeof fn === "function" ? fn : () => undefined;
+}
+
+export function maxLimit() {
+  let v;
+  try { v = limitSource(); } catch { v = undefined; }
+  return cleanLimit(v);
+}
+
+// A card's helper count, typed or stepped: 1 to the helper limit (and to
+// `top`, a helper's inherited limit, when given). Not a number: null.
+export function clampMax(value, top) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  if (!Number.isFinite(n)) return null;
+  const hi = Math.min(maxLimit(), Number.isInteger(top) && top >= 1 ? top : Infinity);
+  return Math.max(1, Math.min(hi, Math.trunc(n)));
+}
 
 export const TALK_WORDS = {
   off: "Nobody (reports to its parent only)",
@@ -46,7 +83,7 @@ export function readPerms(labels) {
   const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";
   const talk = TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : "off";
   const n = Number.parseInt(l[LABEL.max], 10);
-  const max = Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : MAX_DEFAULT;
+  const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : Math.min(maxLimit(), MAX_DEFAULT);
   return { hire, talk, max };
 }
 
@@ -91,7 +128,7 @@ export function settle(labels, record) {
   return { perms, said, extra };
 }
 
-const FULL = { hire: "helpers", max: MAX_LIMIT, talk: "all" };
+const FULL = () => ({ hire: "helpers", max: maxLimit(), talk: "all" });
 const OFF = { hire: "off", max: MAX_DEFAULT, talk: "off" };
 
 // The narrower of two sets of switches, field by field.
@@ -111,7 +148,7 @@ export function claimsOf(labels) {
   return {
     hire: HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : null,
     talk: TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : null,
-    max: Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
   };
 }
 
@@ -123,7 +160,7 @@ export function limitsOf(record) {
   return {
     hire: HIRE.includes(r.hire) ? r.hire : null,
     talk: TALK.includes(r.talk) ? r.talk : null,
-    max: Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
   };
 }
 const hasLimits = (record) => {
@@ -190,9 +227,9 @@ export function effectiveAll(terminals, grants, opts = {}) {
     if (!parentAddr) {
       if (strict) {
         const st = settle(t.labels, record);
-        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: { ...FULL }, root: t.address, from: null, depth: 0 };
+        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: FULL(), root: t.address, from: null, depth: 0 };
       } else {
-        out = { address: t.address, perms: said, said, extra: [], ceiling: { ...FULL }, root: t.address, from: null, depth: 0 };
+        out = { address: t.address, perms: said, said, extra: [], ceiling: FULL(), root: t.address, from: null, depth: 0 };
       }
     } else {
       const parent = byAddress.get(parentAddr);

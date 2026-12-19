@@ -18,7 +18,7 @@ import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -27,7 +27,7 @@ import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
 import { descendants } from "./subtree.js";
-import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
+import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
 import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
@@ -2540,6 +2540,20 @@ export default class Office extends View {
     }
   }
 
+  // The display name the floor would show for a live desk or helper, or null
+  // when that terminal is gone. Used to keep thread names after `hc rm`.
+  liveThreadName(address) {
+    if (!address || address === "you") return null;
+    const known = agents().find((a) => a.address === address);
+    if (known) {
+      const casts = shared("office.cast") || this.casts || {};
+      return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
+    }
+    const term = terminals().find((t) => t && t.address === address);
+    if (!term) return null;
+    return { name: String(term.name || ""), helper: !!term.parent };
+  }
+
   // Reads the conversations from Herdr Core's shared documents (threads.js) and
   // shares them as office.threads for the Threads view. The core has no list of
   // documents, so this reads the index first, then every thread in it, one
@@ -2555,24 +2569,56 @@ export default class Office extends View {
       for (const line of String(r.stdout || "").split("\n")) {
         try {
           const msg = JSON.parse(line);
-          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], msg.result.value);
+          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], { value: msg.result.value, version: msg.result.version });
         } catch {
           /* not a reply line */
         }
       }
       return out;
     };
+    const put = async (name, value, version) => {
+      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
+      for (const row of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(row);
+          if (msg && msg.id === 1) return !msg.error;
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return false;
+    };
     cx.spawn(async (cx2) => {
       try {
-        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC));
+        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC)?.value);
         if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
         const docs = ids.length ? await ask(ids.map(threadDoc)) : new Map();
-        const threads = sortThreads(ids.map((id) => readThread(docs.get(threadDoc(id)))).filter(Boolean));
+        const writes = [];
+        const threads = sortThreads(ids.map((id) => {
+          const raw = docs.get(threadDoc(id));
+          const thread = readThread(raw?.value);
+          if (!thread) return null;
+          // Copy names the messages or a live terminal still know onto the
+          // thread, then write them back so they survive `hc rm`.
+          learnNames(thread, (a) => this.liveThreadName(a));
+          if (!demoOn() && Number.isInteger(raw?.version) && JSON.stringify(cleanNames(raw?.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
+            writes.push({ id, thread, version: raw.version });
+          }
+          return thread;
+        }).filter(Boolean));
         const next = JSON.stringify(threads);
         if (next !== this.threadsSeen) {
           this.threadsSeen = next;
           setShared("office.threads", threads);
           cx2.notify();
+        }
+        for (const w of writes) {
+          try {
+            await put(threadDoc(w.id), w.thread, w.version);
+          } catch {
+            /* conflict or a busy core: the next poll tries again */
+          }
         }
       } catch {
         /* the core is busy or gone; try again next time */

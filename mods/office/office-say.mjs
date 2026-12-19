@@ -37,7 +37,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
 } from "./threads.js";
 
 const HC = process.env.HC_BIN || "hc";
@@ -191,6 +191,17 @@ function who(address) {
   return i && i.name && i.name !== i.address ? { name: i.name, helper: !!i.parent } : {};
 }
 
+// Remember every name this write can still see: names on messages, and live
+// members (who() is empty for a gone or unnamed terminal).
+function keepNames(thread) {
+  learnNames(thread);
+  for (const m of thread.members || []) {
+    const w = who(m);
+    if (w.name) rememberName(thread, m, w.name, w.helper);
+  }
+  return thread;
+}
+
 // Resolve each @mention; live ones are returned (with the flags for any the
 // sender may not mention), the rest are reported and left as text.
 function mentions(text, from) {
@@ -215,10 +226,7 @@ function cmdNew(o) {
   if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
   const id = newId();
   const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
-  for (const m of thread.members) {
-    const w = who(m);
-    if (w.name) rememberName(thread, m, w.name, w.helper);
-  }
+  keepNames(thread);
   rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
   addToIndex(id);
   console.log(id);
@@ -244,13 +252,10 @@ function cmdSay(o) {
     thread.messages.push(msg);
     if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
     for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
-    // Keep names for the sender and anyone mentioned, so they survive the terminal.
+    // Keep names for every member still live, and any name a message already
+    // carries, so they survive the terminal.
     if (w.name) rememberName(thread, msg.from, w.name, w.helper);
-    for (const a of found) {
-      const x = who(a);
-      if (x.name) rememberName(thread, a, x.name, x.helper);
-    }
-    return thread;
+    return keepNames(thread);
   });
   addToIndex(id);
   for (const line of deliver(thread, msg, o, found)) console.log(line);
@@ -267,7 +272,7 @@ function cmdRename(o) {
     thread = renameThread(t, words.join(" "), by);
     if (!thread) throw new Error("the new topic is empty");
     if (!thread.members.includes(by)) thread.members.push(by);
-    return thread;
+    return keepNames(thread);
   });
   // The index holds ids only, so the thread stays listed; add it back if it was missing.
   update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
@@ -286,7 +291,7 @@ function cmdOwner(o) {
     if (!t) throw new Error(`no thread ${id}`);
     thread = setOwner(t, owner, by);
     if (!thread.members.includes(by)) thread.members.push(by);
-    return thread;
+    return keepNames(thread);
   });
   console.log(`${id} is now owned by ${owner}`);
   for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);

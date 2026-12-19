@@ -1652,6 +1652,48 @@ console.log("exit ok");
     assert.deepEqual(T.readThread({ id: "th-b", messages: [], names: { t1: 5, t2: { name: "" }, t3: { name: "ok" } } }).names, { t3: { name: "ok" } }, "bad name entries are dropped");
     assert.equal("names" in T.readThread({ id: "th-c", messages: [], names: "x" }), false);
     assert.deepEqual(T.setOwner(back, "t1", "you", 5).names, back.names, "owner change keeps names");
+    // #67: a gone member is named from the thread, then from a message they
+    // sent, else "someone"; live desks and terminals still win.
+    const gone = T.makeThread({ id: "th-g", topic: "g", from: "t1", members: ["t38", "t39", "t3b", "t7", "you"], at: 1 });
+    gone.messages.push(T.makeMessage({ from: "t38", kind: "note", text: "hi", name: "Ada", at: 2 }));
+    gone.messages.push(T.makeMessage({ from: "t3b", kind: "note", text: "ok", name: "hire-limit", helper: true, at: 3 }));
+    T.rememberName(gone, "t39", "Cass");
+    assert.deepEqual(T.savedName(gone, "t39"), { name: "Cass", helper: false }, "stored thread name");
+    assert.deepEqual(T.savedName(gone, "t38"), { name: "Ada", helper: false }, "name from a message they sent");
+    assert.deepEqual(T.savedName(gone, "t3b"), { name: "hire-limit", helper: true }, "helper name from a message");
+    assert.equal(T.savedName(gone, "t7"), null, "no name anywhere");
+    assert.deepEqual(T.memberName(gone, "t1", { name: "Bo", helper: false }), { plain: "Bo", helper: false, known: true }, "live desk");
+    assert.deepEqual(T.memberName(gone, "t3b", { name: "hire-limit", helper: true }), { plain: "hire-limit", helper: true, known: true }, "live helper");
+    assert.deepEqual(T.memberName(gone, "t39", null), { plain: "Cass", helper: false, known: true }, "gone member uses the stored name");
+    assert.deepEqual(T.memberName(gone, "t38", null), { plain: "Ada", helper: false, known: true }, "gone member uses a message name");
+    assert.deepEqual(T.memberName(gone, "t7", null), { plain: "someone", helper: false, known: false }, "gone member with no name is someone, not the address");
+    assert.equal(T.memberName(gone, "you", null).plain, "you");
+    const learned = T.readThread(JSON.parse(JSON.stringify({ ...gone, names: gone.names })));
+    assert.deepEqual(learned.names.t38, { name: "Ada" }, "reading a thread stores a name learned from a message");
+    assert.deepEqual(learned.names.t3b, { name: "hire-limit", helper: true }, "and a helper flag from that message");
+    assert.equal(learned.names.t7, undefined, "an unknown member is not invented");
+    const liveLearned = T.makeThread({ id: "th-l", topic: "l", from: "t1", members: ["t1", "t3b"], at: 1 });
+    T.learnNames(liveLearned, (a) => (a === "t1" ? { name: "Bo", helper: false } : a === "t3b" ? { name: "docs", helper: true } : null));
+    assert.deepEqual(liveLearned.names, { t1: { name: "Bo" }, t3b: { name: "docs", helper: true } }, "a live name is stored on the thread");
+    T.learnNames(liveLearned, (a) => (a === "t1" ? { name: "Robert", helper: false } : null));
+    assert.equal(liveLearned.names.t1.name, "Robert", "a live rename replaces the stored name");
+    T.learnNames(liveLearned, () => null);
+    assert.equal(liveLearned.names.t1.name, "Robert", "a stored name stays after the terminal is gone");
+    // Compact participant line: helpers share one prefix, then +N. The thread
+    // header and the list row both draw this line.
+    const people = [
+      { plain: "Ada", helper: false }, { plain: "Cass", helper: false }, { plain: "Bo", helper: false },
+      { plain: "you", helper: false }, { plain: "hire-limit", helper: true },
+      { plain: "threads-ui", helper: true }, { plain: "names", helper: true }, { plain: "remote", helper: true },
+    ];
+    const short = T.participantsLine(people.slice(0, 5));
+    assert.equal(short.text, "Ada, Cass, Bo, you, helpers: hire-limit", "helpers share one prefix");
+    assert.equal(short.more, 0);
+    const many = T.participantsLine(people);
+    assert.equal(many.text, "Ada, Cass, Bo, you, helpers: hire-limit, threads-ui +2", "many members end in +N");
+    assert.equal(many.full, "Ada, Cass, Bo, you, helpers: hire-limit, threads-ui, names, remote", "the full list is kept for hover");
+    assert.equal(many.more, 2);
+    assert.equal(T.participantsLine([{ plain: "someone", helper: false }, { plain: "Bo", helper: false }]).text, "someone, Bo");
   }
   const older = T.makeThread({ id: "old", topic: "o", from: "x", at: 0 });
   assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");

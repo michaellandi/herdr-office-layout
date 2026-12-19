@@ -20,7 +20,7 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
-import { threadState, savedName, savedLabel, helpersAfterParents } from "./threads.js";
+import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
@@ -391,6 +391,25 @@ function speaker(name, saved = null) {
   return { label: name, plain: name, art: `${cast.id}-sit` };
 }
 
+// Live desk or terminal for a member, or null when it is gone.
+function liveMember(address) {
+  if (!address || address === "you") return null;
+  const casts = shared("office.cast") || {};
+  const known = agents().find((a) => a.address === address);
+  if (known) return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
+  const term = terminals().find((t) => t && t.address === address);
+  if (!term) return null;
+  return { name: String(term.name || ""), helper: !!term.parent };
+}
+
+// The participant line under a thread title and on its list row: names, not
+// addresses, helpers grouped, and "+N" when there are many, with the full
+// list as the tooltip.
+function threadParticipants(thread) {
+  const people = (thread?.members || []).map((m) => memberName(thread, m, liveMember(m)));
+  return participantsLine(people);
+}
+
 function ago(at) {
   const mins = Math.floor((Date.now() - (Number(at) || 0)) / 60000);
   if (mins < 1) return "just now";
@@ -402,13 +421,14 @@ function ago(at) {
 function threadRow(t, on, view) {
   const look = threadLook(t);
   const last = t.messages[t.messages.length - 1];
+  const who = threadParticipants(t);
   return stop(v_flex().id(`thread-${safeId(t.id)}`).w_full().p(8).gap(3).rounded(8).cursor_pointer()
     .bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
     .on_click((_e, cx) => view.pickThread(t.id, cx))
     .child(h_flex().gap(6).items_center()
       .child(div().size(7).flex_none().rounded(4).bg(look.color()))
       .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
-    .child(div().pl(13).truncate().text_size(ts("xs")).text_color(C.dim).child(t.members.map((m) => speaker(m, savedName(t, m)).label).join(", ")))
+    .child(div().id(`thread-who-${safeId(t.id)}`).pl(13).truncate().text_size(ts("xs")).text_color(C.dim).tooltip(who.full).child(who.text))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
       .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
@@ -1035,7 +1055,12 @@ function threadTitle(view, chosen) {
     .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
 }
 
-const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m, savedName(chosen, m)).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
+const threadMeta = (chosen) => {
+  const line = threadParticipants(chosen);
+  return div().id("thread-meta").w_full().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim)
+    .tooltip(`${line.full} · started ${ago(chosen.created)} · ${chosen.id}`)
+    .child(`${line.text} · started ${ago(chosen.created)} · ${chosen.id}`);
+};
 
 // The bottom padding is a last child of its own, not padding on the box:
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the

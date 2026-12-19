@@ -209,7 +209,8 @@ console.log("helpers ok");
 {
   const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/permissions.js");
   assert.deepEqual(readPerms({}), { hire: "off", talk: "off", max: 3 }, "off by default");
-  assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 6 }, "max is capped");
+  assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 9 }, "under the helper limit (100)");
+  assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "250" }).max, 100, "max is capped at the helper limit");
   assert.equal(readPerms({ [LABEL.hire]: "everything" }).hire, "off", "unknown values are off");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
   // Parent may not hire: its helper is flagged; a kept one is not.

@@ -578,10 +578,11 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual([...violations(wide).keys()], ["c"], "labels alone: budget of 2 across levels");
 }
 
-// The Agent Graph's layout (graph-layout.js): desks on top, helpers below,
-// a forest grouped by machine then space, tidy and stable.
+// The Agent Graph's layout (graph-layout.js): left to right, a desk at the
+// left and its helpers in columns to the right, a forest grouped by machine
+// then space, tidy and stable.
 {
-  const { buildForest, layoutForest, edgeBoxes, budgetWords, talkEdges, rowTop, GRAPH } = await import("../mods/office/graph-layout.js");
+  const { buildForest, layoutForest, capNodes, budgetWords, talkEdges, colX, MAX_NODES, GRAPH } = await import("../mods/office/graph-layout.js");
   const T = (address, parent, created, extra = {}) => ({ address, parent, state: "live", status: "idle", created_ms: created, ...extra });
   const D = (address, space = "s1", machine = null) => ({ address, space, spaceName: space, machine });
   const graph = (args, opts) => layoutForest(buildForest(args), opts);
@@ -596,10 +597,11 @@ import("../mods/office/people.js").then(({ withShells }) => {
       }
     }
   };
+  const mid = (n) => n.y + n.pillH / 2;
   const centred = (g, parent, kids) => {
     const n = at(g);
-    const mid = (n[kids[0]].x + n[kids[kids.length - 1]].x) / 2;
-    assert.ok(Math.abs(n[parent].x - mid) < 0.01, `${parent} is centred over its children`);
+    const m = (mid(n[kids[0]]) + mid(n[kids[kids.length - 1]])) / 2;
+    assert.ok(Math.abs(mid(n[parent]) - m) < 0.01, `${parent} is centred beside its children`);
   };
 
   // One root, nothing else.
@@ -608,60 +610,75 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(one.edges.length, 0);
   assert.equal(one.nodes[0].desk, true);
   assert.equal(one.nodes[0].depth, 0);
-  assert.ok(one.width >= GRAPH.nodeW && one.height >= GRAPH.deskH);
+  assert.ok(one.width >= GRAPH.deskW && one.height >= GRAPH.deskH);
   assert.deepEqual(one.labels.map((l) => l.kind), ["machine", "space"]);
 
-  // Wide fan-out: ten helpers in one row, in the order they started.
+  // Wide fan-out: ten helpers in one column, in the order they started, top to bottom.
   const fan = Array.from({ length: 10 }, (_, i) => T(`h${i}`, "t1", 100 - i));
   const wide = graph({ desks: [D("t1")], terminals: fan });
   noOverlap(wide);
-  const kids = wide.nodes.filter((n) => n.depth === 1).sort((a, b) => a.x - b.x).map((n) => n.address);
-  assert.deepEqual(kids, ["h9", "h8", "h7", "h6", "h5", "h4", "h3", "h2", "h1", "h0"], "oldest first, left to right");
-  assert.equal(new Set(wide.nodes.filter((n) => n.depth === 1).map((n) => n.y)).size, 1, "one row");
+  const kids = wide.nodes.filter((n) => n.depth === 1).sort((a, b) => a.y - b.y).map((n) => n.address);
+  assert.deepEqual(kids, ["h9", "h8", "h7", "h6", "h5", "h4", "h3", "h2", "h1", "h0"], "oldest first, top to bottom");
+  assert.equal(new Set(wide.nodes.filter((n) => n.depth === 1).map((n) => n.x)).size, 1, "one column");
   centred(wide, "t1", kids);
   assert.equal(wide.edges.length, 10);
 
-  // Depth 4, with branches; every edge is an elbow: down, across, down.
+  // Depth 4, with branches; every edge is a curve from the parent's right side to the child's left side.
   const deepT = [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("a1x", "a1", 5), T("a1y", "a1", 6), T("a1xz", "a1x", 7)];
   const deep = graph({ desks: [D("t1")], terminals: deepT });
   noOverlap(deep);
   const dn = at(deep);
   assert.equal(dn.a1xz.depth, 4);
-  for (let d = 1; d <= 4; d++) assert.ok(deep.nodes.filter((n) => n.depth === d).every((n) => n.y === deep.nodes.find((m) => m.depth === 0).y + rowTop(d)), `row ${d}`);
+  for (let d = 1; d <= 4; d++) assert.ok(deep.nodes.filter((n) => n.depth === d).every((n) => n.x === deep.nodes.find((m) => m.depth === 0).x + colX(d)), `column ${d}`);
+  assert.ok(dn.t1.w > dn.a.w && dn.t1.pillH > dn.a.pillH, "a desk is wider and taller than a helper");
   centred(deep, "a", ["a1", "a2"]);
   centred(deep, "a1", ["a1x", "a1y"]);
   for (const e of deep.edges) {
-    const [p0, p1, p2, p3] = e.path;
-    assert.ok(e.path.length === 4 && p0[0] === p1[0] && p1[1] === p2[1] && p2[0] === p3[0], "elbow");
-    assert.ok(p0[1] < p1[1] && p2[1] < p3[1], "downward");
+    const [p0, p1] = e.path;
+    assert.equal(e.path.length, 2);
+    assert.equal(p0[0], dn[e.from].x + dn[e.from].w, "leaves the parent's right side");
+    assert.equal(p1[0], dn[e.to].x, "arrives at the child's left side");
+    assert.ok(p1[0] > p0[0], "rightward");
+    assert.equal(p0[1], mid(dn[e.from]));
+    assert.equal(p1[1], mid(dn[e.to]));
   }
-  const boxes = edgeBoxes(deep.edges, 1);
-  assert.ok(boxes.every((b) => b.w === 1 || b.h === 1), "thin boxes");
-  assert.ok(boxes.length < deep.edges.length * 3, "a shared stub is drawn once");
+  assert.deepEqual(deep.nodes.map((n) => n.address).slice(0, 3), ["t1", "a", "a1"], "parent first, depth first");
+
+  // A row for labels under every capsule: still no overlaps, and the capsules keep their centres.
+  const lab = graph({ desks: [D("t1")], terminals: deepT }, { sizes: { labelH: 18 } });
+  noOverlap(lab);
+  assert.ok(lab.nodes.every((n) => n.h === n.pillH + 18));
+  centred(lab, "a1", ["a1x", "a1y"]);
 
   // Two machines: this computer first, then each machine in Herdr's order,
   // and spaces inside each with a label.
   const two = buildForest({
-    desks: [D("peerbox/t1", "pa", "peerbox"), D("t1", "s1"), D("t2", "s2")],
-    terminals: [T("t3", "t1", 1), T("peerbox/t2", "peerbox/t1", 2), T("peerbox/t4", "t2", 3)],
-    machines: [null, "peerbox"],
+    desks: [D("studio/t1", "pa", "studio"), D("t1", "s1"), D("t2", "s2")],
+    terminals: [T("t3", "t1", 1), T("studio/t2", "studio/t1", 2), T("studio/t4", "t2", 3)],
+    machines: [null, "studio"],
   });
-  assert.deepEqual(two.map((b) => b.machine), [null, "peerbox"]);
+  assert.deepEqual(two.map((b) => b.machine), [null, "studio"]);
   assert.deepEqual(two[0].spaces.map((s) => s.id), ["s1", "s2"]);
-  assert.equal(two[1].spaces[0].roots[0].children[0].address, "peerbox/t2");
-  assert.equal(two[1].spaces[0].roots[0].children[0].children[0].address, "peerbox/t4", "a parent written without its machine is on the child's machine");
+  assert.equal(two[1].spaces[0].roots[0].children[0].address, "studio/t2");
+  assert.equal(two[1].spaces[0].roots[0].children[0].children[0].address, "studio/t4", "a parent written without its machine is on the child's machine");
   assert.equal(two[0].spaces[1].roots[0].children.length, 0);
   const twoL = layoutForest(two);
   noOverlap(twoL);
   const tl = at(twoL);
-  assert.ok(tl["peerbox/t1"].y > tl.t3.y + tl.t3.h, "the second machine's band is below the first");
-  assert.deepEqual(twoL.labels.filter((l) => l.kind === "machine").map((l) => l.text), ["This computer", "peerbox"]);
+  assert.ok(tl["studio/t1"].y > tl.t3.y + tl.t3.h, "the second machine's band is below the first");
+  // Labels: a machine's name above its spaces, each space's name above its trees, never over a node.
+  const mlab = twoL.labels.filter((l) => l.kind === "machine");
+  assert.ok(mlab[0].y < twoL.labels.find((l) => l.text === "s1").y && twoL.labels.find((l) => l.text === "s1").y + GRAPH.spaceLabelH <= tl.t1.y, "machine, then space, then the tree");
+  assert.ok(twoL.labels.find((l) => l.text === "s2").y > tl.t1.y + tl.t1.h, "the second space is under the first");
+  assert.ok(twoL.labels.every((l) => twoL.nodes.every((n) => l.x + l.w <= n.x || n.x + n.w <= l.x || l.y + 20 <= n.y || n.y + n.h <= l.y)), "no label sits over a node");
+  assert.deepEqual(twoL.labels.filter((l) => l.kind === "machine").map((l) => l.text), ["This computer", "studio"]);
   assert.deepEqual(twoL.labels.filter((l) => l.kind === "space").map((l) => l.text), ["s1", "s2", "pa"]);
   // Side by side for a wide window: the second machine is to the right, at the same height.
   const acrossL = layoutForest(two, { across: true });
   noOverlap(acrossL);
   const al = at(acrossL);
-  assert.ok(al["peerbox/t1"].y === al.t1.y && al["peerbox/t1"].x > al.t2.x + al.t2.w, "the second machine is to the right");
+  assert.ok(al["studio/t1"].y === al.t1.y && al["studio/t1"].x > al.t2.x + al.t2.w, "the second machine is to the right");
+  assert.ok(acrossL.labels.every((l) => acrossL.nodes.every((n) => l.x + l.w <= n.x || n.x + n.w <= l.x || l.y + 20 <= n.y || n.y + n.h <= l.y)), "no label over a node side by side either");
   assert.ok(acrossL.width > twoL.width && acrossL.height < twoL.height);
 
   // A promoted helper (it now has a pane) is a desk of its own, with its helpers.
@@ -704,19 +721,39 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(fa.a1, undefined);
   assert.ok(fa.b);
 
-  // Stable: a status change moves nobody; a new leaf moves only what is to
-  // its right in its own tree and the trees after it.
-  const base = { desks: [D("t0"), D("t1"), D("t2"), D("peerbox/t1", "pa", "peerbox")], terminals: [...deepT, T("q", "t0", 1), T("r", "t2", 1), T("peerbox/k", "peerbox/t1", 1)], machines: [null, "peerbox"] };
+  // Stable: a status change moves nobody; a new leaf moves only what is below
+  // it in its own tree (its parents re-centre) and the trees after it.
+  const base = { desks: [D("t0"), D("t1"), D("t2"), D("studio/t1", "pa", "studio")], terminals: [...deepT, T("q", "t0", 1), T("r", "t2", 1), T("studio/k", "studio/t1", 1)], machines: [null, "studio"] };
   const before = at(graph(base));
   const busy = at(graph({ ...base, terminals: base.terminals.map((t) => (t.address === "a1x" ? { ...t, status: "blocked" } : t)) }));
   for (const [a, n] of Object.entries(before)) assert.deepEqual([busy[a].x, busy[a].y], [n.x, n.y], `${a} kept its place on a status change`);
   const added = at(graph({ ...base, terminals: [...base.terminals, T("a1xn", "a1x", 99)] }));
-  for (const a of ["t0", "q", "a1xz", "peerbox/t1", "peerbox/k"]) {
-    assert.deepEqual([added[a].x, added[a].y], [before[a].x, before[a].y], `${a} kept its place when a leaf was added`);
-  }
-  assert.ok(added.a1xn.y === added.a1xz.y && added.a1xn.x > added.a1xz.x, "the new leaf is to the right of its sibling, in its row");
+  for (const a of ["t0", "q"]) assert.deepEqual([added[a].x, added[a].y], [before[a].x, before[a].y], `${a} (before it) kept its place when a leaf was added`);
+  assert.ok(added.a1xn.x === added.a1xz.x && added.a1xn.y > added.a1xz.y, "the new leaf is under its sibling, in its column");
   for (const [a, n] of Object.entries(before)) {
-    assert.ok(added[a].y === n.y && added[a].x >= n.x, `${a} moved only right (parents re-centre, the rest makes room)`);
+    assert.equal(added[a].x, n.x, `${a} stayed in its column`);
+    assert.ok(added[a].y >= n.y - 0.01, `${a} moved only down (parents re-centre, the rest makes room)`);
+  }
+  // The older sibling above the new leaf keeps its place.
+  assert.equal(added.a1xz.y, before.a1xz.y, "the older sibling kept its place");
+  assert.ok(added.t2.y > before.t2.y && added["studio/t1"].y >= before["studio/t1"].y, "the trees after it make room (down, or the next machine's band)");
+
+  // Past MAX_NODES the rest are counted, not drawn; the cut keeps whole trees from the top.
+  {
+    const many = [];
+    for (let i = 0; i < 40; i++) {
+      many.push(T(`m${i}`, "t1", i));
+      for (let j = 0; j < 3; j++) many.push(T(`m${i}-${j}`, `m${i}`, 1000 + i * 10 + j));
+    }
+    const big = graph({ desks: [D("t1"), D("t2")], terminals: many });
+    assert.equal(big.nodes.length, 162);
+    noOverlap(big);
+    const capped = capNodes(big.nodes);
+    assert.equal(capped.shown.length, MAX_NODES);
+    assert.equal(capped.more, 2);
+    assert.ok(capped.shown.some((n) => n.address === "t1") && capped.shown.some((n) => n.address === "m39-1"), "the first tree is drawn almost whole");
+    assert.ok(!capped.shown.some((n) => n.address === "m39-2" || n.address === "t2"), "the cut is the tail");
+    assert.deepEqual(capNodes([{}, {}], 5), { shown: [{}, {}], more: 0 });
   }
 
   // The graph's budget line and flags are permissions.js's own (treeBudget,
@@ -754,6 +791,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const talk = talkEdges(deep, [{ from: "a1xz", to: "b" }, { from: "a1xz", to: "nobody" }]);
   assert.equal(talk.length, 1);
   assert.equal(talk[0].kind, "talk");
+  assert.ok(talk[0].path.every(([x]) => x >= Math.min(dn.a1xz.x + dn.a1xz.w, dn.b.x + dn.b.w)), "it runs to the right of both nodes, in the gutter");
 }
 
 // A theme switch moves every desk and person at once, and tokens that keep their element id slide from the
@@ -1670,23 +1708,23 @@ console.log("exit ok");
   // machine and "t1" here are different desks, and a label compares the same way as a walk.
   {
     const node = (address, parent, root) => ({ address, parent, space: "s", root });
-    const rd1 = node("peerbox/t2", "peerbox/t1", "t1"); // labels as the floor writes them on a remote machine
-    const rd2 = node("peerbox/t3", "peerbox/t2", "t1");
-    const rd3 = node("peerbox/t4", "peerbox/t1", "t1");
+    const rd1 = node("studio/t2", "studio/t1", "t1"); // labels as the floor writes them on a remote machine
+    const rd2 = node("studio/t3", "studio/t2", "t1");
+    const rd3 = node("studio/t4", "studio/t1", "t1");
     const local = node("t7", "t1", "t1"); // this computer's own t1 tree
     assert.ok(T.mentionAllowed("family", rd2, rd3), "label vs label, both on a remote machine, seen from here");
     assert.ok(!T.mentionAllowed("family", rd2, local), "a remote t1 is not this computer's t1");
     assert.ok(!T.mentionAllowed("family", local, rd2));
-    assert.ok(T.mentionAllowed("family", rd2, node("peerbox/t9", "peerbox/t8", "peerbox/t1")), "label vs walk: a walked root is qualified, a label's is made so");
-    assert.ok(T.mentionAllowed("family", node("peerbox/t9", "peerbox/t8", "peerbox/t1"), rd2));
-    assert.ok(!T.mentionAllowed("family", rd2, node("peerbox/t9", "peerbox/t8", "peerbox/t5")), "another desk on the same machine");
+    assert.ok(T.mentionAllowed("family", rd2, node("studio/t9", "studio/t8", "studio/t1")), "label vs walk: a walked root is qualified, a label's is made so");
+    assert.ok(T.mentionAllowed("family", node("studio/t9", "studio/t8", "studio/t1"), rd2));
+    assert.ok(!T.mentionAllowed("family", rd2, node("studio/t9", "studio/t8", "studio/t5")), "another desk on the same machine");
     // The same terminals as the remote machine's own core sees them: bare addresses everywhere.
     const own = (address, parent, root) => ({ address, parent, space: "s", root });
     assert.ok(T.mentionAllowed("family", own("t3", "t2", "t1"), own("t4", "t1", "t1")));
     assert.ok(!T.mentionAllowed("family", own("t3", "t2", "t1"), own("t9", "t8", "t8")));
     // findRoot and a label agree: findRoot qualifies a bare parent by the child's machine.
-    assert.equal(T.findRoot("peerbox/t3", (a) => ({ "peerbox/t3": "t2", "peerbox/t2": "t1" })[a] || null), "peerbox/t1");
-    assert.equal(T.qualifyParent("peerbox/t3", "t1"), "peerbox/t1");
+    assert.equal(T.findRoot("studio/t3", (a) => ({ "studio/t3": "t2", "studio/t2": "t1" })[a] || null), "studio/t1");
+    assert.equal(T.qualifyParent("studio/t3", "t1"), "studio/t1");
     assert.equal(T.qualifyParent("t3", "t1"), "t1");
   }
   // Family is the whole helper tree: the same root, however far apart.
@@ -2168,6 +2206,15 @@ console.log("exit ok");
   assert.equal(P.clampZoom(5), P.ZOOM_MAX);
   assert.equal(P.clampZoom(0.01), P.ZOOM_MIN);
   assert.equal(P.clampZoom(NaN), 1);
+  // Views kept for the old top-down layout (no version) read as empty, so the first open fits; a save writes version 2.
+  const oldViews = { embedded: { z: 1, x: 400, y: 300 }, window: { z: 0.5, x: 10, y: 20 } };
+  assert.deepEqual(P.keptViews(oldViews), {});
+  assert.deepEqual(P.keptViews({ v: 1, embedded: { z: 1, x: 1, y: 1 } }), {});
+  assert.deepEqual(P.keptViews(null), {});
+  assert.equal(P.cleanView(P.keptViews(oldViews).embedded), null, "so nothing is restored");
+  const saved = P.withKeptView(oldViews, "embedded", { z: 0.7, x: 5, y: 6 });
+  assert.deepEqual(saved, { v: P.VIEWS_VERSION, embedded: { z: 0.7, x: 5, y: 6 } }, "the old window's place is dropped, not carried over");
+  assert.deepEqual(P.keptViews(P.withKeptView(saved, "window", { z: 1, x: 0, y: 0 })), { v: P.VIEWS_VERSION, embedded: { z: 0.7, x: 5, y: 6 }, window: { z: 1, x: 0, y: 0 } });
   // Zoom toward a point keeps the layout point under it.
   const v0 = { z: 1, x: 300, y: 100 };
   const at = { x: 200, y: 150 };

@@ -8,7 +8,7 @@
 // "graph") from the pop-out in the graph's bar. One window at a time: the
 // same key reopens it in place.
 
-import { div, image, svg } from "gpui-kit";
+import { div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
@@ -19,25 +19,23 @@ import { castByIndex, castIndex } from "./identity.js";
 import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
 import { violations } from "./permissions.js";
-import { buildForest, layoutForest, edgeBoxes, GRAPH } from "./graph-layout.js";
+import { buildForest, layoutForest, capNodes } from "./graph-layout.js";
 import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
 import { VIEW_DOC } from "./view.js";
-import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView } from "./panzoom.js";
+import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView, keptViews, withKeptView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
 // Zoom and pan, kept per view ("embedded" for the floor block's Graph view,
 // "window" for the pop-out) so each reopens where it was left.
 const VIEWS_DOC = "office.graph.views";
-// Past this many boxes the window would build too much per frame (QuickJS
-// has a render budget); the rest are counted, not drawn.
-const MAX_NODES = 160;
+
 const FLAG = "#f06a6a";
 // The row under a node's status for its #labels (reserved on every node once
-// any drawn node has labels), and the room its chips have in the 140px box.
+// any drawn node has labels), and the room its chips have in a capsule.
 export const LABEL_H = 18;
-const CHIP_ROOM = 128;
+const CHIP_ROOM = 136;
 const CHIP_CHARS = 9;
 const chipWidth = (text) => String(text).length * 5.2 + 8;
 
@@ -68,8 +66,7 @@ export function initGraphState(view, cx = null) {
   // Zoom and pan (panzoom.js): the kept view, else none yet, which makes the
   // first draw fit the forest.
   view.graphWhich = view.role === "graph" ? "window" : "embedded";
-  const views = shared(VIEWS_DOC);
-  view.graphView = cleanView(views && views[view.graphWhich]);
+  view.graphView = cleanView(keptViews(shared(VIEWS_DOC))[view.graphWhich]);
   view.graphPan = null;
   view.graphDirty = false;
   try {
@@ -88,9 +85,7 @@ export function initGraphState(view, cx = null) {
 function saveView(view, cx) {
   view.graphDirty = false;
   if (!view.graphView) return;
-  const all = { ...(shared(VIEWS_DOC) || {}) };
-  all[view.graphWhich] = { z: view.graphView.z, x: Math.round(view.graphView.x), y: Math.round(view.graphView.y) };
-  setShared(VIEWS_DOC, all);
+  setShared(VIEWS_DOC, withKeptView(shared(VIEWS_DOC), view.graphWhich, { z: view.graphView.z, x: Math.round(view.graphView.x), y: Math.round(view.graphView.y) }));
   if (cx) cx.notify();
 }
 
@@ -325,7 +320,7 @@ function graphData(view) {
   // a drawn node has any, every node gets a row for them, so rows stay level.
   const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));
   const withLabels = layoutForest(forest).nodes.some((n) => (labelsOf.get(n.address) || []).length > 0);
-  const sizes = withLabels ? { deskH: GRAPH.deskH + LABEL_H, helperH: GRAPH.helperH + LABEL_H } : undefined;
+  const sizes = withLabels ? { labelH: LABEL_H } : undefined;
   // Machines one under the other, or side by side when that fits the
   // window better (a wide window). Only the window's shape decides, never a
   // status, so nobody moves while you watch.
@@ -405,10 +400,10 @@ function measured(view, size, cx) {
 function look() {
   const f = frameOf()?.frame || null;
   const line = f ? alpha(bar(0), "99") : C.dim;
-  if (f === "console") return { f, mono: false, upper: true, line, desk: { bg: "#000000", border: bar(0), width: 2 }, helper: { bg: "#000000", border: alpha(bar(1), "cc"), width: 1 }, radius: 12 };
-  if (f === "neon") return { f, mono: true, upper: true, line, desk: { bg: C.card, border: bar(1), width: 2 }, helper: { bg: C.card, border: alpha(bar(0), "99"), width: 1 }, radius: 0 };
-  if (f === "crt") return { f, mono: true, upper: true, line, desk: { bg: "#0c0903", border: bar(0), width: 2 }, helper: { bg: "#0c0903", border: alpha(bar(0), "77"), width: 1 }, radius: 4 };
-  return { f, mono: false, upper: false, line, desk: { bg: C.card, border: C.soft, width: 2 }, helper: { bg: C.card, border: C.line, width: 1 }, radius: 8 };
+  if (f === "console") return { f, mono: false, upper: true, line, desk: { bg: "#000000", border: bar(0), width: 2 }, helper: { bg: "#000000", border: alpha(bar(1), "cc"), width: 1 } };
+  if (f === "neon") return { f, mono: true, upper: true, line, desk: { bg: C.card, border: bar(1), width: 2 }, helper: { bg: C.card, border: alpha(bar(0), "99"), width: 1 } };
+  if (f === "crt") return { f, mono: true, upper: true, line, desk: { bg: "#0c0903", border: bar(0), width: 2 }, helper: { bg: "#0c0903", border: alpha(bar(0), "77"), width: 1 } };
+  return { f, mono: false, upper: false, line, desk: { bg: C.card, border: C.soft, width: 2 }, helper: { bg: C.card, border: C.line, width: 1 } };
 }
 
 const text = (lk, s, size, z, weight, color) => div().flex_none().whitespace_nowrap().text_size(ts(size) * z).font_weight(weight).text_color(color)
@@ -437,7 +432,7 @@ function chipRow(n, z, lk) {
     return tip ? el.tooltip(tip) : el;
   };
   const rest = n.labels.slice(fit.words.length).map((l) => `#${l}`).join(" ");
-  return h_flex().absolute().left(0).top(s(n.h - LABEL_H)).w(s(n.w)).justify_center().items_center().gap(s(3))
+  return h_flex().absolute().left(0).top(s(n.pillH + 3)).w(s(n.w)).justify_center().items_center().gap(s(3))
     .children(fit.words.map((w) => chip(w)))
     .when(fit.more > 0, (r) => r.child(chip(`+${fit.more}`, rest)));
 }
@@ -447,44 +442,45 @@ function chipRow(n, z, lk) {
 // below its desk"), not about hiring being off.
 const overBudget = (reason) => /limit|levels below/.test(String(reason || ""));
 
-// One agent: its floor sprite in a ring of its status colour, its name, and
-// the status word with how long. A desk sits on a small desk, has a heavier
-// frame. A node over the budget, or started
-// against the hire rules, gets a red frame and a tag.
+// One agent, a capsule: its floor sprite in a ring of its status colour, its
+// name, and the status word with how long. A desk is a little taller and wider
+// and has the heavier frame. A node over the budget, or started against the
+// hire rules, gets a red frame and a tag. A node that needs you has a soft glow
+// round its ring that pulses (natively: the loop runs without a render).
 function nodeEl(view, n, z, lk) {
   const s = (v) => v * z;
   const st = stateOf(n.status, n.command);
-  const id = safeId(n.address);
+  const hot = st.word === "NEEDS YOU";
   const frame = n.desk ? lk.desk : lk.helper;
-  const forText = formatDuration(n.ms) || "0s";
-  const tip = `${n.name} · ${st.word.toLowerCase()} for ${forText}${n.flag ? ` · not allowed: ${n.flag}` : ""}`;
-  const spriteTop = n.desk ? 6 : 8;
-  const ringD = 38;
-  const cx0 = n.w / 2;
-  let el = div().id(`gn-${id}`).absolute().left(s(n.x)).top(s(n.y)).w(s(n.w)).h(s(n.h)).cursor_pointer()
-    .rounded(s(lk.radius)).bg(frame.bg).border(n.flag ? 2 : frame.width).border_color(n.flag ? FLAG : frame.border)
-    .when(lk.f === "console" && n.desk, (x) => x.border_l(6))
+  const ph = n.pillH;
+  const r = lk.f === "neon" ? 0 : lk.f === "crt" ? 5 : ph / 2;
+  const d = n.desk ? 28 : 24;
+  const k = d / 24;
+  const ringR = lk.f === "neon" ? 0 : d / 2;
+  const ringL = n.desk ? 6 : 5;
+  const ringT = (ph - d) / 2;
+  const textL = ringL + d + 7;
+  const tip = `${n.name} · ${st.word.toLowerCase()} for ${formatDuration(n.ms) || "0s"}${n.flag ? ` · not allowed: ${n.flag}` : ""}`;
+  let el = div().id(`gn-${safeId(n.address)}`).absolute().left(s(n.x)).top(s(n.y)).w(s(n.w)).h(s(ph)).cursor_pointer()
+    .rounded(s(r)).bg(frame.bg).border(n.flag ? 2 : frame.width).border_color(n.flag ? FLAG : frame.border)
+    .when(!lk.f || lk.f === "console", (x) => (n.desk ? x.shadow_md() : x.shadow_sm()))
     .hover((x) => x.bg(lk.f ? alpha(bar(0), "22") : C.hover))
     .tooltip(tip)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-    .on_click((e, cx) => clickNode(view, n, e, cx))
-    // The status ring around the sprite.
-    .child(div().absolute().left(s(cx0 - ringD / 2)).top(s(spriteTop - 4)).w(s(ringD)).h(s(ringD)).rounded(s(ringD / 2))
-      .border(2).border_color(st.color).bg(alpha(st.color, "1a")))
-    .child(image(art(`${n.cast}-${st.pose}`)).absolute().left(s(cx0 - 13)).top(s(spriteTop)).w(s(26)).h(s(30))
-      .opacity(st.word === "IDLE" ? 0.75 : 1));
-  if (n.desk) {
-    // A small desk under the sprite, like the floor's.
-    el = el.child(div().absolute().left(s(cx0 - 30)).top(s(spriteTop + 28)).w(s(60)).h(s(4)).rounded(s(1)).bg(C.desk))
-      .child(div().absolute().left(s(cx0 - 26)).top(s(spriteTop + 32)).w(s(52)).h(s(5)).rounded(s(1)).bg(C.deskFront));
+    .on_click((e, cx) => clickNode(view, n, e, cx));
+  if (hot) {
+    const g = 4;
+    el = el.child(div().absolute().left(s(ringL - g)).top(s(ringT - g)).w(s(d + g * 2)).h(s(d + g * 2)).rounded(s(lk.f === "neon" ? 0 : (d + g * 2) / 2))
+      .bg(alpha(st.color, "33")).loop("opacity", { from: 1, to: 0.3, period: 2200 }));
   }
-  const nameTop = n.desk ? 46 : 44;
-  el = el.child(h_flex().absolute().left(0).top(s(nameTop)).w(s(n.w)).justify_center()
-    .child(text(lk, truncate(n.name, 14), "xs", z, 800, lk.f ? bar(0) : C.ink)));
-  el = el.child(h_flex().absolute().left(0).top(s(nameTop + 14)).w(s(n.w)).justify_center().items_center().gap(s(4))
-    .child(div().flex_none().w(s(6)).h(s(6)).rounded(s(3)).bg(st.color))
-    .child(text(lk, st.word, "xs", z, 800, st.color))
-    .child(text(lk, shortFor(n.ms), "xs", z, 400, C.dim)));
+  el = el.child(div().absolute().left(s(ringL)).top(s(ringT)).w(s(d)).h(s(d)).rounded(s(ringR)).border(2).border_color(st.color).bg(alpha(st.color, "1a")))
+    .child(image(art(`${n.cast}-${st.pose}`)).absolute().left(s(ringL + d / 2 - 8 * k)).top(s(ringT + d / 2 - 9.2 * k)).w(s(16 * k)).h(s(18.5 * k))
+      .opacity(st.word === "IDLE" ? 0.75 : 1))
+    .child(v_flex().absolute().left(s(textL)).top(0).h(s(ph - (n.flag ? 4 : n.desk ? 4 : 2))).justify_center()
+      .child(text(lk, truncate(n.name, n.desk ? 16 : 15), "xs", z, 800, lk.f ? bar(0) : C.ink))
+      .child(h_flex().items_center().gap(s(3))
+        .child(text(lk, st.word, "xs", z * 0.85, 800, st.color))
+        .child(text(lk, shortFor(n.ms), "xs", z * 0.85, 400, C.dim))));
   // The tag sits just above the frame: GPUI paints a box's border over its
   // children, so a tag on the border line would be crossed by it.
   if (n.flag) {
@@ -497,24 +493,53 @@ function nodeEl(view, n, z, lk) {
   return el;
 }
 
-// The fold toggle on a node with helpers, just below the node's frame (in
-// the gap above the elbows, never over the node's text, in every frame;
-// GPUI paints a filled console pill over whatever it overlaps): an up chevron
-// folds the subtree away; folded, a down chevron and how many are under it.
+// The fold toggle on a node with helpers, just right of the capsule (in the
+// gap before the curves, never over the node's text, in every frame; GPUI
+// paints a filled console pill over whatever it overlaps): a left chevron folds
+// the subtree away; folded, a right chevron and how many are under it.
 function foldKey(view, n, z, lk) {
   const s = (v) => v * z;
   const folded = n.collapsed || n.hidden > 0;
   const w = folded ? 34 : 22;
   const ink = lk.f === "console" ? "#000000" : lk.f ? bar(0) : C.ink;
   const bg = lk.f === "console" ? bar(0) : lk.f ? C.bg : C.chip;
-  return div().id(`gfold-${safeId(n.address)}`).absolute().left(s(n.w / 2 - w / 2)).top(s(n.h + 2)).w(s(w)).h(s(14))
-    .flex().items_center().justify_center().gap(s(2)).rounded(s(7)).bg(bg).border(1).border_color(lk.f ? bar(0) : C.line).cursor_pointer()
+  return div().id(`gfold-${safeId(n.address)}`).absolute().left(s(n.w + 4)).top(s(n.pillH / 2 - 7)).w(s(w)).h(s(14))
+    .flex().items_center().justify_center().gap(s(2)).rounded(s(lk.f === "neon" ? 0 : 7)).bg(bg).border(1).border_color(lk.f ? bar(0) : C.line).cursor_pointer()
     .hover((x) => x.bg(lk.f ? alpha(bar(0), "44") : C.hover))
     .tooltip(n.collapsed ? `Show the ${n.hidden} below` : n.hidden > 0 ? `${n.hidden} more levels below, not drawn` : "Fold this subtree")
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); if (n.collapsed || !n.hidden) toggleFold(view, n.address, cx); })
-    .child(svg(folded ? "mods/office/chevron-down.svg" : "mods/office/chevron-up.svg").size(s(10)).text_color(ink))
+    .child(svg(folded ? "mods/office/chevron-right.svg" : "mods/office/chevron-left.svg").size(s(10)).text_color(ink))
     .when(folded, (x) => x.child(div().flex_none().font_family(MONO).text_size(ts("xs") * z * 0.85).font_weight(800).text_color(ink).child(String(n.hidden))));
+}
+
+// The edges: a curve from each parent's right side to its child's left side,
+// in the child's status colour. One native path element per colour for the
+// whole forest, so the cost is the number of status colours (at most six),
+// not the number of edges. Path coordinates are window pixels, so they take
+// K as well as the zoom; a box's are in the office's units (K each).
+function edgeLayer(layout, nodes, shownSet, z) {
+  const zp = z * K;
+  const at = new Map(nodes.map((n) => [n.address, n]));
+  const groups = new Map();
+  for (const e of layout.edges) {
+    if (!shownSet.has(e.to)) continue;
+    const child = at.get(e.to);
+    if (!child) continue;
+    const color = alpha(statusOf(child.status).fg, "aa");
+    if (!groups.has(color)) groups.set(color, []);
+    groups.get(color).push(e.path);
+  }
+  const W = layout.width * z;
+  const H = layout.height * z;
+  return [...groups].map(([color, paths]) => {
+    const pb = PathBuilder.stroke(Math.max(1, 1.6 * zp));
+    for (const [[x0, y0], [x1, y1]] of paths) {
+      const dx = (x1 - x0) * 0.5 * zp;
+      pb.move_to(x0 * zp, y0 * zp).cubic_bezier_to(x1 * zp, y1 * zp, x0 * zp + dx, y0 * zp, x1 * zp - dx, y1 * zp);
+    }
+    return window.paint_path(pb.build(), color).absolute().left(0).top(0).w(W).h(H);
+  });
 }
 
 function labelEl(l, z, lk) {
@@ -555,10 +580,9 @@ export function drawGraph(view, opts = {}) {
   if (view.graphView) view.graphView = clampPan(view.graphView, view.graphSize, boxOf(view));
   const vw = view.graphView || { z: 1, x: 0, y: 0 };
   const z = vw.z;
-  const shown = d.nodes.slice(0, MAX_NODES);
+  const { shown, more } = capNodes(d.nodes);
   const shownSet = new Set(shown.map((n) => n.address));
-  const lines = edgeBoxes(layout.edges.filter((e) => shownSet.has(e.to)), 1)
-    .map((b) => div().absolute().left(b.x * z).top(b.y * z).w(Math.max(1, b.w * z)).h(Math.max(1, b.h * z)).bg(lk.line));
+  const lines = edgeLayer(layout, d.nodes, shownSet, z);
   const canvas = div().absolute().left(-vw.x).top(-vw.y).w(layout.width * z).h(layout.height * z)
     .children(lines)
     .children(layout.labels.map((l) => labelEl(l, z, lk)))
@@ -579,7 +603,7 @@ export function drawGraph(view, opts = {}) {
     .child(empty
       ? v_flex().p(20).child(div().text_size(ts("sm")).text_color(C.dim).child("No agents yet."))
       : canvas)
-    .when(d.nodes.length > shown.length, (el) => el.child(div().absolute().left(12).bottom(8).text_size(ts("xs")).text_color(C.dim).child(`${d.nodes.length - shown.length} more agents not drawn`)));
+    .when(more > 0, (el) => el.child(div().absolute().left(12).bottom(8).text_size(ts("xs")).text_color(C.dim).child(`${more} more agents not drawn`)));
   const count = `${d.total} agent${d.total === 1 ? "" : "s"} · ${d.desks} desk${d.desks === 1 ? "" : "s"}`;
   const left = [div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!lk.f, (el) => el.font_family(MONO)).child(lk.upper ? count.toUpperCase() : count)];
   const fitKey = zoomControl(view, lk);

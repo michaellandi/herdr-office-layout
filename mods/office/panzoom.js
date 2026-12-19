@@ -111,6 +111,15 @@ export function movePan(drag, e, unit, size, box) {
   return { drag: { ...drag, moved }, view, ended: false };
 }
 
+// The views kept in the shared document office.graph.views carry the layout
+// they were made for: { v: 2, embedded: {z, x, y}, window: {z, x, y} }. Version
+// 2 is the left-to-right layout; a document without it (kept for the old
+// top-down one) has places that mean something else, so it reads as empty and
+// the first open fits the forest.
+export const VIEWS_VERSION = 2;
+export const keptViews = (doc) => (doc && typeof doc === "object" && doc.v === VIEWS_VERSION ? doc : {});
+export const withKeptView = (doc, which, view) => ({ ...keptViews(doc), v: VIEWS_VERSION, [which]: view });
+
 // The kept view, made safe: { z, x, y } or null.
 export function cleanView(v) {
   if (!v || typeof v !== "object") return null;

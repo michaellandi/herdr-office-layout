@@ -34,7 +34,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, LIMIT_DOC, setLimitSource, maxLimit, cleanLimit, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, LIMIT_DOC, START_MAX_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -113,7 +113,7 @@ function disarmTree() {
 
 // Every copy of the mod reads the helper limit from its shared document
 // (permissions.js maxLimit).
-setLimitSource(() => shared(LIMIT_DOC));
+setLimitSource((doc) => shared(doc));
 
 function readJson(key) {
   try {
@@ -1707,7 +1707,7 @@ export default class Office extends View {
     this.findThemes(cx);
     // As tall as its rows (drawn at K): with the switches and the default
     // start folder the content was taller than the popup Herdr measured.
-    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 225);
+    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 280);
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -2042,15 +2042,18 @@ export default class Office extends View {
 
   // The ◐ menu's Helper limit: the office's own small form (role
   // "hirelimit"), the number kept in the shared document LIMIT_DOC.
-  openHireLimit() {
+  // which: "limit" (Helper limit) or "start" (New cards allow).
+  openHireLimit(which = "limit") {
     this.closePicker();
     if (demoOn()) return;
-    openOverlay({ mod: "office", props: { role: "hirelimit" }, kind: "dialog", width: 420, height: 250, frame: "none" });
+    openOverlay({ mod: "office", props: { role: "hirelimit", which: which === "start" ? "start" : "limit" }, kind: "dialog", width: 420, height: 250, frame: "none" });
   }
 
   startHireLimit(cx) {
     this.limitNote = null;
-    this.limitInput = InputState.new({ value: String(maxLimit()), placeholder: String(cleanLimit(null)) });
+    this.limitWhich = props()?.which === "start" ? "start" : "limit";
+    const now = this.limitWhich === "start" ? startMax() : maxLimit();
+    this.limitInput = InputState.new({ value: String(now), placeholder: "" });
     this.limitInput.on("submit", (_e, cx2) => this.saveHireLimit(cx2));
     this.limitInput.on("change", (_e, cx2) => {
       if (this.limitNote) {
@@ -2070,12 +2073,14 @@ export default class Office extends View {
   saveHireLimit(cx) {
     const typed = String(this.limitInput ? this.limitInput.value() : "").trim();
     const n = Number(typed);
-    if (!/^[0-9]+$/.test(typed) || !Number.isInteger(n) || n < 1) {
-      this.limitNote = "A whole number from 1.";
+    const top = this.limitWhich === "start" ? maxLimit() : null;
+    if (!/^[0-9]+$/.test(typed) || !Number.isInteger(n) || n < 1 || (top !== null && n > top)) {
+      this.limitNote = top !== null ? `A whole number from 1 to ${top} (the Helper limit).` : "A whole number from 1.";
       if (cx) cx.notify();
       return;
     }
-    setShared(LIMIT_DOC, cleanLimit(n));
+    if (this.limitWhich === "start") setShared(START_MAX_DOC, cleanStart(n));
+    else setShared(LIMIT_DOC, cleanLimit(n));
     this.closeHire();
   }
 

@@ -4,7 +4,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
-- **Helper limit** in the ◐ menu, default 100: the most helpers any card may allow, kept in the shared document `office.hireLimit`. It replaces the fixed 6. New cards still start at 3, and a card set to 6 before stays at 6. The card's count keeps **−** and **+**, and a click on the number lets you type it (Enter, or leaving the box, sets it, from 1 up to the limit). Lowering the limit is a narrowing like any other: cards keep their own number, the number in force is cut to the limit while it is set, and the tree budget flags the extras; none are ended, even with **End extra helpers** on, until your next change on a card. Changing another switch on such a card keeps its number, so raising the limit again gives it back.
+- **Helper limit** in the ◐ menu, default 100: the most helpers any card may allow, kept in the shared document `office.hireLimit`. It replaces the fixed 6, and a card set to 6 before stays at 6. **New cards allow**, next to it, is how many helpers a new card starts with (default 3, 1 up to the limit, the shared document `office.hireStart`); cards already set keep their number when it changes. The card's count keeps **−** and **+**, and a click on the number lets you type it (Enter, or leaving the box, sets it, from 1 up to the limit). Lowering the limit is a narrowing like any other: cards keep their own number, the number in force is cut to the limit while it is set, and the tree budget flags the extras; none are ended, even with **End extra helpers** on, until your next change on a card. Changing another switch on such a card keeps its number, so raising the limit again gives it back.
 
 ## 1.4.0
 

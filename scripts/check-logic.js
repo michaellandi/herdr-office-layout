@@ -433,6 +433,30 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const many = [D40, ...Array.from({ length: 12 }, (_, i) => T(`m${i}`, "d", {}, 20 + i))];
   assert.equal(treeBudget(many, big, "d").over.length, 0);
   assert.equal(treeBudget(many, big, "d").used, 12);
+  // New cards allow (office.hireStart): default 3, 1 through the limit; a
+  // card left at its start number (no hire_max label) keeps its record's number.
+  const { START_MAX_DOC, cleanStart, startMax } = P;
+  assert.equal(START_MAX_DOC, "office.hireStart");
+  const docs = {};
+  setLimitSource((name) => docs[name]);
+  assert.equal(startMax(), 3);
+  assert.equal(readPerms({}).max, 3);
+  docs[START_MAX_DOC] = 10;
+  assert.equal(startMax(), 10);
+  assert.equal(readPerms({ [LABEL.hire]: "helpers" }).max, 10, "a new card starts with it");
+  docs[LIMIT_DOC] = 5;
+  assert.equal(startMax(), 5, "never above the limit");
+  delete docs[LIMIT_DOC];
+  assert.equal(cleanStart(0, 100), 3);
+  assert.equal(cleanStart("x", 100), 3);
+  assert.equal(cleanStart(7, 4), 4);
+  assert.equal(cleanStart(3, 2), 2, "the default too is cut to the limit");
+  const Q = T("q", null, { [LABEL.hire]: "helpers" }, 1);
+  const qrec = { q: recordFor(Q, { hire: "helpers", max: 3, talk: "off" }) };
+  docs[START_MAX_DOC] = 1;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "lowering New cards allow does not narrow a card already set");
+  docs[START_MAX_DOC] = 20;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "nor widen it");
   setLimitSource(null);
   console.log("helper limit ok");
 }

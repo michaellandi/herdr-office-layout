@@ -17,7 +17,7 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, maxLimit, inForce } from "./permissions.js";
+import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
@@ -199,20 +199,29 @@ export function drawThemes(view) {
       .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
       .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
       .child(hireLimitRow(view))
+      .child(hireStartRow(view))
       .child(defaultStartRow(view)));
 }
 
-// The helper limit (permissions.js maxLimit): the most any card may allow.
-// A row that opens its small form (drawHireLimit).
-function hireLimitRow(view) {
-  const n = maxLimit();
-  return stop(h_flex().id("hire-limit").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+// The helper limit (permissions.js maxLimit): the most any card may allow,
+// and what a new card starts with (startMax). Rows that open their small
+// form (drawHireLimit).
+function numberRow(id, title, hint, n, open) {
+  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
-    .on_click(() => view.openHireLimit())
+    .on_click(() => open())
     .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Helper limit"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child("The most any card may allow")))
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
     .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(`${n}`)));
+}
+
+function hireLimitRow(view) {
+  return numberRow("hire-limit", "Helper limit", "The most any card may allow", maxLimit(), () => view.openHireLimit("limit"));
+}
+
+function hireStartRow(view) {
+  return numberRow("hire-start", "New cards allow", "Helpers a new card starts with", startMax(), () => view.openHireLimit("start"));
 }
 
 // The default start folder for new hires (startpath.js), this computer only:
@@ -2935,7 +2944,8 @@ export function drawHireLimit(view) {
   const root = v_flex().id("office-hirelimit").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const note = view.limitNote;
-  const title = "Helper limit";
+  const start = view.limitWhich === "start";
+  const title = start ? "New cards allow" : "Helper limit";
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
     (sk) => [skinText(sk, text, "sm", 700)],
     (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
@@ -2943,10 +2953,12 @@ export function drawHireLimit(view) {
     .child(h_flex().justify_between().items_center()
       .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
       .child(skinKey(div().id("hirelimit-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("The most helpers any card may allow"))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(start ? "Helpers a new card starts with" : "The most helpers any card may allow"))
     .child(stop(div().w(120).child(Input.new(view.limitInput).id("hirelimit-input").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
     .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim)
-      .child(note || "New cards still start at 3. A lower limit cuts cards above it down to it while it is set; the extras are flagged, and not ended before your next change on a card."))
+      .child(note || (start
+        ? `1 to ${maxLimit()} (the Helper limit). Cards already set keep their number.`
+        : "A lower limit cuts cards above it down to it while it is set; the extras are flagged, and not ended before your next change on a card.")))
     .child(div().flex_1())
     .child(h_flex().gap(8).justify_end()
       .child(button("hirelimit-cancel", "Cancel", false, () => view.closeHire()))

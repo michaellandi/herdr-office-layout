@@ -48,17 +48,33 @@ export function cleanLimit(value) {
   return Number.isInteger(n) && n >= 1 ? Math.min(LIMIT_TOP, n) : LIMIT_DEFAULT;
 }
 
-// Where the limit is read from: main.js points this at the shared document.
-// Without a source (office-say, the checks) it is the default.
+// What a new card allows (the ◐ menu's "New cards allow"): the shared
+// document START_MAX_DOC, unset meaning MAX_DEFAULT, never above the limit.
+export const START_MAX_DOC = "office.hireStart";
+
+// Where both are read from: main.js points this at the shared documents
+// (fn(docName)). Without a source (office-say, the checks) they are the defaults.
 let limitSource = () => undefined;
 export function setLimitSource(fn) {
   limitSource = typeof fn === "function" ? fn : () => undefined;
 }
+const readDoc = (name) => {
+  try { return limitSource(name); } catch { return undefined; }
+};
 
 export function maxLimit() {
-  let v;
-  try { v = limitSource(); } catch { v = undefined; }
-  return cleanLimit(v);
+  return cleanLimit(readDoc(LIMIT_DOC));
+}
+
+// A stored or typed start number, 1 through the limit; unset or bad: 3 (cut to the limit).
+export function cleanStart(value, limit = maxLimit()) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  const v = Number.isInteger(n) && n >= 1 ? n : MAX_DEFAULT;
+  return Math.max(1, Math.min(limit, v));
+}
+
+export function startMax() {
+  return cleanStart(readDoc(START_MAX_DOC));
 }
 
 // A card's helper count, typed or stepped: 1 to the helper limit (and to
@@ -77,13 +93,19 @@ export const TALK_WORDS = {
   all: "Any agent",
 };
 
-// The permissions in a terminal's labels, with defaults: off, off, 3.
+const hasMaxLabel = (labels) => {
+  const n = Number.parseInt((labels || {})[LABEL.max], 10);
+  return Number.isInteger(n) && n >= 1;
+};
+
+// The permissions in a terminal's labels, with defaults: off, off, and the
+// start number (startMax, 3 unless the person changed it).
 export function readPerms(labels) {
   const l = labels || {};
   const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";
   const talk = TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : "off";
   const n = Number.parseInt(l[LABEL.max], 10);
-  const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : Math.min(maxLimit(), MAX_DEFAULT);
+  const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : startMax();
   return { hire, talk, max };
 }
 
@@ -119,7 +141,9 @@ export function settle(labels, record) {
   const perms = {
     hire: lower(HIRE, said.hire, set.hire),
     talk: lower(TALK, said.talk, set.talk),
-    max: Math.min(said.max, set.max),
+    // No hire_max label (a card left at its start number writes none): the
+    // record's number, so changing "New cards allow" never moves it.
+    max: hasMaxLabel(labels) ? Math.min(said.max, set.max) : set.max,
   };
   const extra = [];
   if (HIRE.indexOf(said.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${said.max}`);
@@ -129,7 +153,7 @@ export function settle(labels, record) {
 }
 
 const FULL = () => ({ hire: "helpers", max: maxLimit(), talk: "all" });
-const OFF = { hire: "off", max: MAX_DEFAULT, talk: "off" };
+const OFF = { hire: "off", max: 1, talk: "off" };
 
 // The narrower of two sets of switches, field by field.
 export function narrow(a, b) {
@@ -184,7 +208,7 @@ export function recordLimits(t, old, change) {
 const words = (claims, ceiling) => {
   const extra = [];
   const hire = claims.hire !== null ? claims.hire : ceiling.hire;
-  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(ceiling.hire)) extra.push(`hire up to ${claims.max ?? MAX_DEFAULT}`);
+  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(ceiling.hire)) extra.push(`hire up to ${claims.max ?? startMax()}`);
   else if (hire !== "off" && claims.max !== null && claims.max > ceiling.max) extra.push(`up to ${claims.max} helpers`);
   if (claims.talk !== null && TALK.indexOf(claims.talk) > TALK.indexOf(ceiling.talk)) extra.push(`talk to ${TALK_WORDS[claims.talk].toLowerCase()}`);
   return extra;

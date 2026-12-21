@@ -61,8 +61,8 @@ scripts/install.sh --reload
 
 Your own things are kept outside the checkout, so an update does not touch them:
 
-- **Switches** (Answer for me, End extra helpers, Helper limit, New cards allow) are in the ◐ menu, kept in Herdr's shared documents.
-- **Start folders** for new hires (a space's gear, and the ◐ menu's default) are kept in Herdr's shared documents too (`office.startPaths`).
+- **Switches** (Answer for me, End extra helpers, Helper limit, New cards allow) are in **Settings** (the gear right of ◐ in the header), kept in Herdr's shared documents. The ◐ menu has the looks only.
+- **Start folders** for new hires (a space's gear, and the default in Settings) are kept in Herdr's shared documents too (`office.startPaths`).
 - **Your themes** go in `~/.config/herdr-app/office-themes/` (see [themes](mods/office/themes/README.md)).
 - **Looks, desk order, the lounge, the punch clock and card permissions** are in the mod's local storage in `~/.config/herdr-app/data/office/`.
 - **Window sizes and which columns are shown** are kept by Herdr in `layouts/.state/`.
@@ -79,8 +79,8 @@ Want your own layout instead (a different arrangement, extra panels)? Duplicate 
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
 - **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
 - **Agent graph.** The **Graph** button in the header, left of the look menu, swaps the floor for every live agent drawn as a tree, left to right: a desk at the left, its helpers in the next column, helpers of helpers after those, grouped by machine and space. The same button, now reading **Office**, brings the floor back, and the pop-out in the graph's bar moves it into a window. Click a helper for its window, a desk to focus it (double-click for its card). See [docs/details.md](docs/details.md#agent-graph).
-- **Header and rail.** Switch, rename, archive and restore spaces, switch between the office and the agent graph, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
-- **Start folders.** A new hire starts in its space's folder. To start somewhere else without changing directory after each hire, give the space a start folder: the gear beside it in the header's space menu opens its settings (its name and start folder, typed or picked with **Browse…**), and **+ New space** asks for one too. **Default start folder** in the ◐ menu covers every space on this computer that has none. See [details](docs/details.md#start-folders-where-new-hires-start).
+- **Header and rail.** Switch, rename, archive and restore spaces, switch between the office and the agent graph, pick a look, change the office's settings (the gear), jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
+- **Start folders.** A new hire starts in its space's folder. To start somewhere else without changing directory after each hire, give the space a start folder: the gear beside it in the header's space menu opens its settings (its name and start folder, typed or picked with **Browse…**), and **+ New space** asks for one too. **Default start folder** in Settings covers every space on this computer that has none. See [details](docs/details.md#start-folders-where-new-hires-start).
 - **Hire.** A new agent may have up to 3 helpers in its whole tree (its helpers and theirs) until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`, yours to edit).
 
 ![The Threads window: the list, an open thread and the reply box](docs/threads/window.png)
@@ -123,21 +123,21 @@ The same Graph view in Cyberpunk's neon frame, with square capsules:
 
 ## Answering for you
 
-Off by default. Turn on **Answer for me** in the ◐ menu and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An earlier setting is picked up once, the first time the office starts after an update: the version before kept it in `office.allowSend`, so it carries over.
+Off by default. Turn on **Answer for me** in Settings (the gear in the header) and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An earlier setting is picked up once, the first time the office starts after an update: the version before kept it in `office.allowSend`, so it carries over.
 
 ## Permissions
 
-An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). They cover the agent's whole tree of helpers (see [Agent graphs](#agent-graphs)). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in the ◐ menu), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
+An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). They cover the agent's whole tree of helpers (see [Agent graphs](#agent-graphs)). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in Settings), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
 
 ## Settings
 
 | Setting | Where | Default | Effect |
 | --- | --- | --- | --- |
-| Answer for me (`office.send`) | ◐ menu | off | card buttons type answers into agents |
-| End extra helpers (`office.enforce`) | ◐ menu | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
-| Helper limit (`office.hireLimit`) | ◐ menu | 100 | the most helpers any card may allow; a lower limit cuts cards above it while it is set (extras flagged, not ended before your next card change) |
-| New cards allow (`office.hireStart`) | ◐ menu | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
-| Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in the ◐ menu | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
+| Answer for me (`office.send`) | Settings | off | card buttons type answers into agents |
+| End extra helpers (`office.enforce`) | Settings | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
+| Helper limit (`office.hireLimit`) | Settings | 100 | the most helpers any card may allow; a lower limit cuts cards above it while it is set (extras flagged, not ended before your next card change) |
+| New cards allow (`office.hireStart`) | Settings | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
+| Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 
 The stock layout has no `send` or `enforce` props on the floor block, so updating it does not change the name of the mod's storage file. A layout you keep yourself may still have them; they are only starting values, used when a switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.

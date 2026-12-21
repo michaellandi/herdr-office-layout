@@ -47,6 +47,16 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// Settings, right of the look menu: the office's behaviour switches
+// (drawSettings). Icon only, the same skinned key as the look menu. Not on
+// the demo floor, which has no switches.
+function settingsButton(view) {
+  const gear = "mods/office/gear.svg";
+  return skinKey(h_flex().id("settings-switch").tooltip("Settings").on_click((_e, cx) => view.openSettings(cx)), {},
+    (sk) => [svg(gear).size(13).text_color(sk.ink)],
+    (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft)));
+}
+
 // The view button, right before the theme dropdown: it names where a click
 // takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
 // in the Graph view (graph.js, shared "office.view"). Same skinned key as the
@@ -79,6 +89,7 @@ export function drawHeader(view) {
     .child(div().flex_1())
     .child(viewButton())
     .child(themeButton(view))
+    .when(shared("office.demo") !== true, (el) => el.child(settingsButton(view)))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
@@ -193,14 +204,27 @@ export function drawThemes(view) {
   });
   return v_flex().id("office-themes").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows)
     .child(div().h(1).mx(4).my(2).bg(C.line))
-    .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"))
-    .when(shared("office.demo") !== true, (el) => el
-      .child(div().h(1).mx(4).my(2).bg(C.line))
-      .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
-      .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
-      .child(hireLimitRow(view))
-      .child(hireStartRow(view))
-      .child(defaultStartRow(view)));
+    .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"));
+}
+
+// Settings (the header's gear): how the office behaves, in groups. The
+// looks stay in the ◐ menu. Everything here is kept in shared documents
+// (settings.js, permissions.js, startpath.js), so moving the controls changed
+// nothing stored.
+export function drawSettings(view) {
+  const head = (text) => div().px(10).pt(4).pb(1).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text.toUpperCase());
+  const line = () => div().h(1).mx(4).my(2).bg(C.line);
+  return v_flex().id("office-settings").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(head("Answers"))
+    .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
+    .child(line())
+    .child(head("Hiring"))
+    .child(hireLimitRow(view))
+    .child(hireStartRow(view))
+    .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
+    .child(line())
+    .child(head("Folders"))
+    .child(defaultStartRow(view));
 }
 
 // The helper limit (permissions.js maxLimit): the most any card may allow,
@@ -224,7 +248,7 @@ function hireStartRow(view) {
   return numberRow("hire-start", "New cards allow", "Helpers a new card starts with", startMax(), () => view.openHireLimit("start"));
 }
 
-// The default start folder for new hires (startpath.js), this computer only:
+// The default start folder for new hires (startpath.js), this computer only, in Settings:
 // a row that opens its small form (drawSpaceSettings with no space).
 function defaultStartRow(view) {
   const saved = cleanStartPaths(shared(START_DOC)).default;
@@ -239,7 +263,7 @@ function defaultStartRow(view) {
     .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
 }
 
-// A labelled on/off row in the ◐ menu; the choice is kept in shared documents (settings.js).
+// A labelled on/off row in Settings; the choice is kept in shared documents (settings.js).
 function switchRow(view, which, label, hint, on) {
   return stop(h_flex().id(`switch-${which}`).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))

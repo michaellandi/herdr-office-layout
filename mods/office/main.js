@@ -43,7 +43,7 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings } from "./draw.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -103,7 +103,7 @@ function armTree() {
   writeJson(ARMED_STORE, true);
 }
 
-// A lower helper limit (the ◐ menu) is a narrowing the person did not make on
+// A lower helper limit (Settings) is a narrowing the person did not make on
 // any card: as on the upgrade to tree rules, extras it makes are flagged and
 // not ended until the person's next change on a card (armTree).
 function disarmTree() {
@@ -1705,13 +1705,20 @@ export default class Office extends View {
 
   openThemes(cx) {
     this.findThemes(cx);
-    // As tall as its rows (drawn at K): with the switches and the default
-    // start folder the content was taller than the popup Herdr measured.
-    const rows = themeIds().length * 35 + 40 + (demoOn() ? 0 : 280);
+    // As tall as its rows (drawn at K). Looks only: the switches are in Settings.
+    const rows = themeIds().length * 35 + 40;
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
-  // The ◐ menu's two switches. Not on the demo floor, which never sends.
+  // Settings (the header's gear, drawSettings): three group headings, five
+  // rows and two lines, drawn at K.
+  openSettings() {
+    if (demoOn()) return;
+    const rows = 3 * 24 + 5 * 47 + 2 * 9 + 14;
+    openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
+  }
+
+  // Settings' two on/off switches. Not on the demo floor, which never sends.
   setSwitch(which, cx) {
     if (which === "send") {
       const on = shared(SEND_DOC) !== true;
@@ -2040,7 +2047,7 @@ export default class Office extends View {
     else if (cx) cx.notify();
   }
 
-  // The ◐ menu's Helper limit: the office's own small form (role
+  // Settings' Helper limit and New cards allow: the office's own small form (role
   // "hirelimit"), the number kept in the shared document LIMIT_DOC.
   // which: "limit" (Helper limit) or "start" (New cards allow).
   openHireLimit(which = "limit") {
@@ -3476,6 +3483,7 @@ export default class Office extends View {
     if (this.role === "newspace") return drawNewSpace(this);
     if (this.role === "spacesettings") return drawSpaceSettings(this);
     if (this.role === "hirelimit") return drawHireLimit(this);
+    if (this.role === "settings") return drawSettings(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

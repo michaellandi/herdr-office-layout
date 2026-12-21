@@ -33,7 +33,7 @@ export const TALK = ["off", "family", "space", "all"];
 export const MAX_DEFAULT = 3;
 
 // The helper limit: the most any card may allow (a desk's "up to N", and so
-// every helper under it). The person sets it in the ◐ menu; it is kept in the
+// every helper under it). The person sets it in Settings (the header's gear); it is kept in the
 // shared document LIMIT_DOC, unset meaning LIMIT_DEFAULT. Lowering it is a
 // narrowing like any other: cards keep their records, the numbers in force
 // are cut to the limit, and the tree budget flags the extras (main.js pauses
@@ -48,7 +48,7 @@ export function cleanLimit(value) {
   return Number.isInteger(n) && n >= 1 ? Math.min(LIMIT_TOP, n) : LIMIT_DEFAULT;
 }
 
-// What a new card allows (the ◐ menu's "New cards allow"): the shared
+// What a new card allows (Settings, "New cards allow"): the shared
 // document START_MAX_DOC, unset meaning MAX_DEFAULT, never above the limit.
 export const START_MAX_DOC = "office.hireStart";
 

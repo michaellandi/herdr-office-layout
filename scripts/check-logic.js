@@ -347,6 +347,120 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(layoutTree([]), []);
 }
 
+// The helper limit (permissions.js): a shared document, default 100, that caps
+// every card's count. Lowering it cuts the numbers in force, never the records,
+// and the tree budget flags the extras; raising it gives them back.
+{
+  const P = await import("../mods/office/permissions.js");
+  const { LIMIT_DOC, LIMIT_DEFAULT, LIMIT_TOP, MAX_DEFAULT, cleanLimit, setLimitSource, maxLimit, clampMax, readPerms, recordFor, effectiveAll, treeBudget, violations, settle, LABEL } = P;
+  assert.equal(LIMIT_DOC, "office.hireLimit");
+  assert.equal(LIMIT_DEFAULT, 100);
+  assert.equal(MAX_DEFAULT, 3, "new cards still start at 3");
+  // The stored value: whole numbers from 1, else the default.
+  assert.equal(cleanLimit(undefined), 100);
+  assert.equal(cleanLimit(null), 100);
+  assert.equal(cleanLimit(40), 40);
+  assert.equal(cleanLimit("12"), 12);
+  assert.equal(cleanLimit(0), 100);
+  assert.equal(cleanLimit(-3), 100);
+  assert.equal(cleanLimit("many"), 100);
+  assert.equal(cleanLimit(2.5), 100);
+  assert.equal(cleanLimit(5000), LIMIT_TOP);
+  // No source (office-say, these checks): the default.
+  setLimitSource(null);
+  assert.equal(maxLimit(), 100);
+  let doc;
+  setLimitSource(() => doc);
+  assert.equal(maxLimit(), 100, "unset document");
+  doc = 8;
+  assert.equal(maxLimit(), 8);
+  setLimitSource(() => { throw new Error("no host"); });
+  assert.equal(maxLimit(), 100, "a source that throws reads as the default");
+  setLimitSource(() => doc);
+
+  // The card's typed count: 1 through the limit (and a helper's inherited top).
+  doc = undefined;
+  assert.equal(clampMax("40"), 40, "typed, not 37 clicks");
+  assert.equal(clampMax(" 7 "), 7);
+  assert.equal(clampMax("0"), 1);
+  assert.equal(clampMax("-5"), 1);
+  assert.equal(clampMax("250"), 100);
+  assert.equal(clampMax("12.9"), 12);
+  assert.equal(clampMax(""), null, "empty leaves the count alone");
+  assert.equal(clampMax("lots"), null);
+  assert.equal(clampMax(9, 5), 5, "a helper's card stays under what it inherits");
+  doc = 4;
+  assert.equal(clampMax("40"), 4);
+
+  // Labels and records above 6 are read as written now (no 6 cap); an old
+  // record of 6 stays 6.
+  doc = undefined;
+  assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "40" }).max, 40);
+  assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "6" }).max, 6);
+  assert.equal(readPerms({}).max, 3);
+  const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
+  const deskLabels = (max) => ({ [LABEL.hire]: "helpers", [LABEL.max]: String(max), [LABEL.talk]: "family" });
+  const D = T("d", null, deskLabels(6), 1);
+  const kids = [1, 2, 3, 4, 5, 6].map((i) => T(`h${i}`, "d", {}, 10 + i));
+  const tree = [D, ...kids];
+  const old = { d: recordFor(D, { hire: "helpers", max: 6, talk: "family" }) };
+  assert.equal(old.d.max, 6);
+  let e = effectiveAll(tree, old);
+  assert.equal(e.get("d").perms.max, 6, "an upgrade changes nobody's limit");
+  assert.equal(e.get("d").ceiling.max, 100, "a desk may now go up to the limit");
+  assert.equal(treeBudget(tree, old, "d").over.length, 0);
+
+  // Lowering the limit to 4: the card's 6 is cut to 4 while it is set, the
+  // two newest helpers are over, and nothing is written to the record.
+  doc = 4;
+  e = effectiveAll(tree, old);
+  assert.equal(e.get("d").perms.max, 4);
+  assert.deepEqual(e.get("d").extra, [], "the desk's label of 6 is not a grant outside the card");
+  assert.deepEqual(e.get("h6").perms.max, 4, "helpers inherit the cut value");
+  const b = treeBudget(tree, old, "d");
+  assert.equal(b.max, 4);
+  assert.deepEqual(b.over, ["h5", "h6"], "the newest extras, flagged");
+  assert.deepEqual([...violations(tree, old).keys()].sort(), ["h5", "h6"]);
+  assert.equal(old.d.max, 6, "the record keeps 6");
+  assert.equal(settle(D.labels, old.d).perms.max, 4);
+  // Raising it again gives the 6 back.
+  doc = 100;
+  assert.equal(effectiveAll(tree, old).get("d").perms.max, 6);
+  assert.equal(treeBudget(tree, old, "d").over.length, 0);
+  // A card set above the old 6 counts in full.
+  const big = { d: recordFor(D, { hire: "helpers", max: 40, talk: "family" }) };
+  const D40 = { ...D, labels: deskLabels(40) };
+  const many = [D40, ...Array.from({ length: 12 }, (_, i) => T(`m${i}`, "d", {}, 20 + i))];
+  assert.equal(treeBudget(many, big, "d").over.length, 0);
+  assert.equal(treeBudget(many, big, "d").used, 12);
+  // New cards allow (office.hireStart): default 3, 1 through the limit; a
+  // card left at its start number (no hire_max label) keeps its record's number.
+  const { START_MAX_DOC, cleanStart, startMax } = P;
+  assert.equal(START_MAX_DOC, "office.hireStart");
+  const docs = {};
+  setLimitSource((name) => docs[name]);
+  assert.equal(startMax(), 3);
+  assert.equal(readPerms({}).max, 3);
+  docs[START_MAX_DOC] = 10;
+  assert.equal(startMax(), 10);
+  assert.equal(readPerms({ [LABEL.hire]: "helpers" }).max, 10, "a new card starts with it");
+  docs[LIMIT_DOC] = 5;
+  assert.equal(startMax(), 5, "never above the limit");
+  delete docs[LIMIT_DOC];
+  assert.equal(cleanStart(0, 100), 3);
+  assert.equal(cleanStart("x", 100), 3);
+  assert.equal(cleanStart(7, 4), 4);
+  assert.equal(cleanStart(3, 2), 2, "the default too is cut to the limit");
+  const Q = T("q", null, { [LABEL.hire]: "helpers" }, 1);
+  const qrec = { q: recordFor(Q, { hire: "helpers", max: 3, talk: "off" }) };
+  docs[START_MAX_DOC] = 1;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "lowering New cards allow does not narrow a card already set");
+  docs[START_MAX_DOC] = 20;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "nor widen it");
+  setLimitSource(null);
+  console.log("helper limit ok");
+}
+
 // Permissions follow the tree (permissions.js): a helper's switches come from
 // the nearest ancestor, live; its own card can only narrow; one budget per
 // desk across every level; labels follow the effective values.

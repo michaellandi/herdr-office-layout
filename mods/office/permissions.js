@@ -31,7 +31,60 @@ export const LABEL = {
 export const HIRE = ["off", "helpers"];
 export const TALK = ["off", "family", "space", "all"];
 export const MAX_DEFAULT = 3;
-export const MAX_LIMIT = 6;
+
+// The helper limit: the most any card may allow (a desk's "up to N", and so
+// every helper under it). The person sets it in Settings (the header's gear); it is kept in the
+// shared document LIMIT_DOC, unset meaning LIMIT_DEFAULT. Lowering it is a
+// narrowing like any other: cards keep their records, the numbers in force
+// are cut to the limit, and the tree budget flags the extras (main.js pauses
+// ending them until the person's next change on a card).
+export const LIMIT_DOC = "office.hireLimit";
+export const LIMIT_DEFAULT = 100;
+export const LIMIT_TOP = 999;
+
+// A stored or typed limit as a whole number from 1 to LIMIT_TOP, else the default.
+export function cleanLimit(value) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  return Number.isInteger(n) && n >= 1 ? Math.min(LIMIT_TOP, n) : LIMIT_DEFAULT;
+}
+
+// What a new card allows (Settings, "New cards allow"): the shared
+// document START_MAX_DOC, unset meaning MAX_DEFAULT, never above the limit.
+export const START_MAX_DOC = "office.hireStart";
+
+// Where both are read from: main.js points this at the shared documents
+// (fn(docName)). Without a source (office-say, the checks) they are the defaults.
+let limitSource = () => undefined;
+export function setLimitSource(fn) {
+  limitSource = typeof fn === "function" ? fn : () => undefined;
+}
+const readDoc = (name) => {
+  try { return limitSource(name); } catch { return undefined; }
+};
+
+export function maxLimit() {
+  return cleanLimit(readDoc(LIMIT_DOC));
+}
+
+// A stored or typed start number, 1 through the limit; unset or bad: 3 (cut to the limit).
+export function cleanStart(value, limit = maxLimit()) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  const v = Number.isInteger(n) && n >= 1 ? n : MAX_DEFAULT;
+  return Math.max(1, Math.min(limit, v));
+}
+
+export function startMax() {
+  return cleanStart(readDoc(START_MAX_DOC));
+}
+
+// A card's helper count, typed or stepped: 1 to the helper limit (and to
+// `top`, a helper's inherited limit, when given). Not a number: null.
+export function clampMax(value, top) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  if (!Number.isFinite(n)) return null;
+  const hi = Math.min(maxLimit(), Number.isInteger(top) && top >= 1 ? top : Infinity);
+  return Math.max(1, Math.min(hi, Math.trunc(n)));
+}
 
 export const TALK_WORDS = {
   off: "Nobody (reports to its parent only)",
@@ -40,13 +93,19 @@ export const TALK_WORDS = {
   all: "Any agent",
 };
 
-// The permissions in a terminal's labels, with defaults: off, off, 3.
+const hasMaxLabel = (labels) => {
+  const n = Number.parseInt((labels || {})[LABEL.max], 10);
+  return Number.isInteger(n) && n >= 1;
+};
+
+// The permissions in a terminal's labels, with defaults: off, off, and the
+// start number (startMax, 3 unless the person changed it).
 export function readPerms(labels) {
   const l = labels || {};
   const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";
   const talk = TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : "off";
   const n = Number.parseInt(l[LABEL.max], 10);
-  const max = Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : MAX_DEFAULT;
+  const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : startMax();
   return { hire, talk, max };
 }
 
@@ -82,7 +141,9 @@ export function settle(labels, record) {
   const perms = {
     hire: lower(HIRE, said.hire, set.hire),
     talk: lower(TALK, said.talk, set.talk),
-    max: Math.min(said.max, set.max),
+    // No hire_max label (a card left at its start number writes none): the
+    // record's number, so changing "New cards allow" never moves it.
+    max: hasMaxLabel(labels) ? Math.min(said.max, set.max) : set.max,
   };
   const extra = [];
   if (HIRE.indexOf(said.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${said.max}`);
@@ -91,8 +152,8 @@ export function settle(labels, record) {
   return { perms, said, extra };
 }
 
-const FULL = { hire: "helpers", max: MAX_LIMIT, talk: "all" };
-const OFF = { hire: "off", max: MAX_DEFAULT, talk: "off" };
+const FULL = () => ({ hire: "helpers", max: maxLimit(), talk: "all" });
+const OFF = { hire: "off", max: 1, talk: "off" };
 
 // The narrower of two sets of switches, field by field.
 export function narrow(a, b) {
@@ -111,7 +172,7 @@ export function claimsOf(labels) {
   return {
     hire: HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : null,
     talk: TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : null,
-    max: Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
   };
 }
 
@@ -123,7 +184,7 @@ export function limitsOf(record) {
   return {
     hire: HIRE.includes(r.hire) ? r.hire : null,
     talk: TALK.includes(r.talk) ? r.talk : null,
-    max: Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
   };
 }
 const hasLimits = (record) => {
@@ -147,7 +208,7 @@ export function recordLimits(t, old, change) {
 const words = (claims, ceiling) => {
   const extra = [];
   const hire = claims.hire !== null ? claims.hire : ceiling.hire;
-  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(ceiling.hire)) extra.push(`hire up to ${claims.max ?? MAX_DEFAULT}`);
+  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(ceiling.hire)) extra.push(`hire up to ${claims.max ?? startMax()}`);
   else if (hire !== "off" && claims.max !== null && claims.max > ceiling.max) extra.push(`up to ${claims.max} helpers`);
   if (claims.talk !== null && TALK.indexOf(claims.talk) > TALK.indexOf(ceiling.talk)) extra.push(`talk to ${TALK_WORDS[claims.talk].toLowerCase()}`);
   return extra;
@@ -190,9 +251,9 @@ export function effectiveAll(terminals, grants, opts = {}) {
     if (!parentAddr) {
       if (strict) {
         const st = settle(t.labels, record);
-        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: { ...FULL }, root: t.address, from: null, depth: 0 };
+        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: FULL(), root: t.address, from: null, depth: 0 };
       } else {
-        out = { address: t.address, perms: said, said, extra: [], ceiling: { ...FULL }, root: t.address, from: null, depth: 0 };
+        out = { address: t.address, perms: said, said, extra: [], ceiling: FULL(), root: t.address, from: null, depth: 0 };
       }
     } else {
       const parent = byAddress.get(parentAddr);

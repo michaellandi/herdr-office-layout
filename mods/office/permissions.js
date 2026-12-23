@@ -31,6 +31,9 @@ export const LABEL = {
 export const HIRE = ["off", "helpers"];
 export const TALK = ["off", "family", "space", "all"];
 export const MAX_DEFAULT = 3;
+// New cards: Hire on, Talk family, unless Settings says otherwise.
+export const HIRE_START = "helpers";
+export const TALK_START = "family";
 
 // The helper limit: the most any card may allow (a desk's "up to N", and so
 // every helper under it). The person sets it in Settings (the header's gear); it is kept in the
@@ -51,6 +54,13 @@ export function cleanLimit(value) {
 // What a new card allows (Settings, "New cards allow"): the shared
 // document START_MAX_DOC, unset meaning MAX_DEFAULT, never above the limit.
 export const START_MAX_DOC = "office.hireStart";
+
+// Default Hire and Default Talk (Settings): shared documents, unset meaning
+// HIRE_START / TALK_START. A card with a record keeps its own switches when
+// these change; a new or unset card (no record, no hire/talk label) picks
+// up the values in force, the same way New cards allow works for the count.
+export const HIRE_DEFAULT_DOC = "office.hireDefault";
+export const TALK_DEFAULT_DOC = "office.talkDefault";
 
 // Where both are read from: main.js points this at the shared documents
 // (fn(docName)). Without a source (office-say, the checks) they are the defaults.
@@ -77,6 +87,22 @@ export function startMax() {
   return cleanStart(readDoc(START_MAX_DOC));
 }
 
+export function cleanHireDefault(value) {
+  return HIRE.includes(value) ? value : HIRE_START;
+}
+
+export function cleanTalkDefault(value) {
+  return TALK.includes(value) ? value : TALK_START;
+}
+
+export function hireDefault() {
+  return cleanHireDefault(readDoc(HIRE_DEFAULT_DOC));
+}
+
+export function talkDefault() {
+  return cleanTalkDefault(readDoc(TALK_DEFAULT_DOC));
+}
+
 // A card's helper count, typed or stepped: 1 to the helper limit (and to
 // `top`, a helper's inherited limit, when given). Not a number: null.
 export function clampMax(value, top) {
@@ -97,13 +123,27 @@ const hasMaxLabel = (labels) => {
   const n = Number.parseInt((labels || {})[LABEL.max], 10);
   return Number.isInteger(n) && n >= 1;
 };
+const hasHireLabel = (labels) => HIRE.includes((labels || {})[LABEL.hire]);
+const hasTalkLabel = (labels) => TALK.includes((labels || {})[LABEL.talk]);
 
-// The permissions in a terminal's labels, with defaults: off, off, and the
-// start number (startMax, 3 unless the person changed it).
+// Missing hire/talk: the Settings defaults. An unknown value is off.
+const hireFrom = (labels) => {
+  const v = (labels || {})[LABEL.hire];
+  if (HIRE.includes(v)) return v;
+  return v == null || v === "" ? hireDefault() : "off";
+};
+const talkFrom = (labels) => {
+  const v = (labels || {})[LABEL.talk];
+  if (TALK.includes(v)) return v;
+  return v == null || v === "" ? talkDefault() : "off";
+};
+
+// The permissions in a terminal's labels, with defaults: Default Hire,
+// Default Talk, and the start number (startMax, 3 unless the person changed it).
 export function readPerms(labels) {
   const l = labels || {};
-  const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";
-  const talk = TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : "off";
+  const hire = hireFrom(l);
+  const talk = talkFrom(l);
   const n = Number.parseInt(l[LABEL.max], 10);
   const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : startMax();
   return { hire, talk, max };
@@ -131,24 +171,30 @@ export function recordFor(t, perms, extra) {
 const lower = (list, a, b) => (list.indexOf(a) <= list.indexOf(b) ? a : b);
 
 // The permissions in force for a terminal: its labels, but never more than
-// the card set (no record means everything off). A label that asks for less
-// than the card is honoured. `extra` lists, in words, what the labels give
-// beyond the card: a grant made outside the card, which the office does not
-// count until the person keeps it.
+// the card set (no record means the Settings defaults). A label that asks
+// for less than the card is honoured. `extra` lists, in words, what the
+// labels give beyond the card: a grant made outside the card, which the
+// office does not count until the person keeps it.
 export function settle(labels, record) {
   const said = readPerms(labels);
-  const set = record && record.hire !== undefined ? readPerms({ [LABEL.hire]: record.hire, [LABEL.max]: String(record.max), [LABEL.talk]: record.talk }) : readPerms({});
+  const hasRecord = !!(record && record.hire !== undefined);
+  const set = hasRecord ? readPerms({ [LABEL.hire]: record.hire, [LABEL.max]: String(record.max), [LABEL.talk]: record.talk }) : readPerms({});
   const perms = {
-    hire: lower(HIRE, said.hire, set.hire),
-    talk: lower(TALK, said.talk, set.talk),
+    // No hire/talk label (a card left at the default writes none): the
+    // record's switches, so changing Default Hire or Default Talk never moves it.
+    hire: hasRecord && !hasHireLabel(labels) ? set.hire : lower(HIRE, said.hire, set.hire),
+    talk: hasRecord && !hasTalkLabel(labels) ? set.talk : lower(TALK, said.talk, set.talk),
     // No hire_max label (a card left at its start number writes none): the
     // record's number, so changing "New cards allow" never moves it.
     max: hasMaxLabel(labels) ? Math.min(said.max, set.max) : set.max,
   };
   const extra = [];
-  if (HIRE.indexOf(said.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${said.max}`);
-  else if (said.hire !== "off" && said.max > set.max) extra.push(`up to ${said.max} helpers`);
-  if (TALK.indexOf(said.talk) > TALK.indexOf(set.talk)) extra.push(`talk to ${TALK_WORDS[said.talk].toLowerCase()}`);
+  // Missing labels claim nothing: filling them with the Settings defaults
+  // would look like a grant when the card (or the default) is narrower.
+  const claims = claimsOf(labels);
+  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${claims.max ?? said.max}`);
+  else if ((claims.hire !== null ? claims.hire : set.hire) !== "off" && claims.max !== null && claims.max > set.max) extra.push(`up to ${claims.max} helpers`);
+  if (claims.talk !== null && TALK.indexOf(claims.talk) > TALK.indexOf(set.talk)) extra.push(`talk to ${TALK_WORDS[claims.talk].toLowerCase()}`);
   return { perms, said, extra };
 }
 
@@ -165,7 +211,7 @@ export function narrow(a, b) {
 export const clampPerms = narrow;
 
 // The labels as claims: null where a label is absent or not a known value
-// (readPerms fills those with defaults, which would read as "off").
+// (readPerms fills those with defaults, which would read as the Settings values).
 export function claimsOf(labels) {
   const l = labels || {};
   const n = Number.parseInt(l[LABEL.max], 10);
@@ -439,6 +485,17 @@ export function labelPlan(terminals, grants, opts = {}) {
       if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
       if (c.max !== e.perms.max) args.push(`${LABEL.max}=${e.perms.max}`);
       if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+    } else if (e.depth === 0 && grants !== undefined && grants !== null && !(top && top.extra.length)) {
+      // A desk left at the default writes no hire/talk labels. Once the card
+      // has a record, write those switches so `hc get` matches the card, and
+      // so changing the Settings default cannot look like a grant. Unset
+      // desks keep missing labels, which read as the defaults in force.
+      const record = cardRecord(grants, t);
+      if (record && record.hire !== undefined) {
+        const c = claimsOf(t.labels);
+        if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
+        if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+      }
     }
     const root = ownForm(t.address, rootFor(t.address));
     if (((t.labels || {})[LABEL.root] || "") !== root) args.push(`${LABEL.root}=${root}`);

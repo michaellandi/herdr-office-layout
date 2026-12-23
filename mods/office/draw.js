@@ -17,7 +17,7 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, inForce } from "./permissions.js";
+import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
@@ -221,6 +221,8 @@ export function drawSettings(view) {
     .child(head("Hiring"))
     .child(hireLimitRow(view))
     .child(hireStartRow(view))
+    .child(hireDefaultRow(view))
+    .child(talkDefaultRow(view))
     .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
     .child(line())
     .child(head("Folders"))
@@ -246,6 +248,27 @@ function hireLimitRow(view) {
 
 function hireStartRow(view) {
   return numberRow("hire-start", "New cards allow", "Helpers a new card starts with", startMax(), () => view.openHireLimit("start"));
+}
+
+const HIRE_WORD = { off: "Off", helpers: "Helpers" };
+const TALK_WORD = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+
+function choiceRow(id, title, hint, word, open) {
+  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => open())
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(word)));
+}
+
+function hireDefaultRow(view) {
+  return choiceRow("hire-default", "Default Hire", "Hire switch a new card starts with", HIRE_WORD[hireDefault()] || hireDefault(), () => view.openHireLimit("hire"));
+}
+
+function talkDefaultRow(view) {
+  return choiceRow("talk-default", "Default Talk", "Talk switch a new card starts with", TALK_WORD[talkDefault()] || talkDefault(), () => view.openHireLimit("talk"));
 }
 
 // The default start folder for new hires (startpath.js), this computer only, in Settings:
@@ -2963,30 +2986,43 @@ export function drawSpaceSettings(view) {
       .child(button("spacesettings-save", view.settingsBusy ? "Checking…" : "Save", true, (cx) => view.saveSpaceSettings(cx))));
 }
 
-// The ◐ menu's Helper limit: one number, the most any card may allow.
+// Settings' Helper limit / New cards allow (a number) and Default Hire /
+// Default Talk (a choice). Cards already set keep their own values.
 export function drawHireLimit(view) {
   const root = v_flex().id("office-hirelimit").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const note = view.limitNote;
-  const start = view.limitWhich === "start";
-  const title = start ? "New cards allow" : "Helper limit";
+  const which = view.limitWhich || "limit";
+  const start = which === "start";
+  const hire = which === "hire";
+  const talk = which === "talk";
+  const choice = hire || talk;
+  const title = hire ? "Default Hire" : talk ? "Default Talk" : start ? "New cards allow" : "Helper limit";
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
     (sk) => [skinText(sk, text, "sm", 700)],
     (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  const body = choice
+    ? choices(hire ? "hire-default-pick" : "talk-default-pick", hire ? HIRE : TALK, hire ? hireDefault() : talkDefault(), (o) => (hire ? HIRE_WORD : TALK_WORD)[o], (o, cx) => view.savePermDefault(o, cx))
+    : stop(div().w(120).child(Input.new(view.limitInput).id("hirelimit-input").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
+  const hint = hire
+    ? "Hire switch a new card starts with. Cards already set keep their own."
+    : talk
+      ? "Talk switch a new card starts with. Cards already set keep their own."
+      : start
+        ? `1 to ${maxLimit()} (the Helper limit). Cards already set keep their number.`
+        : "A lower limit cuts cards above it down to it while it is set; the extras are flagged, and not ended before your next change on a card.";
   return (framed ? frameBox(root, 0, C.bg) : root)
     .child(h_flex().justify_between().items_center()
       .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
       .child(skinKey(div().id("hirelimit-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(start ? "Helpers a new card starts with" : "The most helpers any card may allow"))
-    .child(stop(div().w(120).child(Input.new(view.limitInput).id("hirelimit-input").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(hire ? "Off, or helpers" : talk ? "Off, family, space, or anyone" : start ? "Helpers a new card starts with" : "The most helpers any card may allow"))
+    .child(body)
     .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim)
-      .child(note || (start
-        ? `1 to ${maxLimit()} (the Helper limit). Cards already set keep their number.`
-        : "A lower limit cuts cards above it down to it while it is set; the extras are flagged, and not ended before your next change on a card.")))
+      .child(note || hint))
     .child(div().flex_1())
     .child(h_flex().gap(8).justify_end()
-      .child(button("hirelimit-cancel", "Cancel", false, () => view.closeHire()))
-      .child(button("hirelimit-save", "Save", true, (cx) => view.saveHireLimit(cx))));
+      .child(button("hirelimit-cancel", choice ? "Close" : "Cancel", false, () => view.closeHire()))
+      .when(!choice, (el) => el.child(button("hirelimit-save", "Save", true, (cx) => view.saveHireLimit(cx)))));
 }
 
 export function drawStandup(view) {

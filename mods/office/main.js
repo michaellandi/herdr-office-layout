@@ -34,7 +34,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, LIMIT_DOC, START_MAX_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -1710,11 +1710,11 @@ export default class Office extends View {
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
-  // Settings (the header's gear, drawSettings): three group headings, five
+  // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
     if (demoOn()) return;
-    const rows = 3 * 24 + 5 * 47 + 2 * 9 + 14;
+    const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -2047,18 +2047,22 @@ export default class Office extends View {
     else if (cx) cx.notify();
   }
 
-  // Settings' Helper limit and New cards allow: the office's own small form (role
-  // "hirelimit"), the number kept in the shared document LIMIT_DOC.
-  // which: "limit" (Helper limit) or "start" (New cards allow).
+  // Settings' Helper limit, New cards allow, Default Hire and Default Talk:
+  // the office's own small form (role "hirelimit"). Numbers go in LIMIT_DOC /
+  // START_MAX_DOC; the switches go in HIRE_DEFAULT_DOC / TALK_DEFAULT_DOC.
+  // which: "limit", "start", "hire" or "talk".
   openHireLimit(which = "limit") {
     this.closePicker();
     if (demoOn()) return;
-    openOverlay({ mod: "office", props: { role: "hirelimit", which: which === "start" ? "start" : "limit" }, kind: "dialog", width: 420, height: 250, frame: "none" });
+    const w = which === "start" || which === "hire" || which === "talk" ? which : "limit";
+    openOverlay({ mod: "office", props: { role: "hirelimit", which: w }, kind: "dialog", width: 420, height: 250, frame: "none" });
   }
 
   startHireLimit(cx) {
     this.limitNote = null;
-    this.limitWhich = props()?.which === "start" ? "start" : "limit";
+    const w = props()?.which;
+    this.limitWhich = w === "start" || w === "hire" || w === "talk" ? w : "limit";
+    if (this.limitWhich === "hire" || this.limitWhich === "talk") return;
     const now = this.limitWhich === "start" ? startMax() : maxLimit();
     this.limitInput = InputState.new({ value: String(now), placeholder: "" });
     this.limitInput.on("submit", (_e, cx2) => this.saveHireLimit(cx2));
@@ -2089,6 +2093,25 @@ export default class Office extends View {
     if (this.limitWhich === "start") setShared(START_MAX_DOC, cleanStart(n));
     else setShared(LIMIT_DOC, cleanLimit(n));
     this.closeHire();
+  }
+
+  // Default Hire / Default Talk: a choice, saved at once. Narrowing (Hire
+  // off, or Talk to a smaller circle) is like a lower Helper limit: extras
+  // it makes are flagged and not ended until the person's next card change.
+  savePermDefault(value, cx) {
+    if (this.limitWhich === "hire") {
+      const next = cleanHireDefault(value);
+      if (!HIRE.includes(value)) return;
+      if (HIRE.indexOf(next) < HIRE.indexOf(hireDefault())) disarmTree();
+      setShared(HIRE_DEFAULT_DOC, next);
+    } else if (this.limitWhich === "talk") {
+      const next = cleanTalkDefault(value);
+      if (!TALK.includes(value)) return;
+      if (TALK.indexOf(next) < TALK.indexOf(talkDefault())) disarmTree();
+      setShared(TALK_DEFAULT_DOC, next);
+    }
+    this.closeHire();
+    if (cx) cx.notify();
   }
 
   dropLabel(address, label, cx) {

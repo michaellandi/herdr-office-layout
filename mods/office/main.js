@@ -44,7 +44,8 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules } from "./draw.js";
+import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./schedule.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
@@ -283,6 +284,7 @@ export default class Office extends View {
     if (this.role === "hirelimit") this.startHireLimit(cx);
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
+    if (this.role === "schedules") this.startSchedules(cx);
     if (this.role === "hire") {
       this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
       this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
@@ -612,6 +614,7 @@ export default class Office extends View {
     this.syncTabNames();
     this.sendBriefs();
     if (this.ticks === 1) this.launcherExecutable();
+    this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
     this.publish();
     this.readBlocked(cx);
@@ -1509,7 +1512,7 @@ export default class Office extends View {
   // (this computer only). Start folders are kept in START_DOC (startpath.js).
   openSpaceSettings(id) {
     this.closePicker();
-    if (demoOn()) return;
+    if (id && demoOn()) return;
     if (id && !spaces().some((sp) => sp.id === id)) return;
     openOverlay({
       mod: "office",
@@ -1715,7 +1718,6 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    if (demoOn()) return;
     const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
@@ -1910,6 +1912,212 @@ export default class Office extends View {
     if (demoOn()) return { state: "ok", text: "works, checked just now" };
     const t = terminals().find((x) => x.address === address);
     return threadsHealth(t && t.labels, Date.now());
+  }
+
+  // ---- Schedules (schedule.js) -------------------------------------------
+  //
+  // Floor copy, every tick (2 s): step the list and type the prompts that are
+  // due into their desks, once each desk is idle. Only while Herdr shows the
+  // office: nothing runs while the app is closed, and nothing is caught up.
+  // Never on the demo floor, which types into nobody.
+
+  // Every desk the office draws (agents and plain terminals with a pane), as
+  // schedule.js reads them: address, when its terminal was made, the name the
+  // floor shows, its machine, status and whether a shell is idle at its prompt.
+  // Always Herdr's own desks, never the demo floor's made-up ones: the panel
+  // also opens from the demo floor, and a schedule must not be saved against
+  // a desk that does not exist. On the demo floor the office's cast names are
+  // the demo's, so a desk nobody renamed is listed by its address there.
+  scheduleDesks() {
+    const demo = demoOn();
+    const [liveAgents, livePanes, liveSpaces] = [herdrApi.agents(), herdrApi.panes(), herdrApi.spaces()];
+    const terms = new Map(herdrApi.terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
+    const paneOf = new Map(livePanes.filter((p) => p && p.terminal).map((p) => [p.terminal, p]));
+    const spaceOf = new Map(liveSpaces.map((sp) => [sp.id, sp]));
+    const casts = demo ? null : (this.role === "floor" ? this.casts : shared("office.cast")) || {};
+    return withShells(liveAgents, livePanes, liveSpaces).map((a) => {
+      const pane = paneOf.get(a.address);
+      const t = terms.get(a.address);
+      const created = Number(t?.created_ms);
+      return {
+        address: a.address,
+        created: Number.isFinite(created) && created > 0 ? created : null,
+        name: casts ? personName(a, pane, castByIndex(casts[a.address])) : personName(a, pane, { name: a.address }),
+        machine: spaceOf.get(a.space)?.machine ?? null,
+        space: spaceOf.get(a.space)?.name || a.space_name || "",
+        status: a.status === "shell" ? "shell" : officeStatus(a.status),
+        shell: a.status === "shell" && (pane?.program?.shell === true || a.program?.shell === true),
+      };
+    });
+  }
+
+  runSchedules(cx) {
+    if (demoOn() || checking() || this.schedSending) return;
+    const raw = shared(SCHEDULES_DOC);
+    if (raw === undefined || raw === null || foreignVersion(raw)) return;
+    const now = Date.now();
+    // A machine whose layout is still loading (or offline) keeps its runs
+    // waiting rather than calling its desks gone; so does this computer until
+    // its own layout is read. Another machine no longer listed at all is gone.
+    const states = new Map((machines() || []).map((m) => [m ? m.name ?? null : null, m ? m.layout : null]));
+    const ready = (machine) => {
+      const key = machine ?? null;
+      if (key !== null && !states.has(key)) return true;
+      return states.get(key) === "ready";
+    };
+    // The first ticks after a start: Herdr's lists are still filling in.
+    if (this.ticks < 2) return;
+    const first = !this.schedStarted;
+    this.schedStarted = true;
+    const step = stepSchedules(raw, now, this.scheduleDesks(), { ready, first: first && closedSince(raw, now) });
+    if (step.changed) setShared(SCHEDULES_DOC, step.doc);
+    if (!step.sends.length || !cx) return;
+    this.schedSending = true;
+    cx.spawn(async (cx2) => {
+      try {
+        for (const send of step.sends) {
+          let ok = false;
+          try {
+            ok = (await deliver((a) => hc(a), send.address, send.text, true)).ok;
+          } catch {
+            ok = false;
+          }
+          if (!ok) setShared(SCHEDULES_DOC, markFailed(shared(SCHEDULES_DOC), send.id, Date.now()));
+        }
+      } finally {
+        this.schedSending = false;
+      }
+      cx2.notify();
+    });
+  }
+
+  // The header's ⏰: the Schedules panel (drawSchedules), a dialog with the
+  // list, and the form for a new or changed schedule.
+  openSchedules() {
+    openOverlay({ mod: "office", props: { role: "schedules" }, kind: "dialog", width: 640, height: 560, frame: "none" });
+  }
+
+  startSchedules(cx) {
+    this.schedForm = null;
+    this.schedNote = null;
+    this.schedDelete = null;
+    this.schedPrompt = TextareaState.new({ placeholder: "what to tell the desk", rows: 4 });
+    this.schedPrompt.set_auto_grow(4, 8);
+    const changed = (_e, cx2) => { this.schedNote = null; cx2.notify(); };
+    this.schedEvery = InputState.new({ placeholder: "30" });
+    this.schedMinute = InputState.new({ placeholder: ":00" });
+    this.schedTime = InputState.new({ placeholder: "9:00" });
+    this.schedCron = InputState.new({ placeholder: "0 9 * * 1-5" });
+    for (const input of [this.schedEvery, this.schedMinute, this.schedTime, this.schedCron, this.schedPrompt]) input.on("change", changed);
+  }
+
+  schedules() {
+    return cleanSchedules(shared(SCHEDULES_DOC));
+  }
+
+  saveSchedules(doc, cx) {
+    if (foreignVersion(shared(SCHEDULES_DOC))) {
+      this.schedNote = "These schedules were saved by a newer office; update it to change them.";
+    } else {
+      setShared(SCHEDULES_DOC, doc);
+    }
+    if (cx) cx.notify();
+  }
+
+  // The form's state: { id (null for new), target, kind, day }. The boxes
+  // hold the rest (every, minute, time, cron, prompt).
+  newSchedule(cx) {
+    const desks = this.scheduleDesks();
+    const here = focused()?.terminal;
+    const pick = desks.find((d) => d.address === here) || desks[0] || null;
+    this.fillScheduleForm(null, pick ? { address: pick.address, created: pick.created, name: pick.name, machine: pick.machine } : null, { kind: "weekdays", hour: 9, minute: 0 }, "");
+    if (cx) cx.notify();
+  }
+
+  editSchedule(id, cx) {
+    const s = this.schedules().list.find((x) => x.id === id);
+    if (!s) return;
+    this.fillScheduleForm(s.id, s.target, s.spec, s.prompt);
+    if (cx) cx.notify();
+  }
+
+  fillScheduleForm(id, target, spec, prompt) {
+    const f = formFromSpec(spec);
+    this.schedForm = { id, target, kind: f.kind, day: f.day };
+    this.schedEvery.set_value(f.every);
+    this.schedMinute.set_value(f.minute);
+    this.schedTime.set_value(f.time);
+    this.schedCron.set_value(f.cron);
+    this.schedPrompt.set_value(prompt || "");
+    this.schedNote = null;
+    this.schedDelete = null;
+  }
+
+  // What the form's boxes say now: { spec } or { error } (schedule.js).
+  scheduleFormSpec() {
+    const f = this.schedForm;
+    if (!f) return { error: "" };
+    return specFromForm({
+      kind: f.kind,
+      day: f.day,
+      every: this.schedEvery.value(),
+      minute: this.schedMinute.value(),
+      time: this.schedTime.value(),
+      cron: this.schedCron.value(),
+    });
+  }
+
+  setScheduleField(key, value, cx) {
+    if (!this.schedForm) return;
+    this.schedForm = { ...this.schedForm, [key]: value };
+    this.schedNote = null;
+    if (cx) cx.notify();
+  }
+
+  pickScheduleTarget(desk, cx) {
+    this.setScheduleField("target", { address: desk.address, created: desk.created, name: desk.name, machine: desk.machine }, cx);
+  }
+
+  saveScheduleForm(cx) {
+    const f = this.schedForm;
+    if (!f) return;
+    const got = this.scheduleFormSpec();
+    const prompt = cleanPrompt(this.schedPrompt.value());
+    if (!f.target) this.schedNote = "Pick the desk to send to.";
+    else if (got.error) this.schedNote = got.error;
+    else if (!prompt) this.schedNote = "Type the prompt to send.";
+    if (this.schedNote) { if (cx) cx.notify(); return; }
+    const now = Date.now();
+    const id = f.id || newScheduleId(now, Math.random());
+    const doc = withSchedule(shared(SCHEDULES_DOC), { id, target: f.target, prompt, spec: got.spec }, now);
+    if (!doc.list.some((s) => s.id === id)) {
+      this.schedNote = "Could not save: the list is full (50).";
+      if (cx) cx.notify();
+      return;
+    }
+    this.schedForm = null;
+    this.saveSchedules(doc, cx);
+  }
+
+  cancelScheduleForm(cx) {
+    this.schedForm = null;
+    this.schedNote = null;
+    if (cx) cx.notify();
+  }
+
+  toggleSchedule(id, cx) { this.saveSchedules(toggled(shared(SCHEDULES_DOC), id), cx); }
+  runScheduleNow(id, cx) { this.saveSchedules(runNow(shared(SCHEDULES_DOC), id, Date.now()), cx); }
+  togglePauseAll(cx) { this.saveSchedules(pausedAll(shared(SCHEDULES_DOC), !this.schedules().paused), cx); }
+
+  // Delete takes two presses on the same row.
+  deleteSchedule(id, cx) {
+    if (this.schedDelete !== id) {
+      this.schedDelete = id;
+      if (cx) cx.notify();
+      return;
+    }
+    this.schedDelete = null;
+    this.saveSchedules(withoutSchedule(shared(SCHEDULES_DOC), id), cx);
   }
 
   // Floor copy, every tick: name the hires that have shown up since; give up
@@ -3530,6 +3738,7 @@ export default class Office extends View {
     if (this.role === "spacesettings") return drawSpaceSettings(this);
     if (this.role === "hirelimit") return drawHireLimit(this);
     if (this.role === "settings") return drawSettings(this);
+    if (this.role === "schedules") return drawSchedules(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);

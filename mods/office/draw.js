@@ -27,6 +27,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
+import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -40,16 +41,16 @@ function iconOf(program, size) {
 }
 
 // The look and the desks list, at the right of the header.
-function themeButton(view) {
-  const label = `◐ ${themeLabel(view.themeId())} ▾`;
+function themeButton(view, compact) {
+  const label = compact ? "◐ ▾" : `◐ ${themeLabel(view.themeId())} ▾`;
   return skinKey(h_flex().id("theme-switch").tooltip("Change the look").on_click((_e, cx) => view.openThemes(cx)), {},
     (sk) => [skinText(sk, label, "xs", 600)],
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// Settings, right of the look menu: the office's behaviour switches
-// (drawSettings). Icon only, the same skinned key as the look menu. Not on
-// the demo floor, which has no switches.
+// Settings, at the far right (after ◐ and ⏰): the office's behaviour switches
+// (drawSettings). Icon only, the same skinned key as the look menu. Also on
+// the demo floor: the real switches, which the demo never uses.
 function settingsButton(view) {
   const gear = "mods/office/gear.svg";
   return skinKey(h_flex().id("settings-switch").tooltip("Settings").on_click((_e, cx) => view.openSettings(cx)), {},
@@ -57,48 +58,75 @@ function settingsButton(view) {
     (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft)));
 }
 
+// Schedules, left of Settings: prompts sent to a desk at set times
+// (drawSchedules, schedule.js). Icon only, skinned like the gear, with a small
+// count while runs wait for their desk to be idle.
+function schedulesButton(view) {
+  const icon = "mods/office/clock.svg";
+  const waiting = waitingCount(shared(SCHEDULES_DOC));
+  const badge = (bg, ink) => div().id("schedules-badge").flex_none().min_w(14).h(14).px(3).flex().items_center().justify_center().rounded(7).bg(bg)
+    .text_size(ts("xs")).font_weight(800).text_color(ink).child(String(waiting));
+  const tip = waiting ? `Schedules · ${waiting} waiting for an idle desk` : "Schedules";
+  return skinKey(h_flex().id("schedules-switch").tooltip(tip).on_click(() => view.openSchedules()), {},
+    (sk) => [svg(icon).size(13).text_color(sk.ink), ...(waiting ? [badge(statusOf("blocked").fg, C.bg)] : [])],
+    (el) => el.px(7).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(icon).size(13).text_color(C.soft))
+      .when(waiting > 0, (e2) => e2.child(badge(statusOf("blocked").fg, C.bg))));
+}
+
 // The view button, right before the theme dropdown: it names where a click
 // takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
 // in the Graph view (graph.js, shared "office.view"). Same skinned key as the
 // theme button; no caret and no popup, there are only two views.
-function viewButton() {
+function viewButton(compact) {
   const toGraph = viewNow() === "office";
   const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
   const label = toGraph ? "Graph" : "Office";
   return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
-    (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
+    (sk) => [svg(icon).size(12).text_color(sk.ink), ...(compact ? [] : [skinText(sk, label, "xs", 600)])],
     (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(svg(icon).size(12).text_color(C.soft))
-      .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
+      .when(!compact, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.soft).child(label))));
 }
 
-function desksButton(view) {
-  const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
-  return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
+function desksButton(view, tight) {
+  const n = withShells(agents(), panes(), spaces()).length;
+  const label = tight ? `${n} ▾` : `${n} desks ▾`;
+  return skinKey(h_flex().id("desks-switch").tooltip(`${n} desks: jump to one`).on_click(() => view.openDesks()), {},
     (sk) => [skinText(sk, label, "xs", 600)],
     (el) => el.px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// Left: the title, the space button and the desks list. Right: Graph /
+// Office, ◐, ⏰ and ⚙ (Settings last). In a narrow window (view.width, from the header's own
+// size) the right keys drop their words first (their tooltips keep them),
+// then the title goes and the space name and desks label get shorter, so the
+// right group never runs off the window.
 export function drawHeader(view) {
   const os = osWindow();
   const mac = os?.platform === "macos" && !os?.fullscreen;
+  const w = view.width || 1200;
+  const compact = w < 900;
+  const tight = w < 700;
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
+    .on_size_change((size, cx) => view.resized(size, cx))
     .when(mac, (el) => el.pl(78))
-    .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
-    .child(spaceButton(view))
-    .child(div().flex_1())
-    .child(viewButton())
-    .child(themeButton(view))
-    .when(shared("office.demo") !== true, (el) => el.child(settingsButton(view)))
-    .child(desksButton(view))
+    .child(h_flex().flex_1().min_w(0).gap(10).items_center().overflow_hidden()
+      .when(!tight, (el) => el.child(div().flex_none().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE")))
+      .child(spaceButton(view, tight ? 12 : 20))
+      .child(desksButton(view, tight)))
+    .child(h_flex().flex_none().gap(10).items_center()
+      .child(viewButton(compact))
+      .child(themeButton(view, compact))
+      .child(schedulesButton(view))
+      .child(settingsButton(view)))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
 // One button, the shown space, opening a list of every space.
-function spaceButton(view) {
+function spaceButton(view, max = 20) {
   const active = spaces().find((s) => s.active);
   const full = active?.name || "space";
-  const name = truncate(full, 20);
+  const name = truncate(full, max);
   const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
   // A long name is cut short, with the whole name on hover.
   return skinKey(h_flex().id("space-switch").flex_none().when(name !== full, (el) => el.tooltip(full)).on_click(() => view.openSpaces()), { on: true, px: 10 },
@@ -3058,6 +3086,147 @@ export function drawStandup(view) {
       (el) => el.px(12).h(32).flex().items_center().rounded(8).bg(send ? C.accent : C.chip).text_color(send ? C.accentInk : C.dim).font_weight(700).cursor_pointer()
         .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
+}
+
+// ---- Schedules (the header's ⏰) ------------------------------------------
+//
+// A dialog: the list of schedules with Pause all, or the form for a new or
+// changed one. Everything is kept in the shared document office.schedules
+// (schedule.js); the floor sends them.
+
+const toneColor = (tone) => (tone === "good" ? C.good : tone === "bad" ? C.bad : tone === "wait" ? statusOf("blocked").fg : C.dim);
+
+function schedButton(id, text, go, action, opts = {}) {
+  return skinKey(div().id(id).when(!!opts.tip, (el) => el.tooltip(opts.tip)).on_click((_e, cx) => action(cx)), { go, color: opts.color, fill: opts.fill, under: C.card, h: opts.h || 30, px: opts.px ?? 14 },
+    (sk) => [skinText(sk, text, opts.size || "sm", 700)],
+    (el) => el.px(opts.px ?? 14).h(opts.h || 30).flex().items_center().rounded(6).bg(opts.fill || (go ? C.accent : C.chip)).text_size(ts(opts.size || "sm")).font_weight(700)
+      .text_color(opts.fill ? C.bg : go ? C.accentInk : opts.color || C.ink).cursor_pointer().child(text));
+}
+
+function schedIcon(id, icon, tip, color, action, armed) {
+  return skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { color, fill: armed ? color : null, under: C.card, h: 22, px: 6 },
+    (sk) => [svg(icon).size(13).text_color(sk.ink)],
+    (el) => el.px(5).h(22).flex().items_center().rounded(5).bg(armed ? color : "#00000000").cursor_pointer().hover((x) => x.bg(armed ? color : C.hover))
+      .child(svg(icon).size(14).text_color(armed ? C.bg : color)));
+}
+
+function schedSwitch(id, on, tip, action) {
+  return stop(div().id(id).tooltip(tip).flex_none().px(8).h(20).flex().items_center().rounded(10).cursor_pointer()
+    .bg(on ? C.good : C.chip).text_size(ts("xs")).font_weight(700).text_color(on ? C.header : C.dim)
+    .when(!!crt() || !!neon(), (el) => el.font_family(MONO))
+    .on_click((_e, cx) => action(cx)).child(on ? "on" : "off"));
+}
+
+function scheduleRow(view, s, desks, paused, now) {
+  const found = desks.find((d) => d.address === s.target.address) || null;
+  const name = s.target.name || s.target.address;
+  const where = s.target.machine ? ` · ${s.target.machine}` : "";
+  const res = resultWords(s, now, paused);
+  const armed = view.schedDelete === s.id;
+  const first = s.prompt.split("\n")[0];
+  return h_flex().id(`sched-${safeId(s.id)}`).w_full().px(10).py(7).gap(10).items_center().rounded(8).bg(C.input).border(1).border_color(C.line)
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(h_flex().gap(6).items_center().min_w(0)
+        .child(div().flex_none().size(7).rounded(4).bg(found ? statusOf(found.status).fg : C.faint))
+        .child(div().flex_none().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(name, 22) + where))
+        .child(div().min_w(0).truncate().text_size(ts("sm")).text_color(C.soft).child(describeSpec(s.spec))))
+      .child(div().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(`“${truncate(first, 70)}”`))
+      .child(h_flex().gap(8).min_w(0)
+        .child(div().flex_none().text_size(ts("xs")).text_color(C.soft).child(nextWords(s, now, paused)))
+        .child(div().min_w(0).truncate().text_size(ts("xs")).text_color(toneColor(res.tone)).child(res.text))))
+    .child(schedSwitch(`sched-on-${safeId(s.id)}`, s.on, s.on ? "Turn this schedule off" : "Turn this schedule on", (cx) => view.toggleSchedule(s.id, cx)))
+    .child(schedButton(`sched-run-${safeId(s.id)}`, "▶ Run now", false, (cx) => view.runScheduleNow(s.id, cx), { h: 22, px: 8, size: "xs", tip: "Send it now, or as soon as the desk is idle" }))
+    .child(schedIcon(`sched-edit-${safeId(s.id)}`, "mods/office/pencil.svg", "Edit", C.soft, (cx) => view.editSchedule(s.id, cx)))
+    .child(schedIcon(`sched-del-${safeId(s.id)}`, "mods/office/trash.svg", armed ? "Delete this schedule? Press again" : "Delete", C.bad, (cx) => view.deleteSchedule(s.id, cx), armed));
+}
+
+function schedulesList(view) {
+  const doc = cleanSchedules(shared(SCHEDULES_DOC));
+  const desks = view.scheduleDesks();
+  const now = Date.now();
+  const rows = doc.list.map((s) => scheduleRow(view, s, desks, doc.paused, now));
+  const empty = v_flex().p(14).gap(6)
+    .child(div().text_size(ts("sm")).text_color(C.soft).child("No schedules yet."))
+    .child(div().text_size(ts("xs")).line_height(1.45).text_color(C.dim).child("A schedule types a prompt into a desk at set times, while the office is open. A busy desk gets it once it is idle."));
+  return [
+    h_flex().flex_none().gap(8).items_center()
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.dim).child(doc.paused ? "Everything is paused: nothing is sent until you resume." : "Runs only while the office is open; missed runs are not caught up."))
+      .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Pause all"))
+      .child(schedSwitch("sched-pause-all", doc.paused, doc.paused ? "Resume all schedules" : "Pause every schedule", (cx) => view.togglePauseAll(cx))),
+    div().id("sched-list").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(v_flex().w_full().gap(6).children(rows.length ? rows : [empty])),
+    h_flex().flex_none().gap(8).items_center()
+      .when(!!view.schedNote, (el) => el.child(div().flex_1().text_size(ts("xs")).text_color(C.bad).child(view.schedNote)))
+      .when(!view.schedNote, (el) => el.child(div().flex_1()))
+      .child(schedButton("sched-new", "+ New schedule", true, (cx) => view.newSchedule(cx))),
+  ];
+}
+
+function schedChip(id, label, on, action) {
+  return stop(div().id(id).px(8).h(22).flex().items_center().rounded(5).cursor_pointer()
+    .bg(on ? C.accent : C.input).border(1).border_color(on ? C.good : C.line)
+    .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.accentInk : C.soft)
+    .when(!!crt() || !!neon(), (el) => el.font_family(MONO))
+    .hover((x) => x.bg(on ? C.accent : C.chip))
+    .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
+    .child(label));
+}
+
+const schedField = (input, id, w) => stop(div().w(w).flex_none().child(fieldLook(Input.new(input).id(id).h(30))));
+
+function scheduleForm(view) {
+  const f = view.schedForm;
+  const desks = view.scheduleDesks();
+  const got = view.scheduleFormSpec();
+  const now = Date.now();
+  const runs = got.spec ? nextRuns(got.spec, now, 3, now) : [];
+  const t = f.target;
+  const live = t ? desks.find((d) => d.address === t.address) : null;
+  const targets = desks.slice(0, 30).map((d) => schedChip(`sched-target-${safeId(d.address)}`, `${truncate(d.name, 18)}${d.machine ? ` · ${d.machine}` : ""}`, !!t && t.address === d.address, (cx) => view.pickScheduleTarget(d, cx)));
+  if (t && !live) targets.unshift(schedChip("sched-target-gone", `${truncate(t.name || t.address, 18)} (gone)`, true, () => {}));
+  const kinds = KINDS.map((k) => schedChip(`sched-kind-${k}`, KIND_WORDS[k], f.kind === k, (cx) => view.setScheduleField("kind", k, cx)));
+  const when = h_flex().gap(8).items_center().flex_wrap();
+  let whenRow;
+  if (f.kind === "every") whenRow = when.child(div().text_size(ts("sm")).text_color(C.soft).child("Every")).child(schedField(view.schedEvery, "sched-every", 70)).child(div().text_size(ts("sm")).text_color(C.soft).child("minutes (5 or more)"));
+  else if (f.kind === "hourly") whenRow = when.child(div().text_size(ts("sm")).text_color(C.soft).child("At minute")).child(schedField(view.schedMinute, "sched-minute", 70)).child(div().text_size(ts("sm")).text_color(C.soft).child("past every hour"));
+  else if (f.kind === "cron") whenRow = when.child(schedField(view.schedCron, "sched-cron", 220)).child(div().text_size(ts("xs")).text_color(C.dim).child("minute hour day month weekday"));
+  else {
+    whenRow = when;
+    if (f.kind === "weekly") whenRow = whenRow.child(h_flex().gap(3).children(DAYS.map((d, i) => schedChip(`sched-day-${i}`, d.slice(0, 3), f.day === i, (cx) => view.setScheduleField("day", i, cx))))).child(div().text_size(ts("sm")).text_color(C.soft).child("at"));
+    else whenRow = whenRow.child(div().text_size(ts("sm")).text_color(C.soft).child("At"));
+    whenRow = whenRow.child(schedField(view.schedTime, "sched-time", 80)).child(div().text_size(ts("xs")).text_color(C.dim).child("HH:MM, 24-hour, local time"));
+  }
+  const preview = got.error
+    ? div().text_size(ts("xs")).text_color(C.bad).child(got.error)
+    : div().text_size(ts("xs")).text_color(C.soft).child(`${describeSpec(got.spec)} · next: ${runs.map((r) => whenWords(r, now)).join(", ") || "never"}`);
+  return [
+    div().id("sched-form").flex_1().min_h(0).overflow_y_scrollbar().child(v_flex().w_full().gap(8)
+      .child(formLabel("Send to"))
+      .child(h_flex().gap(4).flex_wrap().children(targets.length ? targets : [div().text_size(ts("sm")).text_color(C.dim).child("No desks open")]))
+      .child(formLabel("Prompt"))
+      .child(stop(div().child(fieldLook(Textarea.new(view.schedPrompt).id("sched-prompt").py(6)))))
+      .child(formLabel("When"))
+      .child(h_flex().gap(4).flex_wrap().children(kinds))
+      .child(whenRow)
+      .child(preview)
+      .child(div().text_size(ts("xs")).line_height(1.4).text_color(C.dim).child("A busy desk gets the prompt once it is idle; a newer run replaces one still waiting. Nothing runs while Herdr is closed."))),
+    h_flex().flex_none().gap(8).items_center()
+      .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(C.bad).child(view.schedNote || ""))
+      .child(schedButton("sched-cancel", "Cancel", false, (cx) => view.cancelScheduleForm(cx)))
+      .child(schedButton("sched-save", "Save", true, (cx) => view.saveScheduleForm(cx))),
+  ];
+}
+
+export function drawSchedules(view) {
+  const form = !!view.schedForm;
+  const title = form ? (view.schedForm.id ? "Edit schedule" : "New schedule") : "Schedules";
+  const root = v_flex().id("office-schedules").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().flex_none().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
+      .child(skinKey(div().id("schedules-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .children(form ? scheduleForm(view) : schedulesList(view));
 }
 
 // The frame pieces the Agent Graph window (graph.js) draws with.

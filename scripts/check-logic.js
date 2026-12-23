@@ -2584,3 +2584,246 @@ console.log("exit ok");
     assert.ok(!/\bset(Timeout|Interval)\s*\(/.test(code), `${file} uses setTimeout/setInterval`);
   }
 }
+
+// Schedules (schedule.js): presets, cron, next runs, DST, words, the doc and
+// the delivery state machine. Local time is set per block with TZ and put back.
+{
+  const S = await import("../mods/office/schedule.js");
+  const oldTZ = process.env.TZ;
+  const inTZ = (tz, fn) => { process.env.TZ = tz; try { fn(); } finally { if (oldTZ === undefined) delete process.env.TZ; else process.env.TZ = oldTZ; } };
+  const at = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi).getTime();
+  const show = (t) => { const x = new Date(t); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()} ${x.getHours()}:${String(x.getMinutes()).padStart(2, "0")}`; };
+
+  // Cron parsing and validation.
+  assert.equal(S.parseCron("0 9 * * 1-5").ok, true);
+  assert.equal(S.parseCron("*/15 * * * *").cron.minute.join(","), "0,15,30,45");
+  assert.equal(S.parseCron("5-20/5 * * * *").cron.minute.join(","), "5,10,15,20");
+  assert.equal(S.parseCron("0 0 * * 7").cron.dow.has(0), true);
+  assert.equal(S.parseCron("0 0 * * sun").cron.dow.has(0), true);
+  assert.equal(S.parseCron("0 0 1 jan *").cron.month.has(1), true);
+  assert.equal(S.parseCron("0 0 1,15 * *").cron.dom.size, 2);
+  assert.equal(S.parseCron("10/20 * * * *").cron.minute.join(","), "10,30,50");
+  for (const bad of ["", "* * * *", "* * * * * *", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * 32 * *", "* * * 13 *", "* * * * 8", "a * * * *", "*/0 * * * *", "5-1 * * * *", "1-2-3 * * * *", "* * * * mon-", ", * * * *"]) {
+    assert.equal(S.parseCron(bad).ok, false, `cron should be refused: "${bad}"`);
+    assert.equal(typeof S.parseCron(bad).error, "string");
+  }
+  assert.equal(S.specFromForm({ kind: "cron", cron: "0 0 30 2 *" }).error, "That line never runs");
+  assert.equal(S.specFromForm({ kind: "cron", cron: "0 9 * * 1-5" }).spec.cron, "0 9 * * 1-5");
+
+  inTZ("UTC", () => {
+    const from = at(2025, 1, 1, 12, 0); // a Wednesday
+    // Vixie rule: both day fields restricted means either.
+    const either = S.nextRuns({ kind: "cron", cron: "0 0 13 * 5" }, from, 3).map(show);
+    assert.deepEqual(either, ["2025-1-3 0:00", "2025-1-10 0:00", "2025-1-13 0:00"]);
+    // 29 February, years ahead.
+    assert.equal(show(S.nextRun({ kind: "cron", cron: "0 0 29 2 *" }, from)), "2028-2-29 0:00");
+    // Strictly after: a run at exactly `after` is not the next one.
+    assert.equal(show(S.nextRun({ kind: "daily", hour: 12, minute: 0 }, from)), "2025-1-2 12:00");
+    // Month and year rollover.
+    assert.equal(show(S.nextRun({ kind: "cron", cron: "30 23 31 12 *" }, from)), "2025-12-31 23:30");
+    // Presets.
+    assert.deepEqual(S.nextRuns({ kind: "hourly", minute: 5 }, from, 2).map(show), ["2025-1-1 12:05", "2025-1-1 13:05"]);
+    assert.deepEqual(S.nextRuns({ kind: "weekdays", hour: 9, minute: 0 }, at(2025, 1, 3, 10, 0), 3).map(show), ["2025-1-6 9:00", "2025-1-7 9:00", "2025-1-8 9:00"]);
+    assert.deepEqual(S.nextRuns({ kind: "weekly", day: 0, hour: 18, minute: 30 }, from, 2).map(show), ["2025-1-5 18:30", "2025-1-12 18:30"]);
+    // Every N counts from its anchor, in real minutes.
+    const anchor = at(2025, 1, 1, 12, 0);
+    assert.equal(S.nextRun({ kind: "every", n: 15 }, anchor, anchor) - anchor, 15 * 60000);
+    assert.equal(S.nextRun({ kind: "every", n: 15 }, anchor + 16 * 60000, anchor) - anchor, 30 * 60000);
+    assert.equal(S.nextRun({ kind: "every", n: 15 }, anchor - 60000, anchor), anchor);
+    assert.equal(S.cleanSpec({ kind: "every", n: 4 }), null);
+    assert.equal(S.specFromForm({ kind: "every", every: "4" }).error, "At least every 5 minutes");
+    assert.equal(S.specFromForm({ kind: "every", every: "1441" }).error.startsWith("At most"), true);
+    assert.equal(S.specFromForm({ kind: "every", every: "7.5" }).error, "Minutes must be a whole number");
+    assert.deepEqual(S.specFromForm({ kind: "every", every: " 5 " }).spec, { kind: "every", n: 5 });
+    assert.deepEqual(S.specFromForm({ kind: "hourly", minute: ":07" }).spec, { kind: "hourly", minute: 7 });
+    assert.equal(!!S.specFromForm({ kind: "hourly", minute: ":60" }).error, true);
+    assert.deepEqual(S.specFromForm({ kind: "daily", time: "9" }).spec, { kind: "daily", hour: 9, minute: 0 });
+    assert.deepEqual(S.specFromForm({ kind: "weekly", time: "17:30", day: 3 }).spec, { kind: "weekly", day: 3, hour: 17, minute: 30 });
+    for (const t of ["24:00", "9:60", "9:5", "nine", "", "-1:00"]) assert.equal(!!S.specFromForm({ kind: "daily", time: t }).error, true, `time refused: ${t}`);
+    assert.equal(!!S.specFromForm({ kind: "weekly", time: "9:00", day: 7 }).error, true);
+    // Round trip through the form.
+    for (const spec of [{ kind: "every", n: 30 }, { kind: "hourly", minute: 5 }, { kind: "daily", hour: 9, minute: 0 }, { kind: "weekdays", hour: 8, minute: 15 }, { kind: "weekly", day: 1, hour: 9, minute: 0 }, { kind: "cron", cron: "0 */2 * * *" }]) {
+      assert.deepEqual(S.specFromForm(S.formFromSpec(spec)).spec, spec);
+    }
+    // Words.
+    assert.equal(S.describeSpec({ kind: "every", n: 15 }), "Every 15 minutes");
+    assert.equal(S.describeSpec({ kind: "hourly", minute: 5 }), "Every hour at :05");
+    assert.equal(S.describeSpec({ kind: "daily", hour: 9, minute: 0 }), "Daily at 9:00");
+    assert.equal(S.describeSpec({ kind: "weekdays", hour: 9, minute: 0 }), "Weekdays at 9:00");
+    assert.equal(S.describeSpec({ kind: "weekly", day: 1, hour: 17, minute: 30 }), "Weekly on Monday at 17:30");
+    assert.equal(S.describeSpec({ kind: "cron", cron: "0 9 1 * *" }), "Cron 0 9 1 * *");
+    assert.equal(S.describeSpec({ kind: "nope" }), "Not a valid schedule");
+    const now = at(2025, 1, 1, 8, 0);
+    assert.equal(S.whenWords(at(2025, 1, 1, 9, 0), now), "today 9:00");
+    assert.equal(S.whenWords(at(2025, 1, 2, 9, 0), now), "tomorrow 9:00");
+    assert.equal(S.whenWords(at(2025, 1, 4, 9, 0), now), "Sat 9:00");
+    assert.equal(S.whenWords(at(2024, 12, 31, 9, 0), now), "yesterday 9:00");
+    assert.equal(S.whenWords(at(2025, 3, 12, 9, 0), now), "12 Mar 9:00");
+  });
+
+  // DST, New York: 2025-03-09 02:00 -> 03:00, 2025-11-02 02:00 -> 01:00.
+  inTZ("America/New_York", () => {
+    const daily = { kind: "daily", hour: 2, minute: 30 };
+    const spring = S.nextRuns(daily, at(2025, 3, 8, 12, 0), 3);
+    assert.deepEqual(spring.map(show), ["2025-3-9 3:00", "2025-3-10 2:30", "2025-3-11 2:30"]);
+    // A skipped 02:30 runs at the first minute after the change, once.
+    assert.equal(new Date(spring[0]).getTimezoneOffset(), 240);
+    const nine = S.nextRuns({ kind: "weekdays", hour: 9, minute: 0 }, at(2025, 3, 7, 10, 0), 2).map(show);
+    assert.deepEqual(nine, ["2025-3-10 9:00", "2025-3-11 9:00"]);
+    // 01:30 happens twice in November: it runs once, at the first one (EDT).
+    const fall = S.nextRuns({ kind: "daily", hour: 1, minute: 30 }, at(2025, 11, 1, 12, 0), 3);
+    assert.deepEqual(fall.map(show), ["2025-11-2 1:30", "2025-11-3 1:30", "2025-11-4 1:30"]);
+    assert.equal(new Date(fall[0]).getTimezoneOffset(), 240);
+    assert.equal(fall[1] - fall[0], 25 * 3600000);
+    // Hourly across the autumn change: one run per wall-clock hour.
+    const hourly = S.nextRuns({ kind: "hourly", minute: 15 }, at(2025, 11, 2, 0, 30), 3);
+    assert.deepEqual(hourly.map((t) => (t - hourly[0]) / 60000), [0, 120, 180]);
+    // Every N is real minutes, across the change too.
+    const a = at(2025, 3, 9, 1, 0);
+    const ev = S.nextRuns({ kind: "every", n: 30 }, a, 4, a);
+    assert.deepEqual(ev.map((t) => (t - a) / 60000), [30, 60, 90, 120]);
+    assert.deepEqual(ev.map(show), ["2025-3-9 1:30", "2025-3-9 3:00", "2025-3-9 3:30", "2025-3-9 4:00"]);
+    // */30 cron in the skipped hour: no duplicate at 03:00.
+    const half = S.nextRuns({ kind: "cron", cron: "*/30 * * * *" }, at(2025, 3, 9, 1, 15), 4).map(show);
+    assert.deepEqual(half, ["2025-3-9 1:30", "2025-3-9 3:00", "2025-3-9 3:30", "2025-3-9 4:00"]);
+  });
+  // A half-hour change (Lord Howe, 02:00 -> 02:30 in October).
+  inTZ("Australia/Lord_Howe", () => {
+    const r = S.nextRun({ kind: "daily", hour: 2, minute: 10 }, at(2025, 10, 4, 12, 0));
+    assert.equal(show(r), "2025-10-5 2:30");
+  });
+
+  // The document, made safe on read.
+  const desk = (address, over = {}) => ({ address, created: 1000, name: "Ada", machine: null, status: "idle", shell: false, ...over });
+  const good = { id: "sc-abc", on: true, target: { address: "t1", created: 1000, name: "Ada", machine: null }, prompt: "standup\nplease", spec: { kind: "every", n: 5 }, anchor: 1, next: null, last: null, pending: null };
+  assert.deepEqual(S.cleanSchedules(null), { v: 1, paused: false, seen: null, list: [] });
+  assert.equal(S.closedSince({ v: 1, seen: 1000, list: [] }, 1000 + S.GRACE_MS - 1), false);
+  assert.equal(S.closedSince({ v: 1, seen: 1000, list: [] }, 1000 + S.GRACE_MS + 1), true);
+  assert.equal(S.closedSince(null, 5), true);
+  assert.deepEqual(S.cleanSchedules({ v: 2, list: [good] }).list, []);
+  assert.equal(S.foreignVersion({ v: 2 }), true);
+  assert.equal(S.foreignVersion({ v: 1 }), false);
+  const mixed = S.cleanSchedules({ v: 1, paused: "yes", list: [good, good, { ...good, id: "bad id" }, { ...good, id: "sc-b", prompt: "  " }, { ...good, id: "sc-c", spec: { kind: "every", n: 1 } }, { ...good, id: "sc-d", target: { address: "t1; rm -rf" } }, "x", { ...good, id: "sc-e", prompt: "a\u001b[31mred\u0007\r\nb" }] });
+  assert.equal(mixed.paused, false);
+  assert.deepEqual(mixed.list.map((s) => s.id), ["sc-abc", "sc-e"]);
+  assert.equal(mixed.list[1].prompt, "ared\nb");
+  assert.equal(S.cleanSchedules({ v: 1, list: Array.from({ length: 80 }, (_, i) => ({ ...good, id: `sc-${i}` })) }).list.length, S.LIST_MAX);
+  assert.equal(S.cleanPrompt("x".repeat(5000)).length, S.PROMPT_MAX);
+
+  // Targets.
+  const T = good.target;
+  assert.equal(S.resolveTarget(T, [desk("t1")]).desk.address, "t1");
+  assert.equal(S.resolveTarget(T, [desk("t1", { name: "Renamed" })]).rebind, false);
+  assert.equal(S.resolveTarget(T, [desk("t1", { created: 5, name: "Other" })]), null, "a reused address is not the same desk");
+  assert.equal(S.resolveTarget(T, [desk("t9")]).desk.address, "t9", "by name on the same machine");
+  assert.equal(S.resolveTarget(T, [desk("t9"), desk("t8")]), null, "two desks with the name: gone");
+  assert.equal(S.resolveTarget(T, [desk("studio/t1", { machine: "studio" })]), null, "another machine is not a fallback");
+  assert.equal(S.resolveTarget(T, []), null);
+  assert.equal(S.resolveTarget({ address: "studio/t3", name: "Bo", machine: "studio" }, [desk("studio/t3", { name: "Bo", machine: "studio" })]).desk.address, "studio/t3");
+  // Idle.
+  assert.equal(S.isIdle(desk("t1")), true);
+  assert.equal(S.isIdle(desk("t1", { status: "done" })), true);
+  for (const st of ["working", "blocked", "unsure", undefined]) assert.equal(S.isIdle(desk("t1", { status: st })), false);
+  assert.equal(S.isIdle(desk("t1", { status: "shell", shell: true })), true);
+  assert.equal(S.isIdle(desk("t1", { status: "shell", shell: false })), false);
+
+  // The state machine.
+  inTZ("UTC", () => {
+    const t0 = at(2025, 1, 1, 12, 0);
+    const doc0 = S.withSchedule(null, { ...good, spec: { kind: "every", n: 5 } }, t0);
+    assert.equal(doc0.list.length, 1);
+    let r = S.stepSchedules(doc0, t0 + 1000, [desk("t1")]);
+    assert.equal(r.doc.list[0].next, t0 + 5 * 60000);
+    assert.equal(r.sends.length, 0);
+    // Due and idle: sent at once.
+    r = S.stepSchedules(r.doc, t0 + 5 * 60000 + 500, [desk("t1")]);
+    assert.deepEqual(r.sends, [{ id: "sc-abc", address: "t1", text: "standup\nplease" }]);
+    assert.equal(r.doc.list[0].last.kind, "sent");
+    assert.equal(r.doc.list[0].last.waited, 0);
+    assert.equal(r.doc.list[0].next, t0 + 10 * 60000);
+    // Due and busy: waits, then a newer run replaces it, then idle sends one.
+    r = S.stepSchedules(r.doc, t0 + 10 * 60000, [desk("t1", { status: "working" })]);
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].pending.due, t0 + 10 * 60000);
+    assert.equal(S.waitingCount(r.doc), 1);
+    assert.equal(S.resultWords(r.doc.list[0], t0 + 12 * 60000).text, "waiting for idle · 2 min");
+    r = S.stepSchedules(r.doc, t0 + 15 * 60000 + 100, [desk("t1", { status: "blocked" })]);
+    assert.equal(r.doc.list[0].pending.due, t0 + 15 * 60000);
+    assert.equal(r.doc.list[0].pending.replaced, 1);
+    assert.equal(S.resultWords(r.doc.list[0], t0 + 16 * 60000).text, "waiting for idle · 1 min · 1 replaced");
+    r = S.stepSchedules(r.doc, t0 + 18 * 60000, [desk("t1", { status: "done" })]);
+    assert.equal(r.sends.length, 1, "only one prompt after waiting");
+    assert.equal(r.doc.list[0].last.waited, 3);
+    assert.equal(r.doc.list[0].last.replaced, 1);
+    assert.equal(S.resultWords(r.doc.list[0], t0 + 18 * 60000).text, "sent today 12:18 · waited 3 min · 1 replaced");
+    assert.equal(S.waitingCount(r.doc), 0);
+    // Not changed: a tick with nothing to do reports no change.
+    const quiet = S.stepSchedules(r.doc, t0 + 18 * 60000 + 2000, [desk("t1")]);
+    assert.equal(quiet.changed, false);
+    // Target gone at run time: nothing sent, the row says so.
+    r = S.stepSchedules(r.doc, t0 + 20 * 60000, []);
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].last.kind, "gone");
+    assert.equal(S.resultWords(r.doc.list[0], t0 + 20 * 60000).text, "target gone today 12:20 · nothing sent");
+    // A machine whose desks are not known yet keeps the run waiting.
+    const remote = S.withSchedule(null, { ...good, target: { address: "studio/t2", name: "Bo", machine: "studio" } }, t0);
+    let rr = S.stepSchedules(remote, t0 + 1, [], { ready: (m) => m !== "studio" });
+    rr = S.stepSchedules(rr.doc, t0 + 5 * 60000 + 10, [], { ready: (m) => m !== "studio" });
+    assert.equal(rr.doc.list[0].pending.due, t0 + 5 * 60000);
+    rr = S.stepSchedules(rr.doc, t0 + 6 * 60000, [desk("studio/t2", { name: "Bo", machine: "studio" })], { ready: () => true });
+    assert.equal(rr.sends[0].address, "studio/t2");
+    // Rebind by name keeps the new address.
+    const moved = S.stepSchedules(S.runNow(doc0, "sc-abc", t0), t0 + 1, [desk("t7")]);
+    assert.equal(moved.sends[0].address, "t7");
+    assert.equal(moved.doc.list[0].target.address, "t7");
+    // Missed while closed: no catch-up, next counted from now.
+    const closed = { ...doc0, list: [{ ...doc0.list[0], next: t0 + 5 * 60000 }] };
+    const back = t0 + 3 * 3600000 + 1000;
+    r = S.stepSchedules(closed, back, [desk("t1")], { first: true });
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].last.kind, "missed");
+    assert.equal(r.doc.list[0].last.closed, true);
+    assert.ok(r.doc.list[0].next > back && r.doc.list[0].next <= back + 5 * 60000);
+    assert.equal(S.resultWords(r.doc.list[0], back).text, "missed while closed · today 12:05");
+    // A run waiting when the office closed is dropped on open, not sent.
+    const waiting = { ...doc0, list: [{ ...doc0.list[0], next: back + 60000, pending: { due: t0, replaced: 0 } }] };
+    r = S.stepSchedules(waiting, back, [desk("t1")], { first: true });
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].last.kind, "missed");
+    // Late while open (asleep): missed, not sent.
+    r = S.stepSchedules(closed, t0 + 5 * 60000 + S.GRACE_MS + 1000, [desk("t1")]);
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].last.closed, false);
+    // Within the grace it is sent.
+    r = S.stepSchedules(closed, t0 + 5 * 60000 + S.GRACE_MS - 1000, [desk("t1")], { first: true });
+    assert.equal(r.sends.length, 1);
+    // Off and paused: no next run, nothing sent; Run now still sends.
+    let off = S.toggled(doc0, "sc-abc");
+    r = S.stepSchedules({ ...off, list: [{ ...off.list[0], next: t0 }] }, t0 + 1000, [desk("t1")]);
+    assert.equal(r.sends.length, 0);
+    assert.equal(r.doc.list[0].next, null);
+    assert.equal(S.nextWords(r.doc.list[0], t0, false), "off");
+    r = S.stepSchedules(S.runNow(off, "sc-abc", t0), t0 + 1000, [desk("t1")]);
+    assert.equal(r.sends.length, 1);
+    const paused = S.pausedAll(doc0, true);
+    r = S.stepSchedules(paused, t0 + 10 * 60000, [desk("t1")]);
+    assert.equal(r.sends.length, 0);
+    assert.equal(S.nextWords(r.doc.list[0], t0, true), "paused");
+    r = S.stepSchedules(S.pausedAll(r.doc, false), t0 + 11 * 60000, [desk("t1")]);
+    assert.equal(r.doc.list[0].next > t0 + 11 * 60000, true);
+    // Failed send.
+    assert.equal(S.markFailed(doc0, "sc-abc", t0).list[0].last.kind, "failed");
+    // Edit counts from now; delete removes.
+    const edited = S.withSchedule(r.doc, { ...r.doc.list[0], spec: { kind: "daily", hour: 9, minute: 0 } }, t0 + 1);
+    assert.equal(edited.list[0].next, null);
+    assert.equal(edited.list[0].spec.kind, "daily");
+    assert.equal(S.withoutSchedule(edited, "sc-abc").list.length, 0);
+    assert.match(S.newScheduleId(t0, 0.5), /^sc-[a-z0-9]+$/);
+    // The heartbeat: written on the first step, then at most once a minute.
+    const h1 = S.stepSchedules(doc0, t0 + 1000, [desk("t1")]).doc;
+    assert.equal(h1.seen, t0 + 1000);
+    assert.equal(S.stepSchedules(h1, t0 + 30000, [desk("t1")]).doc.seen, t0 + 1000);
+    assert.equal(S.stepSchedules(h1, t0 + 62000, [desk("t1")]).doc.seen, t0 + 62000);
+  });
+  console.log("schedules ok");
+}

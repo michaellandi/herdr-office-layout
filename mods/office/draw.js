@@ -48,7 +48,7 @@ function themeButton(view, compact) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
-// Settings, right of the look menu: the office's behaviour switches
+// Settings, at the far right (after ◐ and ⏰): the office's behaviour switches
 // (drawSettings). Icon only, the same skinned key as the look menu. Also on
 // the demo floor: the real switches, which the demo never uses.
 function settingsButton(view) {
@@ -58,7 +58,7 @@ function settingsButton(view) {
     (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft)));
 }
 
-// Schedules, right of Settings: prompts sent to a desk at set times
+// Schedules, left of Settings: prompts sent to a desk at set times
 // (drawSchedules, schedule.js). Icon only, skinned like the gear, with a small
 // count while runs wait for their desk to be idle.
 function schedulesButton(view) {
@@ -97,7 +97,7 @@ function desksButton(view, tight) {
 }
 
 // Left: the title, the space button and the desks list. Right: Graph /
-// Office, ◐, ⚙ and ⏰. In a narrow window (view.width, from the header's own
+// Office, ◐, ⏰ and ⚙ (Settings last). In a narrow window (view.width, from the header's own
 // size) the right keys drop their words first (their tooltips keep them),
 // then the title goes and the space name and desks label get shorter, so the
 // right group never runs off the window.
@@ -117,8 +117,8 @@ export function drawHeader(view) {
     .child(h_flex().flex_none().gap(10).items_center()
       .child(viewButton(compact))
       .child(themeButton(view, compact))
-      .child(settingsButton(view))
-      .child(schedulesButton(view)))
+      .child(schedulesButton(view))
+      .child(settingsButton(view)))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 

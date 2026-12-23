@@ -461,6 +461,70 @@ import("../mods/office/people.js").then(({ withShells }) => {
   console.log("helper limit ok");
 }
 
+// Default Hire and Default Talk (office.hireDefault, office.talkDefault):
+// helpers and family unless Settings says otherwise. A card with a record
+// keeps its switches when the default changes; a new or unset card follows.
+{
+  const P = await import("../mods/office/permissions.js");
+  const { HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, HIRE_START, TALK_START, cleanHireDefault, cleanTalkDefault, hireDefault, talkDefault, setLimitSource, readPerms, recordFor, effectiveAll, settle, labelPlan, seedGrants, LABEL } = P;
+  assert.equal(HIRE_DEFAULT_DOC, "office.hireDefault");
+  assert.equal(TALK_DEFAULT_DOC, "office.talkDefault");
+  assert.equal(HIRE_START, "helpers");
+  assert.equal(TALK_START, "family");
+  assert.equal(cleanHireDefault(undefined), "helpers");
+  assert.equal(cleanHireDefault("off"), "off");
+  assert.equal(cleanHireDefault("all"), "helpers");
+  assert.equal(cleanTalkDefault(undefined), "family");
+  assert.equal(cleanTalkDefault("space"), "space");
+  assert.equal(cleanTalkDefault("nope"), "family");
+  const docs = {};
+  setLimitSource((name) => docs[name]);
+  assert.equal(hireDefault(), "helpers");
+  assert.equal(talkDefault(), "family");
+  assert.deepEqual(readPerms({}), { hire: "helpers", talk: "family", max: 3 });
+  docs[HIRE_DEFAULT_DOC] = "off";
+  docs[TALK_DEFAULT_DOC] = "all";
+  assert.equal(hireDefault(), "off");
+  assert.equal(talkDefault(), "all");
+  assert.deepEqual(readPerms({}), { hire: "off", talk: "all", max: 3 }, "unset labels pick up the Settings defaults");
+  assert.equal(readPerms({ [LABEL.hire]: "helpers" }).hire, "helpers", "an explicit label wins");
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "family";
+  const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
+  const U = T("u", null, {}, 1);
+  assert.deepEqual(effectiveAll([U], {}).get("u").perms, { hire: "helpers", max: 3, talk: "family" }, "a new card with no record uses the defaults");
+  const setOff = { u: recordFor(U, { hire: "off", max: 3, talk: "off" }) };
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "all";
+  assert.equal(effectiveAll([U], setOff).get("u").perms.hire, "off", "changing Default Hire does not widen a card already set");
+  assert.equal(effectiveAll([U], setOff).get("u").perms.talk, "off", "nor Default Talk");
+  const Uon = T("u", null, { [LABEL.hire]: "helpers", [LABEL.talk]: "family" }, 1);
+  const setOn = { u: recordFor(Uon, { hire: "helpers", max: 3, talk: "family" }) };
+  docs[HIRE_DEFAULT_DOC] = "off";
+  docs[TALK_DEFAULT_DOC] = "off";
+  assert.equal(effectiveAll([Uon], setOn).get("u").perms.hire, "helpers", "nor narrow a card already set");
+  assert.equal(effectiveAll([Uon], setOn).get("u").perms.talk, "family");
+  // A card left at the old default wrote no labels: the record still holds.
+  const Ubare = T("u", null, {}, 1);
+  const held = { u: recordFor(Ubare, { hire: "helpers", max: 3, talk: "family" }) };
+  assert.equal(settle(Ubare.labels, held.u).perms.hire, "helpers", "no hire label: the record, not the new default");
+  assert.equal(settle(Ubare.labels, held.u).perms.talk, "family");
+  assert.deepEqual(settle(Ubare.labels, setOff.u).extra, [], "missing labels are not a grant against a card set to off");
+  assert.equal(settle(Ubare.labels, setOff.u).perms.hire, "off");
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "family";
+  // Once the card has a record, missing hire/talk labels are written so hc get matches.
+  const plan = labelPlan([Ubare], held);
+  const hireTalk = (plan.find((x) => x.address === "u") || { args: [] }).args.filter((a) => a.startsWith("office.hire=") || a.startsWith("office.talk="));
+  assert.deepEqual(hireTalk, [`${LABEL.hire}=helpers`, `${LABEL.talk}=family`]);
+  assert.ok(!labelPlan([U], {}).some((x) => x.args.some((a) => a.startsWith("office.hire=") || a.startsWith("office.talk="))), "an unset card keeps missing labels");
+  const seeded = seedGrants([T("s", null, { [LABEL.hire]: "off", [LABEL.talk]: "off" }, 2), T("n", null, {}, 3)]);
+  assert.equal(seeded.s.hire, "off");
+  assert.equal(seeded.n, undefined, "an unset card is not given a record on first seed");
+  setLimitSource(null);
+  console.log("hire and talk defaults ok");
+}
+
 // Permissions follow the tree (permissions.js): a helper's switches come from
 // the nearest ancestor, live; its own card can only narrow; one budget per
 // desk across every level; labels follow the effective values.
@@ -933,7 +997,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
   assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
   assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 6, "the sections stay short");
-  assert.ok(/office\.hire_max/.test(text) && /hc rm/.test(text) && /@all/.test(text));
+  assert.ok(/office\.hire_max/.test(text) && /office\.hire/.test(text) && /hc rm/.test(text) && /@all/.test(text));
   const p0 = { at: 1000 };
   assert.equal(briefTarget(p0, 2000, null), "wait", "no pane yet");
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");

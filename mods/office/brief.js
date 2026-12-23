@@ -15,7 +15,7 @@ export const THREADS_BRIEF = [
 export const HELPERS_BRIEF = [
   "Helpers",
   'Start a helper with: hc run --bg --name <short> <agent> "<task>". Do this only when your card\'s Hire switch is on.',
-  "The limit is the number on your card, kept in the label office.hire_max. Read it with: hc get $HC_TERMINAL_ID",
+  "The limit is the number on your card, kept in the label office.hire_max. Hire and Talk are office.hire and office.talk; a missing label means the office default. Read them with: hc get $HC_TERMINAL_ID",
   "Give each helper an exact scope: what to do, which files, and what to leave alone. Ask it to report in a thread or with hc send $HC_TERMINAL_ID.",
   "When a helper is done, remove it with: hc rm <address>",
 ];

@@ -18,7 +18,8 @@
 // @name in the text mentions a terminal: if it is live it joins the thread
 // (this message and later ones reach it), else "no terminal @name" is printed.
 // A mention outside the sender's office.talk label (off, family, space, all;
-// missing is off) still goes through but the message gets a flags entry.
+// missing is Default Talk, family unless Settings changed it) still goes
+// through but the message gets a flags entry.
 //
 // Kinds: ask, question, answer, status, note, result (a result closes the
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal, else
@@ -59,6 +60,20 @@ function rpc(method, params) {
 }
 
 const getDoc = (name) => rpc("doc.get", { name });
+
+// Missing office.talk: the Settings default (office.talkDefault), else family.
+const TALK_OK = ["off", "family", "space", "all"];
+function talkDefault() {
+  try {
+    const v = getDoc("office.talkDefault").value;
+    return TALK_OK.includes(v) ? v : "family";
+  } catch {
+    return "family";
+  }
+}
+function talkOf(label) {
+  return TALK_OK.includes(label) ? label : talkDefault();
+}
 
 // Read, change, write back if nobody else wrote in between; retry if they did.
 function update(name, change) {
@@ -170,7 +185,7 @@ function info(name, withRoot = false) {
     const d = JSON.parse(r.stdout);
     if (d.state !== "live" || !d.address) return null;
     const l = d.labels || {};
-    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"], name: typeof d.name === "string" ? d.name : "" };
+    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: talkOf(l["office.talk"]), name: typeof d.name === "string" ? d.name : "" };
     // The office writes office.root on every terminal it tracks (a promoted helper is its own root,
     // which only the office, seeing panes, can know); without it (another Herdr client, an older office) walk up.
     // The label is the desk as this terminal's own core names it (a bare address on a remote machine):
@@ -216,7 +231,7 @@ function mentions(text, from) {
       continue;
     }
     found.push(t.address);
-    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${["off", "family", "space", "all"].includes(sender.talk) ? sender.talk : "off"}`);
+    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${TALK_OK.includes(sender.talk) ? sender.talk : "off"}`);
   }
   return { found, flags };
 }

@@ -127,7 +127,7 @@ Off by default. Turn on **Answer for me** in Settings (the gear in the header) a
 
 ## Permissions
 
-An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). They cover the agent's whole tree of helpers (see [Agent graphs](#agent-graphs)). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in Settings), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
+An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). A new card starts with Hire on (helpers) and Talk family, unless you change **Default Hire** and **Default Talk** in Settings. They cover the agent's whole tree of helpers (see [Agent graphs](#agent-graphs)). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in Settings), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
 
 ## Settings
 
@@ -137,6 +137,8 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | End extra helpers (`office.enforce`) | Settings | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
 | Helper limit (`office.hireLimit`) | Settings | 100 | the most helpers any card may allow; a lower limit cuts cards above it while it is set (extras flagged, not ended before your next card change) |
 | New cards allow (`office.hireStart`) | Settings | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
+| Default Hire (`office.hireDefault`) | Settings | helpers | Hire on a new card: `off` or `helpers`; cards already set keep their own |
+| Default Talk (`office.talkDefault`) | Settings | family | Talk on a new card: `off`, `family`, `space` or `all`; cards already set keep their own |
 | Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 

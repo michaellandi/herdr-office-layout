@@ -208,15 +208,17 @@ console.log("helpers ok");
 }
 {
   const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/permissions.js");
-  assert.deepEqual(readPerms({}), { hire: "off", talk: "off", max: 3 }, "off by default");
+  assert.deepEqual(readPerms({}), { hire: "helpers", talk: "family", max: 3 }, "helpers and family by default");
   assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 9 }, "under the helper limit (100)");
   assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "250" }).max, 100, "max is capped at the helper limit");
   assert.equal(readPerms({ [LABEL.hire]: "everything" }).hire, "off", "unknown values are off");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
   // Parent may not hire: its helper is flagged; a kept one is not.
-  let v = violations([T("p", null), T("h1", "p", {}, 1), T("h2", "p", { [LABEL.allowed]: "1" }, 2)]);
+  let v = violations([T("p", null, { [LABEL.hire]: "off" }), T("h1", "p", {}, 1), T("h2", "p", { [LABEL.allowed]: "1" }, 2)]);
   assert.equal(v.get("h1"), "its parent may not hire");
   assert.equal(v.has("h2"), false, "a helper the person kept is not flagged");
+  // Unset parent: Hire is on by default, so a helper under the start number is allowed.
+  assert.equal(violations([T("p", null), T("h1", "p", {}, 1)]).size, 0, "a new card may hire by default");
   // Parent may hire 2: the third (newest) is over the limit; finished ones don't count.
   v = violations([T("p", null, { [LABEL.hire]: "helpers", [LABEL.max]: "2" }), T("a", "p", {}, 1), T("b", "p", {}, 2), T("c", "p", {}, 3), T("d", "p", {}, 0, "finished")]);
   assert.deepEqual([...v.keys()], ["c"], "over the limit, newest first");
@@ -240,10 +242,17 @@ console.log("helpers ok");
   const { settle, cardRecord, recordFor, seedGrants, pruneGrants, violations, LABEL } = await import("../mods/office/permissions.js");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
   const helpers = { [LABEL.hire]: "helpers", [LABEL.max]: "3" };
-  // No record: everything off, and the label's grant is named.
+  // No record: the Settings defaults (helpers, family). A label above that is named.
   let s2 = settle({ ...helpers, [LABEL.talk]: "all" }, null);
-  assert.deepEqual(s2.perms, { hire: "off", talk: "off", max: 3 }, "a self-grant is not counted");
+  assert.deepEqual(s2.perms, { hire: "helpers", talk: "family", max: 3 }, "a self-grant above the default is not counted");
+  assert.deepEqual(s2.extra, ["talk to any agent"]);
+  // Default Hire off: a helpers label with no record is still a grant outside the card.
+  const { setLimitSource, HIRE_DEFAULT_DOC } = await import("../mods/office/permissions.js");
+  setLimitSource((name) => (name === HIRE_DEFAULT_DOC ? "off" : undefined));
+  s2 = settle({ ...helpers, [LABEL.talk]: "all" }, null);
+  assert.deepEqual(s2.perms, { hire: "off", talk: "family", max: 3 }, "with Default Hire off, a self-grant is not counted");
   assert.deepEqual(s2.extra, ["hire up to 3", "talk to any agent"]);
+  setLimitSource(null);
   // The card set helpers up to 2 and family: the labels' 3 and "all" are extra.
   const card = recordFor(T("p", null, {}, 5), { hire: "helpers", max: 2, talk: "family" });
   s2 = settle({ ...helpers, [LABEL.talk]: "all" }, card);
@@ -253,25 +262,34 @@ console.log("helpers ok");
   s2 = settle({ [LABEL.hire]: "off" }, card);
   assert.equal(s2.perms.hire, "off");
   assert.deepEqual(s2.extra, []);
+  // A card set to off with no labels is not a grant, even when Default Hire is on.
+  s2 = settle({}, recordFor(T("z", null, {}, 1), { hire: "off", max: 3, talk: "off" }));
+  assert.deepEqual(s2.perms, { hire: "off", talk: "off", max: 3 });
+  assert.deepEqual(s2.extra, []);
   // Records follow the terminal, not just its address.
   assert.ok(cardRecord({ p: card }, T("p", null, {}, 5)));
   assert.equal(cardRecord({ p: card }, T("p", null, {}, 9)), null, "a reused address gets no record");
   assert.equal(cardRecord({ p: card }, undefined), null);
-  // An agent that labels itself to hire: its helper is still flagged.
+  // An agent that labels itself to hire while Default Hire is off: its helper is still flagged.
+  setLimitSource((name) => (name === HIRE_DEFAULT_DOC ? "off" : undefined));
   let v = violations([T("p", null, helpers), T("h", "p", {}, 1)], {});
   assert.equal(v.get("h"), "its parent's hire switch was set outside the card");
+  setLimitSource(null);
   assert.equal(violations([T("p", null, helpers), T("h", "p", {}, 1)]).size, 0, "labels alone allow it");
+  assert.equal(violations([T("p", null), T("h", "p", {}, 1)], {}).size, 0, "no record: Default Hire allows the helper");
   // Over a limit the card set lower than the label.
   v = violations([T("p", null, helpers, 5), T("a", "p", {}, 1), T("b", "p", {}, 2), T("c", "p", {}, 3)], { p: card });
   assert.deepEqual([...v.keys()], ["c"]);
   assert.ok(/set outside the card/.test(v.get("c")));
   // A helper that labels itself kept is not kept; one the card kept is.
   const kept = { [LABEL.allowed]: "1" };
-  v = violations([T("p", null), T("h1", "p", kept, 1), T("h2", "p", {}, 2)], { h2: { created: 2, allowed: true } });
+  v = violations([T("p", null, { [LABEL.hire]: "off" }), T("h1", "p", kept, 1), T("h2", "p", {}, 2)], { h2: { created: 2, allowed: true } });
   assert.deepEqual([...v.keys()], ["h1"], "only the card keeps a helper");
   // First run: the record starts from the labels as they are.
   const seeded = seedGrants([T("p", null, { ...helpers, [LABEL.talk]: "space" }, 5), T("q", null, {}, 6), T("h", "p", kept, 7)]);
   assert.deepEqual(seeded, { p: { created: 5, hire: "helpers", max: 3, talk: "space" }, h: { created: 7, allowed: true } });
+  const seededOff = seedGrants([T("r", null, { [LABEL.hire]: "off", [LABEL.talk]: "off" }, 8)]);
+  assert.deepEqual(seededOff, { r: { created: 8, hire: "off", max: 3, talk: "off" } }, "an explicit off is kept");
   assert.equal(violations([T("p", null, helpers, 5), T("h", "p", kept, 7)], seeded).size, 0, "nothing flagged right after seeding");
   // Gone or reused terminals lose their record; nothing changes on an empty read.
   const g = { p: card, gone: { created: 1, allowed: true } };

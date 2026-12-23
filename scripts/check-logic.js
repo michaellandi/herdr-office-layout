@@ -1846,6 +1846,20 @@ console.log("exit ok");
     assert.deepEqual(T.memberName(gone, "t38", null), { plain: "Ada", helper: false, known: true }, "gone member uses a message name");
     assert.deepEqual(T.memberName(gone, "t7", null), { plain: "someone", helper: false, known: false }, "gone member with no name is someone, not the address");
     assert.equal(T.memberName(gone, "you", null).plain, "you");
+    // Members given by name are names already; only a gone terminal address is "someone".
+    for (const a of ["t1", "t7", "t38", "t3b", "t1z9", "studio/t2", "peer-box.lan/t10b"]) assert.equal(T.isTerminalAddress(a), true, `terminal address: ${a}`);
+    for (const a of ["lead", "api", "docs", "test", "tools", "t", "T1", "t-1", "studio/", "/t1", "a/b/t1", "", null, 7]) assert.equal(T.isTerminalAddress(a), false, `not a terminal address: ${a}`);
+    assert.deepEqual(T.memberName(gone, "lead", null), { plain: "lead", helper: false, known: true }, "a named member shows as is");
+    assert.deepEqual(T.memberName(gone, "test", null), { plain: "test", helper: false, known: true }, "a name that starts with t is still a name");
+    assert.deepEqual(T.memberName(gone, "studio/t4", null), { plain: "someone", helper: false, known: false }, "a gone remote terminal is someone");
+    assert.equal(T.memberName(gone, "studio/t4", { name: "Dev", helper: false }).plain, "Dev", "a live remote terminal shows its name");
+    {
+      const demo = T.makeThread({ id: "demo-rate-limits", topic: "Rate limits", from: "lead", members: ["api", "docs", "you"], at: 1 });
+      const line = T.participantsLine(demo.members.map((m) => T.memberName(demo, m, null)));
+      assert.equal(line.text, "lead, api, docs, you", "the demo thread's members by name, not someone");
+      const mixed = T.makeThread({ id: "th-x", topic: "x", from: "lead", members: ["t9", "studio/t3", "you"], at: 1 });
+      assert.equal(T.participantsLine(mixed.members.map((m) => T.memberName(mixed, m, null))).text, "lead, someone, someone, you");
+    }
     const learned = T.readThread(JSON.parse(JSON.stringify({ ...gone, names: gone.names })));
     assert.deepEqual(learned.names.t38, { name: "Ada" }, "reading a thread stores a name learned from a message");
     assert.deepEqual(learned.names.t3b, { name: "hire-limit", helper: true }, "and a helper flag from that message");

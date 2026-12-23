@@ -98,6 +98,13 @@ export const savedLabel = (saved, address) => (saved && saved.name ? (saved.help
 // Shown for a member whose terminal is gone and whose name was never kept.
 export const UNKNOWN_MEMBER = "someone";
 
+// Whether a member or author is a terminal address as herdr-core hands them
+// out: "t" and a number, maybe with letters after it (t7, t38, t3b), with a
+// machine in front for a remote one (studio/t2). Anything else ("lead",
+// "docs", "test") was given as a name, by office-say or a person, and is
+// shown as it is.
+export const isTerminalAddress = (a) => typeof a === "string" && /^(?:[A-Za-z0-9._-]+\/)?t\d[0-9a-z]*$/.test(a);
+
 // How many names the participant line shows before "+N".
 export const PARTICIPANTS_SHOWN = 6;
 
@@ -125,7 +132,8 @@ export function learnNames(thread, liveOf = null) {
 }
 
 // The name to show for one member: a live desk or terminal, else the stored
-// name, else a name on a message they sent, else UNKNOWN_MEMBER. `live` is
+// name, else a name on a message they sent, else the member itself when it
+// is a name rather than a terminal address, else UNKNOWN_MEMBER. `live` is
 // `{ name, helper }` from the desk or terminal, or null when it is gone.
 export function memberName(thread, address, live = null) {
   if (address === "you") return { plain: "you", helper: false, known: true };
@@ -135,6 +143,9 @@ export function memberName(thread, address, live = null) {
   }
   const saved = savedName(thread, address);
   if (saved && saved.name && saved.name !== address) return { plain: saved.name, helper: saved.helper === true, known: true };
+  // A member given by name (office-say --to docs, the demo's "lead") is
+  // already a name. Only a gone terminal address with no name is "someone".
+  if (address && !isTerminalAddress(address)) return { plain: String(address), helper: saved?.helper === true, known: true };
   return { plain: UNKNOWN_MEMBER, helper: saved?.helper === true, known: false };
 }
 

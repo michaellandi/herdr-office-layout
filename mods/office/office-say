@@ -1,0 +1,39 @@
+#!/bin/sh
+# office-say for agents and the Threads view: finds node and hc, then runs
+# office-say.mjs from this folder. An agent's shell often has no node on PATH
+# (nvm and Volta set it up only in interactive shells), so this looks on PATH
+# first, then in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta.
+# The same shells often have no hc on PATH either (Herdr installs it in
+# ~/.local/bin, a link into ~/.local/share/herdr-core). Keep HC_BIN if it is
+# already set; else look on PATH, then those install places, and export
+# HC_BIN when hc is found off PATH.
+# Commands: see the top of office-say.mjs, or run: office-say help
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+n=$(command -v node 2>/dev/null)
+if [ -z "$n" ]; then
+  for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do
+    [ -x "$c" ] && n=$c
+  done
+fi
+if [ -z "$n" ]; then
+  echo "office-say: node not found (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  exit 127
+fi
+# Keep an HC_BIN the caller already set (tests use a stand-in). Otherwise find
+# hc: PATH first, then the usual Herdr install places. Export only when it
+# was found off PATH, so office-say.mjs can spawn it from a bare shell.
+if [ -z "${HC_BIN:-}" ]; then
+  h=$(command -v hc 2>/dev/null)
+  if [ -z "$h" ]; then
+    for c in "$HOME/.local/bin/hc" "$HOME/.local/share/herdr-core/hc" "$HOME/.local/share/herdr-core/bin/hc" /opt/homebrew/bin/hc /usr/local/bin/hc; do
+      if [ -x "$c" ]; then
+        h=$c
+        break
+      fi
+    done
+  fi
+  case $h in
+    /*) HC_BIN=$h; export HC_BIN ;;
+  esac
+fi
+exec "$n" --no-warnings "$dir/office-say.mjs" "$@"

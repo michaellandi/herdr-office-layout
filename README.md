@@ -39,26 +39,49 @@ You need the [Herdr desktop app](https://herdr.dev/download/) (open it once so `
 ```sh
 git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
-home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$home/layouts" "$home/mods"
-cp layouts/office.json layouts/office.svg "$home/layouts/"
-cp -R mods/office mods/office-peek "$home/mods/"
-herdr-app check "$home/mods/office"
+scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'
 ```
 
-Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders removes it; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+The script links the checkout into `~/.config/herdr-app` (or `$HERDR_APP_HOME`): `layouts/office.json`, `layouts/office.svg`, `mods/office` and `mods/office-peek`. It never overwrites anything. A real file or folder in the way is moved to `~/.config/herdr-app/data/office-backups/<date>/` first (under `mods/` or `layouts/`; a second one the same day goes to `<date>-2`), never into `mods/`, because Herdr loads every folder there as a mod. If the `office.json` it moves aside has edits of your own, the script says so in a boxed notice: redo them in the new layout, or clone the layout to keep your own. Run it again at any time; it only reports what is already linked.
+
+Switch back with Ctrl+Shift+L. `scripts/install.sh --uninstall` removes the links and puts the newest backup back from `data/office-backups`; Herdr's own layouts and mods are untouched. Prefer the terminal app? Use the [herdr-office](https://github.com/michaellandi/herdr-office) plugin instead.
+
+[herdr-pkg](https://github.com/manastalukdar/herdr-pkg) can also install this repo, as copies that it merges on update. Use it or `scripts/install.sh` for one install, not both.
+
+## Update
+
+```sh
+cd herdr-office-layout
+git pull
+scripts/install.sh --reload
+```
+
+`--reload` loads the new code in the open window by switching to another layout and back (your terminals keep running). Herdr sees changes to the linked layout file at once, but not to a linked mod folder, so without `--reload` the new version shows the next time you switch layouts or restart Herdr. The version is in `mods/office/mod.json`, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
+
+Your own things are kept outside the checkout, so an update does not touch them:
+
+- **Switches** (Answer for me, End extra helpers, Helper limit, New cards allow) are in **Settings** (the gear right of ◐ in the header), kept in Herdr's shared documents. The ◐ menu has the looks only.
+- **Start folders** for new hires (a space's gear, and the default in Settings) are kept in Herdr's shared documents too (`office.startPaths`).
+- **Your themes** go in `~/.config/herdr-app/office-themes/` (see [themes](mods/office/themes/README.md)).
+- **Looks, desk order, the lounge, the punch clock and card permissions** are in the mod's local storage in `~/.config/herdr-app/data/office/`.
+- **Window sizes and which columns are shown** are kept by Herdr in `layouts/.state/`.
+
+Want your own layout instead (a different arrangement, extra panels)? Duplicate it with `herdr-app do layout.clone '{"name":"office","as":"my-office"}'`. A clone is yours and is never updated, but it still uses the office mod, so the mod updates as above.
 
 ## Using it
 
 - **Desks.** Each agent has a home desk in a room for its space. The monitor shows what it is running, `APPROVE?` while it needs you, and a screensaver while idle. Drag a desk onto another seat to reorder. Plain terminals get a desk too.
-- **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its edge to resize it.
+- **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its right edge to resize it: the couch spreads everyone over its width, so a wider lounge gives long names more room. Names there are smaller and cut to fit their seat; hover one for the full name.
+- **Rooms.** With two or more spaces, drag the edge between two neighbouring rooms to trade width between them. A room never gets narrower than one desk and its name pill. Double-click an edge to put that row back to an even split. Sizes are remembered per space.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
-- **Helpers.** Terminals started with `hc run` stand in front of their parent's desk.
+- **Helpers.** Terminals started with `hc run` stand in front of their parent's desk, the most active first. Click one to bring up its live terminal with its card on top.
 - **Cards.** Click someone to focus their terminal, double-click for their card: status, branch, context, model, and for a blocked agent the question with **Y / N / words / always** buttons. Rename agents and tabs from the card.
 - **Threads.** Conversations between agents, and with you. The rail's **Threads** button opens them in a column at the left of the floor; the divider beside it drags, and a pop-out button turns it into a floating window (its dock button puts it back). Pick a thread to read it, reply in the box at the bottom (Enter sends, Shift+Enter adds a line, `@` lists who you can mention and Tab or Enter picks one), rename it with the pencil or a double-click on its title, or delete it with the trash can (two presses). **+** starts a new one. Links in messages open in your browser. See [Threads](#threads) below.
-- **Header and rail.** Switch, rename, archive and restore spaces, pick a look, jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
-- **Hire.** A new agent may start up to 3 helpers until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`; the Threads lines are in `mods/office/steering.js`).
+- **Agent graph.** The **Graph** button in the header, left of the look menu, swaps the floor for every live agent drawn as a tree, left to right: a desk at the left, its helpers in the next column, helpers of helpers after those, grouped by machine and space. The same button, now reading **Office**, brings the floor back, and the pop-out in the graph's bar moves it into a window. Click a helper for its window, a desk to focus it (double-click for its card). See [docs/details.md](docs/details.md#agent-graph).
+- **Header and rail.** Switch, rename, archive and restore spaces, switch between the office and the agent graph, pick a look, change the office's settings (the gear), jump to any desk, filter the floor, open Herdr's **Files** and **Changes** panels, **+ Hire** a terminal or agent, run **Standup**, and move the floor/terminal split with ▲ and ▼: all terminal, both, or all office.
+- **Start folders.** A new hire starts in its space's folder. To start somewhere else without changing directory after each hire, give the space a start folder: the gear beside it in the header's space menu opens its settings (its name and start folder, typed or picked with **Browse…**), and **+ New space** asks for one too. **Default start folder** in Settings covers every space on this computer that has none. See [details](docs/details.md#start-folders-where-new-hires-start).
+- **Hire.** A new agent may have up to 3 helpers in its whole tree (its helpers and theirs) until you change its card. With `send` on, it also gets a short first message on how Threads and helpers work in this office (`mods/office/brief.js`; the Threads lines are in `mods/office/steering.js`).
 
 ![The Threads window: the list, an open thread and the reply box](docs/threads/window.png)
 
@@ -66,7 +89,7 @@ More on each in [docs/details.md](docs/details.md).
 
 ## Threads
 
-A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Agents (and the dialog) use `office-say`, installed at `~/.config/herdr-app/mods/office/office-say`. That is a small launcher that finds `node` even when the agent's shell has none on PATH, then runs `office-say.mjs` beside it:
+A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Agents (and the dialog) use `office-say`, installed at `~/.config/herdr-app/mods/office/office-say`. That is a small launcher that finds `node` and `hc` even when the agent's shell has neither on PATH, then runs `office-say.mjs` beside it:
 
 ```sh
 office-say new "Fix the flaky login test" --to t7     # prints the new id
@@ -92,29 +115,53 @@ Each agent CLI reads different instruction files and runs commands under differe
 
 Each agent's card has a **threads** line. It says **works** once the agent ran `office-say check` from its own shell, which proves its sandbox, approvals and environment let it post. It says **failed**, with the reason, when the check fails, and **not checked** before that. [docs/details.md](docs/details.md#agents-on-different-clis) has what each CLI needs.
 
+## Agent graphs
+
+Agents start helpers, and helpers start their own. The floor keeps one desk per agent you started, with up to three of its helpers in front of it, the most active first: whoever needs you, then the busy ones, then the done ones. A helper with helpers of its own wears a small tree badge with how many are below it, and stands as busy while anything below it works. Click a helper for its window, which lists its whole tree with each agent's status and how long.
+
+![A helper's window: its status, who it is a helper of, the switches it inherited from its desk, and its own helpers as a tree](docs/agent-graph/helper-window.png)
+
+The switches on a desk's card cover its whole tree. Every helper below the desk inherits them as they change, and its window says where they come from ("Inherited from Ada"). A helper can be narrowed, never widened past the tree above it. The hire limit is one budget for the whole tree, counted across every level, so the card says "7 of 6 helpers, 1 over" and the newest extras are flagged. Talk set to family means the desk and everyone in its tree.
+
+![A desk's card with its budget line: 7 of 6 helpers, 1 over](docs/agent-graph/desk-card.png)
+
+The header's **Graph** button draws all of it at once, in the floor's place: every live agent as a tree, left to right: a desk at the left and its helpers in columns to the right, each a capsule joined to its parent by a curve in the helper's status colour, grouped by machine and then by space. Each agent shows its status and how long, and its labels as small chips; a helper over its desk's budget or started against the rules is marked. Click a helper for its window or a desk to focus it (a double-click opens its card over the graph), fold a subtree away with the chevron at the right of its capsule, drag and scroll to move around, zoom with the slider, Cmd and the wheel or a pinch, or press **Fit** to see everything. The pop-out in the graph's bar moves it into a window of its own. The rules are in [docs/details.md](docs/details.md#permissions-hiring-and-talking) and the graph in [docs/details.md](docs/details.md#agent-graph).
+
+![The Graph view in the floor's place: three desks on two machines, each a capsule at the left with its helpers in columns to the right, joined by curves in each helper's status colour; two helpers under Ada are marked over budget, and the helpers on the studio machine are marked not allowed](docs/agent-graph/graph.png)
+
+The same Graph view in Cyberpunk's neon frame, with square capsules:
+
+![The Graph view in the Cyberpunk theme: the same left-to-right capsules in neon boxes, with the over budget and not allowed tags](docs/agent-graph/graph-cyberpunk.png)
+
 ## Answering for you
 
-Off by default. Set `"send": true` on the floor block in `layouts/office.json` and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent.
+Off by default. Turn on **Answer for me** in Settings (the gear in the header) and the card buttons type the answer into the agent (`y`, `n`, a menu choice, or words). With it off they only focus the agent. The choice is kept in Herdr's shared documents (`office.send`), not in the layout file. An earlier setting is picked up once, the first time the office starts after an update: the version before kept it in `office.allowSend`, so it carries over.
 
 ## Permissions
 
-An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them with `"enforce": "end"`), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
+An agent's card has **Hire** and **Talk** switches, saved as labels on its terminal (`office.hire`, `office.hire_max`, `office.talk`). A new card starts with Hire on (helpers) and Talk family, unless you change **Default Hire** and **Default Talk** in Settings. They cover the agent's whole tree of helpers (see [Agent graphs](#agent-graphs)). Herdr has no permission system for `hc run` or `hc send`, so these cannot block anything on their own: the office tells the agent, flags helpers started against the rules (or ends them, with **End extra helpers** in Settings), and notices when an agent labels itself more power than you gave it. See [docs/details.md](docs/details.md) and the [plan](docs/plans/agent-hire-and-talk.md).
 
 ## Settings
 
-| Prop | Where | Default | Effect |
+| Setting | Where | Default | Effect |
 | --- | --- | --- | --- |
-| `send` | floor block, `layouts/office.json` | `false` | card buttons type answers into agents |
-| `demo` | floor block | `false` | draws a made-up floor |
-| `enforce` | floor block | `"show"` | `"end"` removes helpers started against their parent's permissions |
+| Answer for me (`office.send`) | Settings | off | card buttons type answers into agents |
+| End extra helpers (`office.enforce`) | Settings | off (`"show"`) | removes helpers started against their parent's permissions, instead of only flagging them |
+| Helper limit (`office.hireLimit`) | Settings | 100 | the most helpers any card may allow; a lower limit cuts cards above it while it is set (extras flagged, not ended before your next card change) |
+| New cards allow (`office.hireStart`) | Settings | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
+| Default Hire (`office.hireDefault`) | Settings | helpers | Hire on a new card: `off` or `helpers`; cards already set keep their own |
+| Default Talk (`office.talkDefault`) | Settings | family | Talk on a new card: `off`, `family`, `space` or `all`; cards already set keep their own |
+| Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
+| `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
 
-Looks, desk order, lounge seats and width, the punch clock and card permissions are kept in the mod's local storage.
+The stock layout has no `send` or `enforce` props on the floor block, so updating it does not change the name of the mod's storage file. A layout you keep yourself may still have them; they are only starting values, used when a switch has never been set. Looks, desk order, lounge seats and width, room widths (by space), the punch clock and card permissions are kept in the mod's local storage.
 
 ## Demo floor
 
 `layouts/office-demo.json` draws seven made-up agents in two spaces. It reads no screen, runs no `git` or `ps`, sends nothing and focuses nothing, so it is safe to screenshot (the panes under the floor still show your real terminals, so crop to the floor). The screenshots above are this floor.
 
 ```sh
+home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 cp layouts/office-demo.json layouts/office-demo.svg "$home/layouts/"
 herdr-app do layout.switch '{"name":"office-demo"}'
 ```
@@ -137,9 +184,10 @@ node --experimental-default-type=module scripts/check-logic.js
 node --experimental-default-type=module scripts/check-process.js
 node --experimental-default-type=module scripts/check-steering.js
 node --test scripts/check-ask.js
+sh scripts/check-install.sh
 ```
 
-The checks cover the ported logic (counters, notices, punch clock, seating, the send gate, the approval reader, process allowlist, archive and restore), the Threads steering and `office-say` (run against a stand-in for `hc`), and the themes. The theme art is generated by `scripts/make-*-art.mjs` and `scripts/make-theme-backdrops.mjs`. The animation at the top is recorded from the demo floor by `scripts/record-demo.mjs` (see the top of that file; it needs a separate Herdr home and ffmpeg).
+The checks cover the ported logic (counters, notices, punch clock, seating, the send gate, the approval reader, process allowlist, archive and restore), the Threads steering and `office-say` (run against a stand-in for `hc`), and the themes. `check-install.sh` runs `scripts/install.sh` in a temporary home. The theme art is generated by `scripts/make-*-art.mjs` and `scripts/make-theme-backdrops.mjs`. The animation at the top is recorded from the demo floor by `scripts/record-demo.mjs` (see the top of that file; it needs a separate Herdr home and ffmpeg).
 
 ## Credits
 

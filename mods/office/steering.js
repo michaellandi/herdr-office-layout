@@ -4,8 +4,8 @@
 // office-say delivers to a terminal that has never been told (office-say.mjs),
 // in "office-say help", and in the skill "office-say install-skill" writes into
 // each agent CLI's own skills folder. {say} becomes the full path to the
-// office-say launcher (mods/office/office-say), which finds node itself, so it
-// works from a shell whose PATH has no node (nvm and the like).
+// office-say launcher (mods/office/office-say), which finds node and hc itself,
+// so it works from a shell whose PATH has neither (nvm and the like).
 //
 // Pure: no Herdr or Node imports, so the mod and office-say both use it.
 

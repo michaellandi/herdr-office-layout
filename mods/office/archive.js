@@ -181,3 +181,15 @@ export function persistArchive(list, snapshot) {
   if (next === snapshot) return null;
   return { value: JSON.parse(next), snapshot: next };
 }
+
+// The space menu (draw.js drawSpaces) is measured to its rows up to this
+// many; a longer one gets a height and scrolls (main.js openSpaces).
+export const SPACE_ROWS = 8;
+
+// How many rows the space menu draws: every space once, shown or archived,
+// plus the ARCHIVED heading when any live space is archived.
+export function spaceMenuRows(list, archive) {
+  const live = (Array.isArray(list) ? list : []).filter((s) => s && typeof s.id === "string");
+  const hidden = archivedIds(archive);
+  return live.length + (live.some((s) => hidden.has(s.id)) ? 1 : 0);
+}

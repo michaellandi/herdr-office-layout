@@ -9,7 +9,7 @@ import { assignSeats, moveSeat, SEAT_KEEP_MS } from "../mods/office/seats.js";
 import { assignRooms } from "../mods/office/rooms.js";
 import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/place.js";
 import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/send.js";
-import { dirBase } from "../mods/office/text.js";
+import { dirBase, keepDashSpaces } from "../mods/office/text.js";
 import { matches } from "../mods/office/filter.js";
 import { STATUS } from "../mods/office/theme.js";
 
@@ -229,6 +229,767 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(newHirePane(after, panes, { ...pending, space: "nope" }), null);
 }
 
+// Helpers in front of a desk: needs-you, then busy, then done, then the rest;
+// start time within a group; the three shown are the most active.
+{
+  const { orderHelpers, helperRank } = await import("../mods/office/helperorder.js");
+  const { helpersByParent } = await import("../mods/office/people.js");
+  assert.equal(helperRank({ status: "blocked" }), 0);
+  assert.equal(helperRank({ status: "working" }), 1);
+  assert.equal(helperRank({ status: null }, "npm test"), 1, "a plain command running is busy");
+  assert.equal(helperRank({ status: "done" }, "npm test"), 2, "done stays done, as the floor draws it");
+  assert.equal(helperRank({ status: "done" }), 2);
+  assert.equal(helperRank({ status: "idle" }), 3);
+  assert.equal(helperRank({ status: null }), 3);
+  const t = (address, status, created) => ({ address, parent: "t1", state: "live", status, created_ms: created });
+  const terms = [t("t2", "idle", 100), t("t3", "idle", 200), t("t4", "done", 300), t("t5", "working", 400), t("t6", "working", 350), t("t7", "blocked", 500)];
+  const shown = helpersByParent(terms, [], 3).get("t1").map((h) => h.address);
+  assert.deepEqual(shown, ["t7", "t6", "t5"], "needs-you first, then working by start time; idle ones are cut");
+  const all = helpersByParent(terms, [], 12).get("t1").map((h) => h.address);
+  assert.deepEqual(all, ["t7", "t6", "t5", "t4", "t2", "t3"]);
+  // Stable: the same statuses give the same order, whatever order they come in.
+  const shuffled = helpersByParent([terms[3], terms[0], terms[5], terms[2], terms[4], terms[1]], [], 12).get("t1").map((h) => h.address);
+  assert.deepEqual(shuffled, all);
+  // Without a start time, the order they came in.
+  const plain = orderHelpers([{ address: "a", status: "idle" }, { address: "b", status: "idle" }, { address: "c", status: "working" }]).map((h) => h.address);
+  assert.deepEqual(plain, ["c", "a", "b"]);
+  // What a helper runs (read by the floor) counts.
+  const cmds = { t2: "cargo build" };
+  const withCmd = helpersByParent(terms.filter((x) => x.status === "idle"), [], 1, (a) => cmds[a] || null).get("t1").map((h) => h.address);
+  assert.deepEqual(withCmd, ["t2"]);
+  const withCmd3 = helpersByParent([t("t3", "idle", 200), t("t2", "idle", 100)], [], 1, (a) => (a === "t3" ? "npm test" : null)).get("t1").map((h) => h.address);
+  assert.deepEqual(withCmd3, ["t3"], "a busy helper started later still beats an idle one");
+  // Paned (promoted) and finished terminals are not helpers.
+  const mixed = helpersByParent([t("t2", "working", 1), { ...t("t3", "working", 2), state: "exited" }, t("t4", "idle", 3)], [{ terminal: "t2" }], 3).get("t1").map((h) => h.address);
+  assert.deepEqual(mixed, ["t4"]);
+}
+
+// A helper stands for its whole subtree (subtree.js): ranked by the most
+// active agent below it, counted by how many are below it, any depth, with
+// machine-qualified addresses; finished terminals and cycles are ignored.
+{
+  const { childrenOf, descendants, subtreeRank, parentAddress, DEPTH_CAP } = await import("../mods/office/subtree.js");
+  const { helpersByParent } = await import("../mods/office/people.js");
+  const t = (address, parent, status, created = 1, extra = {}) => ({ address, parent, state: "live", status, created_ms: created, ...extra });
+  // t1 (desk) > coord > { trackg2 idle, h0 > h0a > h0aa working }
+  const terms = [t("coord", "t1", "idle", 1), t("trackg2", "coord", "idle", 2), t("h0", "coord", "idle", 3), t("h0a", "h0", "idle", 4), t("h0aa", "h0a", "working", 5),
+    t("lone", "t1", "idle", 6), t("busy", "t1", "working", 7), t("busy2", "t1", "working", 8), t("busy3", "t1", "working", 9)];
+  const map = helpersByParent(terms, [], 3);
+  assert.deepEqual(map.get("t1").map((h) => h.address), ["coord", "busy", "busy2"], "a working great-grandchild makes coord rank as working (started first, so first), and the idle lone helper and the third working one are cut");
+  const coord = map.get("t1").find((h) => h.address === "coord");
+  assert.equal(coord.lift, "working", "coord looks busy because h0aa works");
+  assert.equal(map.get("t1").find((h) => h.address === "busy").lift, null);
+  assert.equal(coord.below, 4, "coord has 4 agents below it, at depth 3 and 4");
+  assert.equal(map.get("t1").find((h) => h.address === "busy").below, 0);
+  assert.deepEqual(descendants(childrenOf(terms, []), "coord").map((d) => [d.node.address, d.depth]), [["trackg2", 1], ["h0", 1], ["h0a", 2], ["h0aa", 3]]);
+  // Lifting changes the cut: without the working leaf, coord is idle and loses to the working ones.
+  const idleLeaf = helpersByParent(terms.map((x) => (x.address === "h0aa" ? { ...x, status: "idle" } : x)), [], 4).get("t1").map((h) => h.address);
+  assert.deepEqual(idleLeaf, ["busy", "busy2", "busy3", "coord"], "idle subtree ranks with the rest, in start order");
+  const withLeaf = helpersByParent(terms, [], 4).get("t1").map((h) => h.address);
+  assert.deepEqual(withLeaf, ["coord", "busy", "busy2", "busy3"]);
+  // A blocked agent deep down makes its ancestor "needs you", first of all.
+  const blockedDeep = helpersByParent([...terms, t("deep", "h0aa", "blocked", 10)], [], 3).get("t1").map((h) => h.address);
+  assert.equal(blockedDeep[0], "coord");
+  // Rank by command too (a plain command reports no status).
+  const children = childrenOf([t("a", "t1", "idle"), t("b", "a", "idle")], []);
+  assert.equal(subtreeRank(children.get("t1")[0], children, null), 3);
+  assert.equal(subtreeRank(children.get("t1")[0], children, (x) => (x === "b" ? "npm test" : null)), 1);
+  // Status of the top helper itself counts when nothing below is more active.
+  assert.equal(subtreeRank({ address: "z", status: "done" }, new Map(), null), 2);
+  // A cycle (a and b name each other, or a names itself) ends the walk.
+  const cyc = childrenOf([t("a", "b", "idle"), t("b", "a", "working"), t("c", "c", "idle")], []);
+  assert.deepEqual(descendants(cyc, "a").map((d) => d.node.address), ["b"]);
+  assert.deepEqual(descendants(cyc, "c"), []);
+  assert.equal(subtreeRank({ address: "a", status: "idle" }, cyc, null), 1);
+  assert.equal(helpersByParent([t("a", "b", "idle"), t("b", "a", "idle")], [], 3).get("a")[0].below, 1);
+  // The depth cap: a chain longer than DEPTH_CAP is cut there.
+  const chain = [];
+  for (let i = 1; i <= DEPTH_CAP + 4; i++) chain.push(t(`n${i}`, i === 1 ? "t1" : `n${i - 1}`, "idle"));
+  assert.equal(descendants(childrenOf(chain, []), "n1").length, DEPTH_CAP);
+  // Machine-qualified addresses group the same way; a bare parent on a qualified child is on its machine.
+  const remote = [t("studio/t1d", "studio/t1", "idle"), t("studio/t1e", "studio/t1d", "working"), t("studio/t1f", "t1d", "idle"), t("t1d", "t1", "idle")];
+  const rm = helpersByParent(remote, [], 3);
+  assert.deepEqual([...rm.keys()].sort(), ["studio/t1", "studio/t1d", "t1"]);
+  assert.equal(rm.get("studio/t1")[0].below, 2);
+  assert.equal(rm.get("t1")[0].below, 0, "the local t1d is another terminal than studio/t1d");
+  assert.equal(parentAddress({ address: "studio/t1d", parent: "t1" }), "studio/t1");
+  assert.equal(parentAddress({ address: "t1d", parent: "t1" }), "t1");
+  assert.equal(parentAddress({ address: "t1d" }), null);
+  // Finished terminals are ignored, and so is what hangs only from them; a promoted one (it has a pane) is a desk.
+  const gone = helpersByParent([t("c1", "t1", "idle"), t("c2", "c1", "working", 2, { state: "exited" }), t("c3", "c2", "working"), t("c4", "c1", "idle", 4)], [], 3);
+  assert.equal(gone.get("t1")[0].below, 1);
+  assert.equal(gone.get("t1")[0].address, "c1");
+  assert.equal(subtreeRank(gone.get("t1")[0], childrenOf([t("c1", "t1", "idle"), t("c2", "c1", "working", 2, { state: "exited" })], []), null), 3);
+  const promoted = helpersByParent([t("p1", "t1", "idle"), t("p2", "p1", "working")], [{ terminal: "p1" }], 3);
+  assert.equal(promoted.has("t1"), false);
+  assert.equal(promoted.get("p1")[0].address, "p2");
+}
+
+// Tree connectors and "whose helper" (subtree.js layoutTree).
+{
+  const { layoutTree } = await import("../mods/office/subtree.js");
+  // root > a > { a1 > a1x, a2 }, b
+  const rows = layoutTree([
+    { address: "a", depth: 1, parent: "r" }, { address: "a1", depth: 2, parent: "a" }, { address: "a1x", depth: 3, parent: "a1" },
+    { address: "a2", depth: 2, parent: "a" }, { address: "b", depth: 1, parent: "r" },
+  ]);
+  const g = Object.fromEntries(rows.map((x) => [x.address, x.guides]));
+  assert.deepEqual(g.a, ["tee"]);
+  assert.deepEqual(g.a1, ["pass", "tee"]);
+  assert.deepEqual(g.a1x, ["pass", "pass", "elbow"], "a1 has a later sibling a2, so its line passes");
+  assert.deepEqual(g.a2, ["pass", "elbow"]);
+  assert.deepEqual(g.b, ["elbow"]);
+  const of = Object.fromEntries(rows.map((x) => [x.address, x.of]));
+  assert.equal(of.a1, null, "right under its parent");
+  assert.equal(of.a1x, null);
+  assert.equal(of.a2, "a", "a2 is a child of a but a1x is above it");
+  assert.equal(of.a, null, "depth 1 is the root's own");
+  assert.deepEqual(layoutTree([]), []);
+}
+
+// The helper limit (permissions.js): a shared document, default 100, that caps
+// every card's count. Lowering it cuts the numbers in force, never the records,
+// and the tree budget flags the extras; raising it gives them back.
+{
+  const P = await import("../mods/office/permissions.js");
+  const { LIMIT_DOC, LIMIT_DEFAULT, LIMIT_TOP, MAX_DEFAULT, cleanLimit, setLimitSource, maxLimit, clampMax, readPerms, recordFor, effectiveAll, treeBudget, violations, settle, LABEL } = P;
+  assert.equal(LIMIT_DOC, "office.hireLimit");
+  assert.equal(LIMIT_DEFAULT, 100);
+  assert.equal(MAX_DEFAULT, 3, "new cards still start at 3");
+  // The stored value: whole numbers from 1, else the default.
+  assert.equal(cleanLimit(undefined), 100);
+  assert.equal(cleanLimit(null), 100);
+  assert.equal(cleanLimit(40), 40);
+  assert.equal(cleanLimit("12"), 12);
+  assert.equal(cleanLimit(0), 100);
+  assert.equal(cleanLimit(-3), 100);
+  assert.equal(cleanLimit("many"), 100);
+  assert.equal(cleanLimit(2.5), 100);
+  assert.equal(cleanLimit(5000), LIMIT_TOP);
+  // No source (office-say, these checks): the default.
+  setLimitSource(null);
+  assert.equal(maxLimit(), 100);
+  let doc;
+  setLimitSource(() => doc);
+  assert.equal(maxLimit(), 100, "unset document");
+  doc = 8;
+  assert.equal(maxLimit(), 8);
+  setLimitSource(() => { throw new Error("no host"); });
+  assert.equal(maxLimit(), 100, "a source that throws reads as the default");
+  setLimitSource(() => doc);
+
+  // The card's typed count: 1 through the limit (and a helper's inherited top).
+  doc = undefined;
+  assert.equal(clampMax("40"), 40, "typed, not 37 clicks");
+  assert.equal(clampMax(" 7 "), 7);
+  assert.equal(clampMax("0"), 1);
+  assert.equal(clampMax("-5"), 1);
+  assert.equal(clampMax("250"), 100);
+  assert.equal(clampMax("12.9"), 12);
+  assert.equal(clampMax(""), null, "empty leaves the count alone");
+  assert.equal(clampMax("lots"), null);
+  assert.equal(clampMax(9, 5), 5, "a helper's card stays under what it inherits");
+  doc = 4;
+  assert.equal(clampMax("40"), 4);
+
+  // Labels and records above 6 are read as written now (no 6 cap); an old
+  // record of 6 stays 6.
+  doc = undefined;
+  assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "40" }).max, 40);
+  assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "6" }).max, 6);
+  assert.equal(readPerms({}).max, 3);
+  const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
+  const deskLabels = (max) => ({ [LABEL.hire]: "helpers", [LABEL.max]: String(max), [LABEL.talk]: "family" });
+  const D = T("d", null, deskLabels(6), 1);
+  const kids = [1, 2, 3, 4, 5, 6].map((i) => T(`h${i}`, "d", {}, 10 + i));
+  const tree = [D, ...kids];
+  const old = { d: recordFor(D, { hire: "helpers", max: 6, talk: "family" }) };
+  assert.equal(old.d.max, 6);
+  let e = effectiveAll(tree, old);
+  assert.equal(e.get("d").perms.max, 6, "an upgrade changes nobody's limit");
+  assert.equal(e.get("d").ceiling.max, 100, "a desk may now go up to the limit");
+  assert.equal(treeBudget(tree, old, "d").over.length, 0);
+
+  // Lowering the limit to 4: the card's 6 is cut to 4 while it is set, the
+  // two newest helpers are over, and nothing is written to the record.
+  doc = 4;
+  e = effectiveAll(tree, old);
+  assert.equal(e.get("d").perms.max, 4);
+  assert.deepEqual(e.get("d").extra, [], "the desk's label of 6 is not a grant outside the card");
+  assert.deepEqual(e.get("h6").perms.max, 4, "helpers inherit the cut value");
+  const b = treeBudget(tree, old, "d");
+  assert.equal(b.max, 4);
+  assert.deepEqual(b.over, ["h5", "h6"], "the newest extras, flagged");
+  assert.deepEqual([...violations(tree, old).keys()].sort(), ["h5", "h6"]);
+  assert.equal(old.d.max, 6, "the record keeps 6");
+  assert.equal(settle(D.labels, old.d).perms.max, 4);
+  // Raising it again gives the 6 back.
+  doc = 100;
+  assert.equal(effectiveAll(tree, old).get("d").perms.max, 6);
+  assert.equal(treeBudget(tree, old, "d").over.length, 0);
+  // A card set above the old 6 counts in full.
+  const big = { d: recordFor(D, { hire: "helpers", max: 40, talk: "family" }) };
+  const D40 = { ...D, labels: deskLabels(40) };
+  const many = [D40, ...Array.from({ length: 12 }, (_, i) => T(`m${i}`, "d", {}, 20 + i))];
+  assert.equal(treeBudget(many, big, "d").over.length, 0);
+  assert.equal(treeBudget(many, big, "d").used, 12);
+  // New cards allow (office.hireStart): default 3, 1 through the limit; a
+  // card left at its start number (no hire_max label) keeps its record's number.
+  const { START_MAX_DOC, cleanStart, startMax } = P;
+  assert.equal(START_MAX_DOC, "office.hireStart");
+  const docs = {};
+  setLimitSource((name) => docs[name]);
+  assert.equal(startMax(), 3);
+  assert.equal(readPerms({}).max, 3);
+  docs[START_MAX_DOC] = 10;
+  assert.equal(startMax(), 10);
+  assert.equal(readPerms({ [LABEL.hire]: "helpers" }).max, 10, "a new card starts with it");
+  docs[LIMIT_DOC] = 5;
+  assert.equal(startMax(), 5, "never above the limit");
+  delete docs[LIMIT_DOC];
+  assert.equal(cleanStart(0, 100), 3);
+  assert.equal(cleanStart("x", 100), 3);
+  assert.equal(cleanStart(7, 4), 4);
+  assert.equal(cleanStart(3, 2), 2, "the default too is cut to the limit");
+  const Q = T("q", null, { [LABEL.hire]: "helpers" }, 1);
+  const qrec = { q: recordFor(Q, { hire: "helpers", max: 3, talk: "off" }) };
+  docs[START_MAX_DOC] = 1;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "lowering New cards allow does not narrow a card already set");
+  docs[START_MAX_DOC] = 20;
+  assert.equal(effectiveAll([Q], qrec).get("q").perms.max, 3, "nor widen it");
+  setLimitSource(null);
+  console.log("helper limit ok");
+}
+
+// Default Hire and Default Talk (office.hireDefault, office.talkDefault):
+// helpers and family unless Settings says otherwise. A card with a record
+// keeps its switches when the default changes; a new or unset card follows.
+{
+  const P = await import("../mods/office/permissions.js");
+  const { HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, HIRE_START, TALK_START, cleanHireDefault, cleanTalkDefault, hireDefault, talkDefault, setLimitSource, readPerms, recordFor, effectiveAll, settle, labelPlan, seedGrants, LABEL } = P;
+  assert.equal(HIRE_DEFAULT_DOC, "office.hireDefault");
+  assert.equal(TALK_DEFAULT_DOC, "office.talkDefault");
+  assert.equal(HIRE_START, "helpers");
+  assert.equal(TALK_START, "family");
+  assert.equal(cleanHireDefault(undefined), "helpers");
+  assert.equal(cleanHireDefault("off"), "off");
+  assert.equal(cleanHireDefault("all"), "helpers");
+  assert.equal(cleanTalkDefault(undefined), "family");
+  assert.equal(cleanTalkDefault("space"), "space");
+  assert.equal(cleanTalkDefault("nope"), "family");
+  const docs = {};
+  setLimitSource((name) => docs[name]);
+  assert.equal(hireDefault(), "helpers");
+  assert.equal(talkDefault(), "family");
+  assert.deepEqual(readPerms({}), { hire: "helpers", talk: "family", max: 3 });
+  docs[HIRE_DEFAULT_DOC] = "off";
+  docs[TALK_DEFAULT_DOC] = "all";
+  assert.equal(hireDefault(), "off");
+  assert.equal(talkDefault(), "all");
+  assert.deepEqual(readPerms({}), { hire: "off", talk: "all", max: 3 }, "unset labels pick up the Settings defaults");
+  assert.equal(readPerms({ [LABEL.hire]: "helpers" }).hire, "helpers", "an explicit label wins");
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "family";
+  const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
+  const U = T("u", null, {}, 1);
+  assert.deepEqual(effectiveAll([U], {}).get("u").perms, { hire: "helpers", max: 3, talk: "family" }, "a new card with no record uses the defaults");
+  const setOff = { u: recordFor(U, { hire: "off", max: 3, talk: "off" }) };
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "all";
+  assert.equal(effectiveAll([U], setOff).get("u").perms.hire, "off", "changing Default Hire does not widen a card already set");
+  assert.equal(effectiveAll([U], setOff).get("u").perms.talk, "off", "nor Default Talk");
+  const Uon = T("u", null, { [LABEL.hire]: "helpers", [LABEL.talk]: "family" }, 1);
+  const setOn = { u: recordFor(Uon, { hire: "helpers", max: 3, talk: "family" }) };
+  docs[HIRE_DEFAULT_DOC] = "off";
+  docs[TALK_DEFAULT_DOC] = "off";
+  assert.equal(effectiveAll([Uon], setOn).get("u").perms.hire, "helpers", "nor narrow a card already set");
+  assert.equal(effectiveAll([Uon], setOn).get("u").perms.talk, "family");
+  // A card left at the old default wrote no labels: the record still holds.
+  const Ubare = T("u", null, {}, 1);
+  const held = { u: recordFor(Ubare, { hire: "helpers", max: 3, talk: "family" }) };
+  assert.equal(settle(Ubare.labels, held.u).perms.hire, "helpers", "no hire label: the record, not the new default");
+  assert.equal(settle(Ubare.labels, held.u).perms.talk, "family");
+  assert.deepEqual(settle(Ubare.labels, setOff.u).extra, [], "missing labels are not a grant against a card set to off");
+  assert.equal(settle(Ubare.labels, setOff.u).perms.hire, "off");
+  docs[HIRE_DEFAULT_DOC] = "helpers";
+  docs[TALK_DEFAULT_DOC] = "family";
+  // Once the card has a record, missing hire/talk labels are written so hc get matches.
+  const plan = labelPlan([Ubare], held);
+  const hireTalk = (plan.find((x) => x.address === "u") || { args: [] }).args.filter((a) => a.startsWith("office.hire=") || a.startsWith("office.talk="));
+  assert.deepEqual(hireTalk, [`${LABEL.hire}=helpers`, `${LABEL.talk}=family`]);
+  assert.ok(!labelPlan([U], {}).some((x) => x.args.some((a) => a.startsWith("office.hire=") || a.startsWith("office.talk="))), "an unset card keeps missing labels");
+  const seeded = seedGrants([T("s", null, { [LABEL.hire]: "off", [LABEL.talk]: "off" }, 2), T("n", null, {}, 3)]);
+  assert.equal(seeded.s.hire, "off");
+  assert.equal(seeded.n, undefined, "an unset card is not given a record on first seed");
+  setLimitSource(null);
+  console.log("hire and talk defaults ok");
+}
+
+// Permissions follow the tree (permissions.js): a helper's switches come from
+// the nearest ancestor, live; its own card can only narrow; one budget per
+// desk across every level; labels follow the effective values.
+{
+  const { effectiveAll, effectivePerms, violations, treeBudget, labelPlan, rootOf, recordFor, recordLimits, clampPerms, LABEL } = await import("../mods/office/permissions.js");
+  const { DEPTH_CAP } = await import("../mods/office/subtree.js");
+  const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
+  const desk = (t, perms) => recordFor(t, perms);
+  // A desk's labels are written by its card; here they ask for everything, so its record decides.
+  const fullLabels = { [LABEL.hire]: "helpers", [LABEL.max]: "6", [LABEL.talk]: "all" };
+  const P = T("p", null, fullLabels, 1);
+  const chain = [P, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
+  const grants = { p: desk(P, { hire: "helpers", max: 4, talk: "family" }) };
+  // The same tree with the desk's labels matching its card (a desk whose labels give more is awaiting Keep or Undo, and its tree's labels are left alone).
+  // The root label the office writes on every terminal it tracks (here: the desk "p").
+  const rooted = (list, root = "p") => list.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: root } }));
+  const clean = (list, rec) => list.map((t) => (t.parent ? t : { ...t, labels: { [LABEL.hire]: rec.hire, [LABEL.max]: String(rec.max), [LABEL.talk]: rec.talk } }));
+
+  // Inheritance, three levels deep, live: nobody below has a record or labels.
+  let e = effectiveAll(chain, grants);
+  for (const a of ["a", "b", "c"]) assert.deepEqual(e.get(a).perms, { hire: "helpers", max: 4, talk: "family" }, `${a} inherits from the desk`);
+  assert.equal(e.get("c").root, "p");
+  assert.equal(e.get("c").depth, 3);
+  assert.equal(e.get("c").from, "p");
+  assert.equal(e.get("p").depth, 0);
+  assert.equal(rootOf("c", chain), "p");
+  // Revoking at the desk reaches all the way down at once.
+  const revoked = { p: desk(P, { hire: "off", max: 4, talk: "off" }) };
+  e = effectiveAll(chain, revoked);
+  assert.equal(e.get("c").perms.hire, "off");
+  assert.equal(e.get("c").perms.talk, "off");
+  assert.deepEqual([...violations(chain, revoked).keys()].sort(), ["a", "b", "c"], "every level is flagged, not only the direct helper");
+
+  // Narrowing: a helper's own card tightens; what is below follows the narrowed value.
+  const A = chain[1];
+  const narrowed = { ...grants, a: recordLimits(A, null, { talk: "off", max: 2 }) };
+  e = effectiveAll(chain, narrowed);
+  assert.deepEqual(e.get("a").perms, { hire: "helpers", max: 2, talk: "off" });
+  assert.deepEqual(e.get("c").perms, { hire: "helpers", max: 2, talk: "off" });
+  assert.equal(e.get("c").from, "a", "c inherits from the nearest ancestor that narrowed");
+  // The desk widening later still reaches an untouched field.
+  e = effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }), a: narrowed.a });
+  assert.deepEqual(e.get("c").perms, { hire: "helpers", max: 2, talk: "off" }, "the narrowed fields stay narrowed");
+  e = effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }), a: recordLimits(A, null, { talk: "off" }) });
+  assert.equal(e.get("c").perms.max, 6, "the field a helper did not narrow keeps following the desk");
+
+  // Choosing what the tree gives clears the narrowing, so the field follows the desk again.
+  const cleared = recordLimits(A, narrowed.a, { talk: null });
+  assert.equal(cleared.talk, undefined);
+  assert.equal(cleared.max, 2, "the others stay narrowed");
+  e = effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 6, talk: "all" }), a: cleared });
+  assert.equal(e.get("c").perms.talk, "all", "and talk follows the desk again");
+
+  // No widening: a record or a label above the desk's value changes nothing.
+  e = effectiveAll(chain, { ...grants, a: recordLimits(A, null, { talk: "all", max: 6 }) });
+  assert.deepEqual(e.get("a").perms, { hire: "helpers", max: 4, talk: "family" });
+  assert.deepEqual(clampPerms({ hire: "helpers", max: 6, talk: "all" }, e.get("a").ceiling), { hire: "helpers", max: 4, talk: "family" });
+  const greedy = [P, T("a", "p", { [LABEL.hire]: "helpers", [LABEL.max]: "6", [LABEL.talk]: "all" }, 2)];
+  e = effectiveAll(greedy, grants);
+  assert.equal(e.get("a").perms.talk, "family");
+  assert.equal(e.get("a").perms.max, 4);
+  assert.deepEqual(e.get("a").extra, ["up to 6 helpers", "talk to any agent"], "labels that claim more than inherited are named, not counted");
+  // Labels equal to the inherited values are not a self-grant; absent labels claim nothing.
+  const same = [P, T("a", "p", { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" }, 2), T("b", "a", {}, 3)];
+  assert.deepEqual(effectiveAll(same, grants).get("a").extra, []);
+  assert.deepEqual(effectiveAll(same, grants).get("b").extra, []);
+  // A helper's labels never narrow it (the office writes them, so a low one is stale); its card does, and its labels are rewritten to match.
+  const less = [P, T("a", "p", { [LABEL.hire]: "off" }, 2), T("b", "a", {}, 3)];
+  e = effectiveAll(less, grants);
+  assert.equal(e.get("a").perms.hire, "helpers");
+  assert.equal(e.get("b").perms.hire, "helpers");
+  assert.deepEqual(labelPlan(rooted(clean(less, grants.p)), grants).find((x) => x.address === "a").args[0], `${LABEL.hire}=helpers`);
+  // Narrowed, then widened again: labels the office wrote while it was narrow do not hold the helper back.
+  const stale = chain.map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "off", [LABEL.max]: "4", [LABEL.talk]: "off" } } : t));
+  e = effectiveAll(stale, grants);
+  assert.deepEqual(e.get("c").perms, { hire: "helpers", max: 4, talk: "family" });
+
+  // One budget per tree, counted across levels. Desk allows 3: p > a > b > c, plus d under p.
+  const g3 = { p: desk(P, { hire: "helpers", max: 2, talk: "off" }) };
+  const tree = [P, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4), T("d", "p", {}, 5)];
+  let v = violations(tree, g3);
+  assert.deepEqual([...v.keys()], ["c", "d"], "four agents against a budget of 2, counted over every level: the two newest are over");
+  assert.equal(v.get("c"), "over the tree's limit of 2", "a deeper agent says the tree's limit");
+  assert.ok(/^over its parent's limit of 2/.test(v.get("d")), "a direct one keeps the direct wording");
+  let bud = treeBudget(tree, g3, "p");
+  assert.deepEqual({ hire: bud.hire, max: bud.max, used: bud.used }, { hire: "helpers", max: 2, used: 4 });
+  assert.deepEqual(bud.over, ["c", "d"]);
+  assert.equal(treeBudget(tree.slice(0, 3), g3, "p").over.length, 0, "two agents fit a budget of 2, whatever their depth");
+  assert.equal(treeBudget(tree.slice(0, 3), g3, "p").used, 2);
+  // Finished agents are not in use; a kept one is not counted.
+  assert.equal(treeBudget([...tree.slice(0, 3), T("z", "b", {}, 9, "finished")], g3, "p").used, 2);
+  const keptG = { ...g3, c: { created: 4, allowed: true } };
+  assert.equal(treeBudget(tree, keptG, "p").used, 3);
+  assert.deepEqual([...violations(tree, keptG).keys()], ["d"], "c is kept, so only the newest counted one goes");
+  // A helper's own narrower limit is a budget of its subtree.
+  const g4 = { p: desk(P, { hire: "helpers", max: 6, talk: "off" }), a: recordLimits(tree[1], null, { max: 1 }) };
+  v = violations(tree, g4);
+  assert.deepEqual([...v.keys()], ["c"], "a allows one agent below it: b, so c is over (d is under the desk, not a)");
+  // Hire off for a helper: everything below it is flagged, not its siblings.
+  const g5 = { p: desk(P, { hire: "helpers", max: 6, talk: "off" }), a: recordLimits(tree[1], null, { hire: "off" }) };
+  v = violations(tree, g5);
+  assert.deepEqual([...v.keys()].sort(), ["b", "c"]);
+  assert.equal(v.get("b"), "its parent may not hire (hiring is off above it)");
+  assert.equal(v.get("c"), "hiring is off for the agent above it");
+
+  // Depth cap: agents deeper than the cap are over whatever the limit.
+  const long = [P];
+  for (let i = 1; i <= DEPTH_CAP + 2; i++) long.push(T(`n${i}`, i === 1 ? "p" : `n${i - 1}`, {}, i + 1));
+  v = violations(long, { p: desk(P, { hire: "helpers", max: 6, talk: "off" }) });
+  assert.deepEqual([...v.keys()].sort(), [`n${DEPTH_CAP + 1}`, `n${DEPTH_CAP + 2}`].sort());
+  assert.ok(/levels below its desk/.test(v.get(`n${DEPTH_CAP + 1}`)));
+
+  // Promote to desk: a pane makes it its own root, with its record as its own.
+  const inherited = effectivePerms("a", chain, grants).perms;
+  const written = { [LABEL.hire]: inherited.hire, [LABEL.max]: String(inherited.max), [LABEL.talk]: inherited.talk };
+  const promotedRecord = { c1: desk(T("c1", "p", written, 2), inherited) };
+  const mixed = [P, T("c1", "p", written, 2), T("c2", "c1", {}, 3)];
+  e = effectiveAll(mixed, { ...grants, ...promotedRecord }, { desks: new Set(["c1"]) });
+  assert.equal(e.get("c1").depth, 0);
+  assert.equal(e.get("c1").root, "c1");
+  assert.deepEqual(e.get("c1").perms, { hire: "helpers", max: 4, talk: "family" }, "it keeps what it inherited");
+  assert.equal(e.get("c2").root, "c1");
+  e = effectiveAll(mixed, { p: desk(P, { hire: "off", max: 4, talk: "off" }), ...promotedRecord }, { desks: new Set(["c1"]) });
+  assert.equal(e.get("c2").perms.hire, "helpers", "the desk above no longer reaches it");
+  assert.equal(rootOf("c2", mixed, { desks: new Set(["c1"]) }), "c1");
+  assert.equal(treeBudget(mixed, { ...grants, ...promotedRecord }, "p", { desks: new Set(["c1"]) }).used, 0, "a promoted agent's tree is not the old desk's");
+
+  // Remote-qualified addresses, and a bare parent on a qualified child.
+  const R = T("studio/t1", null, fullLabels, 1);
+  const remote = [R, T("studio/t1d", "studio/t1", {}, 2), T("studio/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
+  const gr = { "studio/t1": desk(R, { hire: "helpers", max: 3, talk: "space" }) };
+  e = effectiveAll(remote, gr);
+  assert.equal(e.get("studio/t1e").perms.talk, "space");
+  assert.equal(e.get("studio/t1e").root, "studio/t1");
+  assert.equal(e.get("studio/t1e").depth, 2);
+  assert.equal(e.get("t1d").perms.hire, "off", "the local t1d is another tree");
+  assert.equal(treeBudget(remote, gr, "studio/t1").used, 2);
+
+  // Labels follow the effective switches.
+  let plan = labelPlan(rooted(clean(chain, grants.p)), grants);
+  assert.deepEqual(plan.map((x) => x.address), ["a", "b", "c"]);
+  assert.deepEqual(plan[0].args, [`${LABEL.hire}=helpers`, `${LABEL.max}=4`, `${LABEL.talk}=family`]);
+  const labelled = rooted(clean(chain, grants.p).map((t) => (t.parent ? { ...t, labels: { [LABEL.hire]: "helpers", [LABEL.max]: "4", [LABEL.talk]: "family" } } : t)));
+  assert.deepEqual(labelPlan(labelled, grants), [], "nothing to write when the labels already tell the truth");
+  assert.deepEqual(labelPlan(rooted(clean(labelled, revoked.p)), revoked).map((x) => x.args[0]), [`${LABEL.hire}=off`, `${LABEL.hire}=off`, `${LABEL.hire}=off`], "revoking rewrites them");
+  assert.deepEqual(labelPlan(rooted(clean(greedy, grants.p)), grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
+
+  // Helpers are told when the tree above them changes, once, and not at the first look.
+  const { treeNotices } = await import("../mods/office/permissions.js");
+  let first = treeNotices(undefined, effectiveAll(chain, grants));
+  assert.deepEqual(first.list, [], "nothing is announced for what was already there");
+  assert.equal(first.next.size, 3);
+  let again = treeNotices(first.next, effectiveAll(chain, grants));
+  assert.deepEqual(again.list, [], "no change, no notice");
+  let revokedN = treeNotices(first.next, effectiveAll(chain, revoked));
+  assert.deepEqual(revokedN.list.map((x) => x.address), ["a", "b", "c"], "revoking at the desk tells every level");
+  assert.ok(/no longer start helper agents/.test(revokedN.list[0].text));
+  assert.ok(/no longer message/.test(revokedN.list[0].text));
+  const skipped = treeNotices(first.next, effectiveAll(chain, revoked), new Set(["a"]));
+  assert.deepEqual(skipped.list.map((x) => x.address), ["b", "c"], "a helper whose own card changed was told already");
+  assert.equal(treeNotices(revokedN.next, effectiveAll(chain, revoked)).list.length, 0, "told once");
+  assert.equal(treeNotices(first.next, effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) })).list.length, 3, "a lower limit is announced too");
+
+  // A desk whose labels give more than its card is awaiting Keep or Undo: nothing below it is rewritten meanwhile.
+  const dispute = chain.map((t) => (t.parent ? t : { ...t, labels: { ...fullLabels } }));
+  assert.equal(labelPlan(rooted(dispute), { p: desk(P, { hire: "off", max: 3, talk: "off" }) }).length, 0, "no rewrites while the desk has an outside grant");
+  assert.equal(labelPlan(rooted(dispute), { p: desk(P, { hire: "helpers", max: 6, talk: "all" }) }).length, 3, "and they follow once it has none");
+
+
+  // office.root: on every terminal the office tracks, the desk at the top of its tree.
+  {
+    const rootArgs = (plan, a) => (plan.find((x) => x.address === a) || { args: [] }).args.filter((x) => x.startsWith(`${LABEL.root}=`));
+    const Pd = T("p", null, fullLabels, 1);
+    const tree3 = [Pd, T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
+    let rp = labelPlan(tree3, grants);
+    for (const a of ["p", "a", "b", "c"]) assert.deepEqual(rootArgs(rp, a), [`${LABEL.root}=p`], `${a} is written root p (a desk is its own)`);
+    // Already written: nothing to do. Switches are the helpers' business, the root label is on all.
+    const written = tree3.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: "p" } }));
+    assert.deepEqual(rootArgs(labelPlan(written, grants), "b"), []);
+    assert.deepEqual(rootArgs(labelPlan(written, grants), "p"), []);
+    // A promoted helper (it has a pane) is its own root and so is its subtree's; the old desk's tree is not.
+    rp = labelPlan(written, grants, { desks: new Set(["a"]) });
+    assert.deepEqual(rootArgs(rp, "a"), [`${LABEL.root}=a`], "the promoted helper is its own root");
+    assert.deepEqual(rootArgs(rp, "b"), [`${LABEL.root}=a`], "its subtree follows it");
+    assert.deepEqual(rootArgs(rp, "c"), [`${LABEL.root}=a`]);
+    assert.deepEqual(rootArgs(rp, "p"), [], "the old desk keeps its own");
+    // When a parent ends, its helper is its own root (its parent is gone, so nothing above it counts).
+    const ended = written.filter((t) => t.address !== "b").map((t) => (t.address === "c" ? { ...t, parent: "b" } : t));
+    rp = labelPlan(ended, grants);
+    assert.deepEqual(rootArgs(rp, "c"), [`${LABEL.root}=c`], "an orphan is its own root");
+    assert.deepEqual(rootArgs(rp, "a"), []);
+    // Machine-qualified addresses, and a bare parent on a qualified child.
+    const RD = T("studio/t1", null, fullLabels, 1);
+    const rtree = [RD, T("studio/t1d", "studio/t1", {}, 2), T("studio/t1e", "t1d", {}, 3), T("t1d", "t1", {}, 4)];
+    rp = labelPlan(rtree, gr);
+    // Written the way the terminal's own core names it: a bare address on the remote machine.
+    assert.deepEqual(rootArgs(rp, "studio/t1e"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "studio/t1d"), [`${LABEL.root}=t1`]);
+    assert.deepEqual(rootArgs(rp, "studio/t1"), [`${LABEL.root}=t1`]);
+    // Once written, nothing more to do (the plan reads its own form back).
+    const rwritten = rtree.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: t.address.startsWith("studio/") ? "t1" : t.address } }));
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1e"), []);
+    assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1"), []);
+    const { ownForm } = await import("../mods/office/permissions.js");
+    assert.equal(ownForm("studio/t1d", "studio/t1"), "t1");
+    assert.equal(ownForm("studio/t1d", "t1"), "t1");
+    assert.equal(ownForm("t5", "t1"), "t1");
+    assert.equal(ownForm("t5", "studio/t1"), "studio/t1", "another machine is left as it is");
+    assert.deepEqual(rootArgs(rp, "t1d"), [`${LABEL.root}=t1d`], "the local t1d, whose parent t1 is not live here, is its own root");
+    // A cycle gives every member a root and ends.
+    assert.equal(labelPlan([T("x", "y", {}, 1), T("y", "x", {}, 2)], {}).length, 2);
+    // A plain terminal with no parent is its own root.
+    assert.deepEqual(rootArgs(labelPlan([T("solo", null, {}, 1)], {}), "solo"), [`${LABEL.root}=solo`]);
+  }
+
+  // A cycle or a missing parent does not hang or give anything.
+  const cyc = [T("a", "b", {}, 1), T("b", "a", {}, 2)];
+  e = effectiveAll(cyc, {});
+  assert.equal(e.get("a").perms.hire, "off");
+  assert.equal(e.size, 2);
+  assert.deepEqual([...violations(cyc, {}).keys()].sort(), ["a", "b"]);
+  const orphan = effectiveAll([T("o", "gone", {}, 1)], {});
+  assert.equal(orphan.get("o").perms.hire, "off");
+  assert.deepEqual(labelPlan([T("o", "gone", { [LABEL.root]: "o" }, 1)], {}), [], "no switches are written for an agent whose parent is gone, and it is its own root");
+  assert.deepEqual(labelPlan([T("o", "gone", {}, 1)], {}).map((x) => x.args), [[`${LABEL.root}=o`]]);
+  // Labels at their word (no card records): an absent label means the same as the parent.
+  const wide = [T("p", null, { [LABEL.hire]: "helpers", [LABEL.max]: "2" }, 1), T("a", "p", {}, 2), T("b", "a", {}, 3), T("c", "b", {}, 4)];
+  assert.equal(effectiveAll(wide).get("c").perms.hire, "helpers");
+  assert.deepEqual([...violations(wide).keys()], ["c"], "labels alone: budget of 2 across levels");
+}
+
+// The Agent Graph's layout (graph-layout.js): left to right, a desk at the
+// left and its helpers in columns to the right, a forest grouped by machine
+// then space, tidy and stable.
+{
+  const { buildForest, layoutForest, capNodes, budgetWords, talkEdges, colX, MAX_NODES, GRAPH } = await import("../mods/office/graph-layout.js");
+  const T = (address, parent, created, extra = {}) => ({ address, parent, state: "live", status: "idle", created_ms: created, ...extra });
+  const D = (address, space = "s1", machine = null) => ({ address, space, spaceName: space, machine });
+  const graph = (args, opts) => layoutForest(buildForest(args), opts);
+  const at = (g) => Object.fromEntries(g.nodes.map((n) => [n.address, n]));
+  const noOverlap = (g) => {
+    for (let i = 0; i < g.nodes.length; i++) {
+      for (let j = i + 1; j < g.nodes.length; j++) {
+        const a = g.nodes[i];
+        const b = g.nodes[j];
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+        assert.ok(apart, `${a.address} overlaps ${b.address}`);
+      }
+    }
+  };
+  const mid = (n) => n.y + n.pillH / 2;
+  const centred = (g, parent, kids) => {
+    const n = at(g);
+    const m = (mid(n[kids[0]]) + mid(n[kids[kids.length - 1]])) / 2;
+    assert.ok(Math.abs(mid(n[parent]) - m) < 0.01, `${parent} is centred beside its children`);
+  };
+
+  // One root, nothing else.
+  const one = graph({ desks: [D("t1")] });
+  assert.equal(one.nodes.length, 1);
+  assert.equal(one.edges.length, 0);
+  assert.equal(one.nodes[0].desk, true);
+  assert.equal(one.nodes[0].depth, 0);
+  assert.ok(one.width >= GRAPH.deskW && one.height >= GRAPH.deskH);
+  assert.deepEqual(one.labels.map((l) => l.kind), ["machine", "space"]);
+
+  // Wide fan-out: ten helpers in one column, in the order they started, top to bottom.
+  const fan = Array.from({ length: 10 }, (_, i) => T(`h${i}`, "t1", 100 - i));
+  const wide = graph({ desks: [D("t1")], terminals: fan });
+  noOverlap(wide);
+  const kids = wide.nodes.filter((n) => n.depth === 1).sort((a, b) => a.y - b.y).map((n) => n.address);
+  assert.deepEqual(kids, ["h9", "h8", "h7", "h6", "h5", "h4", "h3", "h2", "h1", "h0"], "oldest first, top to bottom");
+  assert.equal(new Set(wide.nodes.filter((n) => n.depth === 1).map((n) => n.x)).size, 1, "one column");
+  centred(wide, "t1", kids);
+  assert.equal(wide.edges.length, 10);
+
+  // Depth 4, with branches; every edge is a curve from the parent's right side to the child's left side.
+  const deepT = [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("a1x", "a1", 5), T("a1y", "a1", 6), T("a1xz", "a1x", 7)];
+  const deep = graph({ desks: [D("t1")], terminals: deepT });
+  noOverlap(deep);
+  const dn = at(deep);
+  assert.equal(dn.a1xz.depth, 4);
+  for (let d = 1; d <= 4; d++) assert.ok(deep.nodes.filter((n) => n.depth === d).every((n) => n.x === deep.nodes.find((m) => m.depth === 0).x + colX(d)), `column ${d}`);
+  assert.ok(dn.t1.w > dn.a.w && dn.t1.pillH > dn.a.pillH, "a desk is wider and taller than a helper");
+  centred(deep, "a", ["a1", "a2"]);
+  centred(deep, "a1", ["a1x", "a1y"]);
+  for (const e of deep.edges) {
+    const [p0, p1] = e.path;
+    assert.equal(e.path.length, 2);
+    assert.equal(p0[0], dn[e.from].x + dn[e.from].w, "leaves the parent's right side");
+    assert.equal(p1[0], dn[e.to].x, "arrives at the child's left side");
+    assert.ok(p1[0] > p0[0], "rightward");
+    assert.equal(p0[1], mid(dn[e.from]));
+    assert.equal(p1[1], mid(dn[e.to]));
+  }
+  assert.deepEqual(deep.nodes.map((n) => n.address).slice(0, 3), ["t1", "a", "a1"], "parent first, depth first");
+
+  // A row for labels under every capsule: still no overlaps, and the capsules keep their centres.
+  const lab = graph({ desks: [D("t1")], terminals: deepT }, { sizes: { labelH: 18 } });
+  noOverlap(lab);
+  assert.ok(lab.nodes.every((n) => n.h === n.pillH + 18));
+  centred(lab, "a1", ["a1x", "a1y"]);
+
+  // Two machines: this computer first, then each machine in Herdr's order,
+  // and spaces inside each with a label.
+  const two = buildForest({
+    desks: [D("studio/t1", "pa", "studio"), D("t1", "s1"), D("t2", "s2")],
+    terminals: [T("t3", "t1", 1), T("studio/t2", "studio/t1", 2), T("studio/t4", "t2", 3)],
+    machines: [null, "studio"],
+  });
+  assert.deepEqual(two.map((b) => b.machine), [null, "studio"]);
+  assert.deepEqual(two[0].spaces.map((s) => s.id), ["s1", "s2"]);
+  assert.equal(two[1].spaces[0].roots[0].children[0].address, "studio/t2");
+  assert.equal(two[1].spaces[0].roots[0].children[0].children[0].address, "studio/t4", "a parent written without its machine is on the child's machine");
+  assert.equal(two[0].spaces[1].roots[0].children.length, 0);
+  const twoL = layoutForest(two);
+  noOverlap(twoL);
+  const tl = at(twoL);
+  assert.ok(tl["studio/t1"].y > tl.t3.y + tl.t3.h, "the second machine's band is below the first");
+  // Labels: a machine's name above its spaces, each space's name above its trees, never over a node.
+  const mlab = twoL.labels.filter((l) => l.kind === "machine");
+  assert.ok(mlab[0].y < twoL.labels.find((l) => l.text === "s1").y && twoL.labels.find((l) => l.text === "s1").y + GRAPH.spaceLabelH <= tl.t1.y, "machine, then space, then the tree");
+  assert.ok(twoL.labels.find((l) => l.text === "s2").y > tl.t1.y + tl.t1.h, "the second space is under the first");
+  assert.ok(twoL.labels.every((l) => twoL.nodes.every((n) => l.x + l.w <= n.x || n.x + n.w <= l.x || l.y + 20 <= n.y || n.y + n.h <= l.y)), "no label sits over a node");
+  assert.deepEqual(twoL.labels.filter((l) => l.kind === "machine").map((l) => l.text), ["This computer", "studio"]);
+  assert.deepEqual(twoL.labels.filter((l) => l.kind === "space").map((l) => l.text), ["s1", "s2", "pa"]);
+  // Side by side for a wide window: the second machine is to the right, at the same height.
+  const acrossL = layoutForest(two, { across: true });
+  noOverlap(acrossL);
+  const al = at(acrossL);
+  assert.ok(al["studio/t1"].y === al.t1.y && al["studio/t1"].x > al.t2.x + al.t2.w, "the second machine is to the right");
+  assert.ok(acrossL.labels.every((l) => acrossL.nodes.every((n) => l.x + l.w <= n.x || n.x + n.w <= l.x || l.y + 20 <= n.y || n.y + n.h <= l.y)), "no label over a node side by side either");
+  assert.ok(acrossL.width > twoL.width && acrossL.height < twoL.height);
+
+  // A promoted helper (it now has a pane) is a desk of its own, with its helpers.
+  const promoted = buildForest({
+    desks: [D("t1"), D("t5")],
+    terminals: [T("t5", "t1", 1), T("t6", "t5", 2), T("t7", "t1", 3)],
+    panes: [{ terminal: "t1" }, { terminal: "t5" }],
+  });
+  const roots = promoted[0].spaces[0].roots;
+  assert.deepEqual(roots.map((r) => r.address), ["t1", "t5"]);
+  assert.deepEqual(roots[0].children.map((c) => c.address), ["t7"]);
+  assert.deepEqual(roots[1].children.map((c) => c.address), ["t6"]);
+
+  // Cycle guard: a loop of parents and a self-parent end, each terminal once,
+  // as roots of their own ("no desk"); a helper whose parent ended too.
+  const loop = buildForest({
+    desks: [D("t1")],
+    terminals: [T("x", "y", 5), T("y", "x", 4), T("z", "z", 6), T("w", "gone", 7), T("w1", "w", 8)],
+  });
+  const all = [];
+  const walk = (n) => { all.push(n.address); n.children.forEach(walk); };
+  loop.forEach((b) => b.spaces.forEach((s) => s.roots.forEach(walk)));
+  assert.deepEqual([...all].sort(), ["t1", "w", "w1", "x", "y", "z"]);
+  const none = loop[0].spaces.find((s) => s.name === "no desk");
+  assert.deepEqual(none.roots.map((r) => r.address), ["y", "z", "w"], "in a loop the first started is the top");
+  assert.ok(none.roots.every((r) => r.orphan));
+  noOverlap(layoutForest(loop));
+  // A runaway chain stops at the depth cap and counts the rest.
+  const chain = Array.from({ length: 12 }, (_, i) => T(`c${i}`, i ? `c${i - 1}` : "t1", i));
+  const capped = buildForest({ desks: [D("t1")], terminals: chain, cap: 6 });
+  let tip = capped[0].spaces[0].roots[0];
+  while (tip.children.length) tip = tip.children[0];
+  assert.equal(tip.depth, 6);
+  assert.equal(tip.hidden, 6, "the rest is counted on the last one drawn");
+
+  // Collapsing folds a subtree away and counts it; its box stays.
+  const folded = graph({ desks: [D("t1")], terminals: deepT, collapsed: new Set(["a"]) });
+  const fa = at(folded);
+  assert.equal(fa.a.hidden, 5);
+  assert.equal(fa.a1, undefined);
+  assert.ok(fa.b);
+
+  // Stable: a status change moves nobody; a new leaf moves only what is below
+  // it in its own tree (its parents re-centre) and the trees after it.
+  const base = { desks: [D("t0"), D("t1"), D("t2"), D("studio/t1", "pa", "studio")], terminals: [...deepT, T("q", "t0", 1), T("r", "t2", 1), T("studio/k", "studio/t1", 1)], machines: [null, "studio"] };
+  const before = at(graph(base));
+  const busy = at(graph({ ...base, terminals: base.terminals.map((t) => (t.address === "a1x" ? { ...t, status: "blocked" } : t)) }));
+  for (const [a, n] of Object.entries(before)) assert.deepEqual([busy[a].x, busy[a].y], [n.x, n.y], `${a} kept its place on a status change`);
+  const added = at(graph({ ...base, terminals: [...base.terminals, T("a1xn", "a1x", 99)] }));
+  for (const a of ["t0", "q"]) assert.deepEqual([added[a].x, added[a].y], [before[a].x, before[a].y], `${a} (before it) kept its place when a leaf was added`);
+  assert.ok(added.a1xn.x === added.a1xz.x && added.a1xn.y > added.a1xz.y, "the new leaf is under its sibling, in its column");
+  for (const [a, n] of Object.entries(before)) {
+    assert.equal(added[a].x, n.x, `${a} stayed in its column`);
+    assert.ok(added[a].y >= n.y - 0.01, `${a} moved only down (parents re-centre, the rest makes room)`);
+  }
+  // The older sibling above the new leaf keeps its place.
+  assert.equal(added.a1xz.y, before.a1xz.y, "the older sibling kept its place");
+  assert.ok(added.t2.y > before.t2.y && added["studio/t1"].y >= before["studio/t1"].y, "the trees after it make room (down, or the next machine's band)");
+
+  // Past MAX_NODES the rest are counted, not drawn; the cut keeps whole trees from the top.
+  {
+    const many = [];
+    for (let i = 0; i < 40; i++) {
+      many.push(T(`m${i}`, "t1", i));
+      for (let j = 0; j < 3; j++) many.push(T(`m${i}-${j}`, `m${i}`, 1000 + i * 10 + j));
+    }
+    const big = graph({ desks: [D("t1"), D("t2")], terminals: many });
+    assert.equal(big.nodes.length, 162);
+    noOverlap(big);
+    const capped = capNodes(big.nodes);
+    assert.equal(capped.shown.length, MAX_NODES);
+    assert.equal(capped.more, 2);
+    assert.ok(capped.shown.some((n) => n.address === "t1") && capped.shown.some((n) => n.address === "m39-1"), "the first tree is drawn almost whole");
+    assert.ok(!capped.shown.some((n) => n.address === "m39-2" || n.address === "t2"), "the cut is the tail");
+    assert.deepEqual(capNodes([{}, {}], 5), { shown: [{}, {}], more: 0 });
+  }
+
+  // The graph's budget line and flags are permissions.js's own (treeBudget,
+  // violations), the same the floor and the card use, in one wording.
+  {
+    const { treeBudget, violations: viol } = await import("../mods/office/permissions.js");
+    const lab = (hire, max) => ({ "office.hire": hire, "office.hire_max": String(max) });
+    const terms = [
+      { ...T("t1", null, 0), labels: lab("helpers", 3) },
+      T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4), T("b1", "b", 5),
+    ];
+    const desks = new Set(["t1"]);
+    const forest = buildForest({ desks: [D("t1")], terminals: terms, panes: [{ terminal: "t1" }] });
+    const drawn = [];
+    const walkD = (n) => { drawn.push(n.address); n.children.forEach(walkD); };
+    walkD(forest[0].spaces[0].roots[0]);
+    const b = treeBudget(terms, null, "t1", { desks });
+    assert.deepEqual([b.used, b.max, b.over], [5, 3, ["a2", "b1"]]);
+    assert.ok(b.over.every((x) => drawn.includes(x)), "every agent over the budget has a node");
+    assert.deepEqual([...viol(terms, undefined, { desks }).keys()].sort(), ["a2", "b1"], "the flags are the ones over");
+    assert.equal(budgetWords(b), "5 of 3 helpers, 2 over");
+    const off = terms.map((t) => (t.address === "t1" ? { ...t, labels: lab("off", 3) } : t));
+    assert.equal(budgetWords(treeBudget(off, null, "t1", { desks })), "hiring off · 5 helpers");
+  }
+
+  // The budget line's words: never "2 of 0 helpers"; the same on the card.
+  assert.equal(budgetWords({ hire: "off", used: 2, max: 3, over: ["x", "y"] }), "hiring off · 2 helpers");
+  assert.equal(budgetWords({ hire: "off", used: 1, max: 3, over: ["x"] }), "hiring off · 1 helper");
+  assert.equal(budgetWords({ hire: "off", used: 0, max: 3, over: [] }), "hiring off");
+  assert.equal(budgetWords({ hire: "helpers", used: 7, max: 6, over: ["x"] }), "7 of 6 helpers, 1 over");
+  assert.equal(budgetWords({ hire: "helpers", used: 3, max: 3, over: [] }), "3 of 3 helpers");
+  assert.equal(budgetWords({ hire: "helpers", used: 0, max: 1, over: [] }), "0 of 1 helper");
+
+  // Room for talk edges later: routed between placed nodes, nothing moves.
+  const talk = talkEdges(deep, [{ from: "a1xz", to: "b" }, { from: "a1xz", to: "nobody" }]);
+  assert.equal(talk.length, 1);
+  assert.equal(talk[0].kind, "talk");
+  assert.ok(talk[0].path.every(([x]) => x >= Math.min(dn.a1xz.x + dn.a1xz.w, dn.b.x + dn.b.w)), "it runs to the right of both nodes, in the gutter");
+}
+
+// A theme switch moves every desk and person at once, and tokens that keep their element id slide from the
+// old theme's places (issue 59): ids carry the look they are drawn for, so a switch makes new elements.
+{
+  const { lookSuffix, tokenId } = await import("../mods/office/lookkey.js");
+  assert.equal(tokenId("desk-t1", "starship"), "desk-t1-starship");
+  assert.notEqual(tokenId("who-t3", "dark"), tokenId("who-t3", "starship"), "a switch gives new elements, which start in place instead of sliding");
+  assert.equal(tokenId("who-t3", "dark"), tokenId("who-t3", "dark"), "within a look the same element slides on a move");
+  assert.equal(lookSuffix("My Theme!"), "-mytheme", "only letters, digits, - and _");
+  assert.equal(lookSuffix(""), "");
+  assert.equal(lookSuffix(null), "");
+  // The floor names its three sliding tokens this way and no other.
+  const src = (await import("node:fs")).readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  assert.ok(!/\.id\(`desk-\$\{id\}`\)/.test(src), "a desk id without the look slides across a theme switch");
+  assert.ok(!/\.id\(`who-\$\{id\}`\)/.test(src) && !/\.id\(`whoin-\$\{id\}`\)/.test(src), "a person's id without the look slides across a theme switch");
+  assert.ok((src.match(/tokenId\(/g) || []).length >= 3, "desks and both kinds of person tokens use tokenId");
+  console.log("look keys ok");
+}
+
 // The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
 {
   const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");
@@ -236,12 +997,49 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
   assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
   assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 6, "the sections stay short");
-  assert.ok(/office\.hire_max/.test(text) && /hc rm/.test(text) && /@all/.test(text));
+  assert.ok(/office\.hire_max/.test(text) && /office\.hire/.test(text) && /hc rm/.test(text) && /@all/.test(text));
   const p0 = { at: 1000 };
   assert.equal(briefTarget(p0, 2000, null), "wait", "no pane yet");
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
+}
+
+// Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
+{
+  const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");
+  // Nothing stored: the props are the defaults, and they seed the documents.
+  let r = resolveSettings({}, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", { send: true, enforce: "end" }], "an existing send: true carries over");
+  r = resolveSettings({}, {});
+  assert.deepEqual([r.send, r.enforce], [false, "show"], "no props: off, flag only");
+  // Stored values win over the props, and nothing is re-seeded.
+  r = resolveSettings({ send: false, enforce: "show" }, { send: true, enforce: "end" });
+  assert.deepEqual([r.send, r.enforce, r.seed], [false, "show", {}], "the person's choice beats the layout's defaults");
+  r = resolveSettings({ send: true, enforce: "end" }, {});
+  assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", {}], "and survives a layout that says nothing");
+  // An update from 1.0.0 or 1.1.0: office.send is unset, but office.allowSend holds what the layout said.
+  r = resolveSettings({ allowSend: true }, {});
+  assert.deepEqual([r.send, r.seed.send], [true, true], "send: true from 1.1.0 survives a layout with no props");
+  r = resolveSettings({ allowSend: false }, { send: true });
+  assert.deepEqual([r.send, r.seed.send], [false, false], "what the last version had beats the layout's prop");
+  r = resolveSettings({ allowSend: "yes" }, { send: true });
+  assert.equal(r.send, true, "a junk allowSend is ignored and the props are used");
+  r = resolveSettings({ send: false, allowSend: true }, {});
+  assert.equal(r.send, false, "a set office.send beats allowSend");
+  r = resolveSettings({ enforce: "end" }, {});
+  assert.deepEqual([r.enforce, r.seed.enforce], ["end", undefined], "enforce written by 1.1.0 is kept");
+  r = resolveSettings({ allowSend: true }, { demo: true });
+  assert.deepEqual([r.send, r.seed.send], [false, undefined], "the demo floor never takes send from allowSend");
+  // A junk document counts as unset.
+  r = resolveSettings({ send: "yes", enforce: "kill" }, { enforce: "end" });
+  assert.deepEqual([r.send, r.enforce], [false, "end"]);
+  // The demo floor never stores send and never types.
+  r = resolveSettings({}, { send: true, demo: true });
+  assert.equal(r.seed.send, undefined);
+  assert.equal(sendAllowed(true, true), false);
+  assert.equal(sendAllowed(true, false), true);
+  assert.equal(sendAllowed(undefined, false), false);
 }
 
 // Floor collapse: the top band pinned to the rail is collapsed; the open
@@ -387,6 +1185,16 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(shown.keep.map((e) => e.id), ["s2"]);
   assert.equal(without(list, "s1").length, 2);
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
+  // The space menu's rows: each live space once, plus the ARCHIVED heading;
+  // an archive entry for a gone space draws nothing. Past SPACE_ROWS it scrolls.
+  const { spaceMenuRows, SPACE_ROWS } = await import("../mods/office/archive.js");
+  assert.equal(spaceMenuRows(spacesNow, []), 2);
+  assert.equal(spaceMenuRows(spacesNow, list), 3);
+  assert.equal(spaceMenuRows([{ id: "s9" }], list), 1);
+  assert.equal(spaceMenuRows(null, null), 0);
+  const many = Array.from({ length: SPACE_ROWS + 1 }, (_, i) => ({ id: `m${i}` }));
+  assert.ok(spaceMenuRows(many.slice(0, SPACE_ROWS), []) <= SPACE_ROWS);
+  assert.ok(spaceMenuRows(many, []) > SPACE_ROWS);
 }
 
 // Archive, restore and expiry, including the floor's storage. The clock is a
@@ -994,10 +1802,88 @@ console.log("exit ok");
   assert.equal(T.readThread({ id: "th-1" }), null);
   assert.deepEqual(T.readIndex({ ids: ["a-1", "a-1", "../x", 7, "b"] }), ["a-1", "b"]);
   assert.match(T.newId(1700000000000, () => 0.5), /^th-[a-z0-9]+$/);
+  // Names kept with messages and members, so a removed helper keeps its name.
+  {
+    const m = T.makeMessage({ from: "t3b", kind: "note", text: "hi", name: "hire-limit", helper: true, at: 1 });
+    assert.equal(m.name, "hire-limit");
+    assert.equal(m.helper, true);
+    assert.equal(T.makeMessage({ from: "t3b", kind: "note", text: "x", name: "a".repeat(100) }).name.length, 64, "name is cut at 64");
+    assert.equal("name" in T.makeMessage({ from: "t3b", kind: "note", text: "x" }), false, "no name stored when none is given");
+    assert.equal("helper" in T.makeMessage({ from: "t3b", kind: "note", text: "x", helper: true }), false, "helper needs a name");
+    assert.equal(T.savedLabel(T.savedName(null, m), "t3b"), "Helper: hire-limit", "stored name keeps the helper prefix");
+    assert.equal(T.savedLabel(T.savedName(null, T.makeMessage({ from: "t4", kind: "note", text: "x", name: "docs" })), "t4"), "docs", "a non-helper has no prefix");
+    assert.equal(T.savedLabel(T.savedName(null, T.makeMessage({ from: "t3b", kind: "note", text: "x" })), "t3b"), "t3b", "a message with no stored name falls back to the address");
+    const th = T.makeThread({ id: "th-n", topic: "n", from: "t1", members: ["t3b"], at: 1 });
+    T.rememberName(th, "t3b", "hire-limit", true);
+    T.rememberName(th, "t1", "Bo");
+    T.rememberName(th, "you", "Mike");
+    T.rememberName(th, "t9", "  ");
+    th.messages.push(m);
+    const back = T.readThread(JSON.parse(JSON.stringify(th)));
+    assert.deepEqual(back.names, { t3b: { name: "hire-limit", helper: true }, t1: { name: "Bo" } }, "names round trip; you and blanks are not kept");
+    assert.deepEqual(back.messages[0], m, "a message round trips with its name");
+    assert.equal(T.savedLabel(T.savedName(back, "t3b"), "t3b"), "Helper: hire-limit", "member name used for the members line");
+    assert.equal(T.savedName(back, "t7"), null, "an unknown member has no stored name");
+    const old = T.readThread({ id: "th-o", topic: "o", from: "t1", members: ["t3b"], created: 1, messages: [{ from: "t3b", kind: "note", text: "x", at: 1 }] });
+    assert.equal("names" in old, false, "an old thread reads without names");
+    assert.equal(T.savedName(old, old.messages[0]), null);
+    assert.deepEqual(T.readThread({ id: "th-b", messages: [], names: { t1: 5, t2: { name: "" }, t3: { name: "ok" } } }).names, { t3: { name: "ok" } }, "bad name entries are dropped");
+    assert.equal("names" in T.readThread({ id: "th-c", messages: [], names: "x" }), false);
+    assert.deepEqual(T.setOwner(back, "t1", "you", 5).names, back.names, "owner change keeps names");
+    // #67: a gone member is named from the thread, then from a message they
+    // sent, else "someone"; live desks and terminals still win.
+    const gone = T.makeThread({ id: "th-g", topic: "g", from: "t1", members: ["t38", "t39", "t3b", "t7", "you"], at: 1 });
+    gone.messages.push(T.makeMessage({ from: "t38", kind: "note", text: "hi", name: "Ada", at: 2 }));
+    gone.messages.push(T.makeMessage({ from: "t3b", kind: "note", text: "ok", name: "hire-limit", helper: true, at: 3 }));
+    T.rememberName(gone, "t39", "Cass");
+    assert.deepEqual(T.savedName(gone, "t39"), { name: "Cass", helper: false }, "stored thread name");
+    assert.deepEqual(T.savedName(gone, "t38"), { name: "Ada", helper: false }, "name from a message they sent");
+    assert.deepEqual(T.savedName(gone, "t3b"), { name: "hire-limit", helper: true }, "helper name from a message");
+    assert.equal(T.savedName(gone, "t7"), null, "no name anywhere");
+    assert.deepEqual(T.memberName(gone, "t1", { name: "Bo", helper: false }), { plain: "Bo", helper: false, known: true }, "live desk");
+    assert.deepEqual(T.memberName(gone, "t3b", { name: "hire-limit", helper: true }), { plain: "hire-limit", helper: true, known: true }, "live helper");
+    assert.deepEqual(T.memberName(gone, "t39", null), { plain: "Cass", helper: false, known: true }, "gone member uses the stored name");
+    assert.deepEqual(T.memberName(gone, "t38", null), { plain: "Ada", helper: false, known: true }, "gone member uses a message name");
+    assert.deepEqual(T.memberName(gone, "t7", null), { plain: "someone", helper: false, known: false }, "gone member with no name is someone, not the address");
+    assert.equal(T.memberName(gone, "you", null).plain, "you");
+    const learned = T.readThread(JSON.parse(JSON.stringify({ ...gone, names: gone.names })));
+    assert.deepEqual(learned.names.t38, { name: "Ada" }, "reading a thread stores a name learned from a message");
+    assert.deepEqual(learned.names.t3b, { name: "hire-limit", helper: true }, "and a helper flag from that message");
+    assert.equal(learned.names.t7, undefined, "an unknown member is not invented");
+    const liveLearned = T.makeThread({ id: "th-l", topic: "l", from: "t1", members: ["t1", "t3b"], at: 1 });
+    T.learnNames(liveLearned, (a) => (a === "t1" ? { name: "Bo", helper: false } : a === "t3b" ? { name: "docs", helper: true } : null));
+    assert.deepEqual(liveLearned.names, { t1: { name: "Bo" }, t3b: { name: "docs", helper: true } }, "a live name is stored on the thread");
+    T.learnNames(liveLearned, (a) => (a === "t1" ? { name: "Robert", helper: false } : null));
+    assert.equal(liveLearned.names.t1.name, "Robert", "a live rename replaces the stored name");
+    T.learnNames(liveLearned, () => null);
+    assert.equal(liveLearned.names.t1.name, "Robert", "a stored name stays after the terminal is gone");
+    // Compact participant line: helpers share one prefix, then +N. The thread
+    // header and the list row both draw this line.
+    const people = [
+      { plain: "Ada", helper: false }, { plain: "Cass", helper: false }, { plain: "Bo", helper: false },
+      { plain: "you", helper: false }, { plain: "hire-limit", helper: true },
+      { plain: "threads-ui", helper: true }, { plain: "names", helper: true }, { plain: "remote", helper: true },
+    ];
+    const short = T.participantsLine(people.slice(0, 5));
+    assert.equal(short.text, "Ada, Cass, Bo, you, helpers: hire-limit", "helpers share one prefix");
+    assert.equal(short.more, 0);
+    const many = T.participantsLine(people);
+    assert.equal(many.text, "Ada, Cass, Bo, you, helpers: hire-limit, threads-ui +2", "many members end in +N");
+    assert.equal(many.full, "Ada, Cass, Bo, you, helpers: hire-limit, threads-ui, names, remote", "the full list is kept for hover");
+    assert.equal(many.more, 2);
+    assert.equal(T.participantsLine([{ plain: "someone", helper: false }, { plain: "Bo", helper: false }]).text, "someone, Bo");
+  }
   const older = T.makeThread({ id: "old", topic: "o", from: "x", at: 0 });
   assert.deepEqual(T.sortThreads([older, t]).map((x) => x.id), ["th-1", "old"], "newest activity first");
   assert.deepEqual(T.parseMentions("@t9 see @docs, and @t9 again; a@b.com no; (@x) no; x\n@api-2 ok @_no"), ["t9", "docs", "api-2"]);
   assert.deepEqual(T.parseMentions(null), []);
+  {
+    const par = { h1: "a", h2: "a", h3: "zz", g: "h1" };
+    const po = (x) => par[x] || null;
+    assert.deepEqual(T.helpersAfterParents(["a", "b", "h1", "c", "h2"], po), ["a", "h1", "h2", "b", "c"], "helpers follow their parent, others keep their place");
+    assert.deepEqual(T.helpersAfterParents(["h3", "a", "g", "h1"], po), ["h3", "a", "h1", "g"], "a helper whose parent is absent stays put; nested helpers follow");
+    assert.deepEqual(T.helpersAfterParents([], po), []);
+  }
   assert.deepEqual(T.parseMentions('ask `@t9` or "@docs" or \'@api\' or \u201c@x\u201d, then @t7'), ["t7"], "quoted and backticked @words are text");
   assert.deepEqual(T.parseMentions("```\n@t9 in a block\n```\n@t8 outside"), ["t8"], "fenced code is skipped");
   assert.deepEqual(T.parseMentions("don't forget @t9, it's @t8's turn"), ["t9", "t8"], "apostrophes do not open a quote");
@@ -1017,6 +1903,83 @@ console.log("exit ok");
   assert.ok(!T.mentionAllowed("space", kid, other));
   assert.ok(T.mentionAllowed("all", kid, other));
   assert.ok(!T.mentionAllowed("bogus", kid, other), "an unknown talk value is off");
+  // Roots from the office.root label (info() reads it first): a promoted helper's subtree is its own family.
+  {
+    const node = (address, parent, root) => ({ address, parent, space: "s", root });
+    const d = node("d", null, "d");
+    const c1 = node("c1", "d", "d");
+    const c2 = node("c2", "c1", "d");
+    const c3 = node("c3", "d", "d");
+    const p1 = node("p1", "c1", "p1"); // c1's helper, promoted: its own root, though its parent is still c1
+    const p2 = node("p2", "p1", "p1");
+    const p3 = node("p3", "p1", "p1");
+    assert.ok(T.mentionAllowed("family", c2, c3), "the same tree, two branches apart");
+    assert.ok(T.mentionAllowed("family", p2, p3), "inside the promoted subtree (siblings)");
+    assert.ok(T.mentionAllowed("family", p2, p1), "its own desk");
+    assert.ok(!T.mentionAllowed("family", p2, c1), "the old tree is not family: p2 under the promoted p1 may not reach c1");
+    assert.ok(!T.mentionAllowed("family", c3, p2), "nor the other way round");
+    assert.ok(!T.mentionAllowed("family", p3, d));
+    assert.ok(T.mentionAllowed("family", p1, c1), "a parent is always allowed");
+    assert.ok(T.mentionAllowed("family", c1, p1), "and so is a child");
+    assert.ok(!T.mentionAllowed("family", { ...p2, root: null }, c1), "an unknown root is not family");
+    assert.ok(T.mentionAllowed("space", p2, c1), "space and all are unchanged (same space)");
+  }
+  // Roots across machines: a label holds the desk as the terminal's own core names it, so "t1" on a remote
+  // machine and "t1" here are different desks, and a label compares the same way as a walk.
+  {
+    const node = (address, parent, root) => ({ address, parent, space: "s", root });
+    const rd1 = node("studio/t2", "studio/t1", "t1"); // labels as the floor writes them on a remote machine
+    const rd2 = node("studio/t3", "studio/t2", "t1");
+    const rd3 = node("studio/t4", "studio/t1", "t1");
+    const local = node("t7", "t1", "t1"); // this computer's own t1 tree
+    assert.ok(T.mentionAllowed("family", rd2, rd3), "label vs label, both on a remote machine, seen from here");
+    assert.ok(!T.mentionAllowed("family", rd2, local), "a remote t1 is not this computer's t1");
+    assert.ok(!T.mentionAllowed("family", local, rd2));
+    assert.ok(T.mentionAllowed("family", rd2, node("studio/t9", "studio/t8", "studio/t1")), "label vs walk: a walked root is qualified, a label's is made so");
+    assert.ok(T.mentionAllowed("family", node("studio/t9", "studio/t8", "studio/t1"), rd2));
+    assert.ok(!T.mentionAllowed("family", rd2, node("studio/t9", "studio/t8", "studio/t5")), "another desk on the same machine");
+    // The same terminals as the remote machine's own core sees them: bare addresses everywhere.
+    const own = (address, parent, root) => ({ address, parent, space: "s", root });
+    assert.ok(T.mentionAllowed("family", own("t3", "t2", "t1"), own("t4", "t1", "t1")));
+    assert.ok(!T.mentionAllowed("family", own("t3", "t2", "t1"), own("t9", "t8", "t8")));
+    // findRoot and a label agree: findRoot qualifies a bare parent by the child's machine.
+    assert.equal(T.findRoot("studio/t3", (a) => ({ "studio/t3": "t2", "studio/t2": "t1" })[a] || null), "studio/t1");
+    assert.equal(T.qualifyParent("studio/t3", "t1"), "studio/t1");
+    assert.equal(T.qualifyParent("t3", "t1"), "t1");
+  }
+  // Family is the whole helper tree: the same root, however far apart.
+  {
+    const parents = { t2: "t1", t3: "t1", t4: "t2", t5: "t4", t6: "t5", t7: "t3", x2: "x1", "studio/t1d": "t1", "studio/t1m": "studio/t1d", ca: "cb", cb: "ca", d1: "d0", d2: "d1", d3: "d2", d4: "d3", d5: "d4", d6: "d5", d7: "d6", d8: "d7", d9: "d8", g2: "gone" };
+    const parentOf = (a) => parents[a] || null;
+    const node = (address) => ({ address, parent: parents[address] || null, space: null, root: T.findRoot(address, parentOf) });
+    assert.equal(T.findRoot("t1", parentOf), "t1", "no parent: its own root");
+    assert.equal(T.findRoot("t6", parentOf), "t1", "four levels up");
+    assert.equal(T.findRoot("t7", parentOf), "t1");
+    assert.equal(T.findRoot("x2", parentOf), "x1");
+    assert.equal(T.findRoot("studio/t1d", parentOf), "studio/t1", "an unqualified parent is on the child's machine");
+    assert.equal(T.findRoot("studio/t1m", parentOf), "studio/t1");
+    assert.equal(T.findRoot("ca", parentOf), "ca", "a cycle ends at its smallest address");
+    assert.equal(T.findRoot("cb", parentOf), "ca", "the same from every member");
+    assert.equal(T.findRoot("g2", parentOf), "gone", "a gone parent is where the walk ends");
+    assert.equal(T.findRoot("d8", parentOf), "d0", "eight steps up is allowed");
+    assert.equal(T.findRoot("d9", parentOf), null, "deeper than eight steps is unknown");
+    assert.equal(T.qualifyParent("studio/t1d", "t1"), "studio/t1");
+    assert.equal(T.qualifyParent("studio/t1d", "other/t1"), "other/t1");
+    assert.equal(T.qualifyParent("t2", "t1"), "t1");
+    const fam = (a, b) => T.mentionAllowed("family", node(a), node(b));
+    assert.ok(fam("t2", "t3"), "siblings");
+    assert.ok(fam("t4", "t7"), "cousins, three levels from the root");
+    assert.ok(fam("t1", "t6") && fam("t6", "t1"), "a desk and its great-great-grandchild, both ways");
+    assert.ok(fam("t5", "t3"));
+    assert.ok(!fam("t2", "x2") && !fam("t1", "x1"), "two different trees");
+    assert.ok(fam("studio/t1m", "studio/t1d") && fam("studio/t1m", "studio/t1"), "remote addresses");
+    assert.ok(!fam("studio/t1m", "t2"), "the same short name on another machine is another tree");
+    assert.ok(fam("ca", "cb"), "a cycle still groups its members");
+    assert.ok(!fam("d9", "d7") && !fam("d9", "t1"), "an unknown root allows nothing");
+    assert.ok(!T.mentionAllowed("off", node("t4"), node("t7")), "off stays off");
+    assert.ok(T.mentionAllowed("space", node("t4"), node("t7")), "space includes family");
+    assert.ok(!T.mentionAllowed("family", { address: "t4", parent: "t2", space: "s1" }, { address: "t9", parent: "t8", space: "s1" }), "without roots, only siblings count");
+  }
   const fm = T.makeMessage({ from: "t7", kind: "note", text: "hi @t9", flags: ["@t9: outside office.talk=off", "", ...Array(10).fill("x")], at: 1 });
   assert.equal(fm.flags.length, 8, "at most 8 flags");
   assert.equal(fm.flags[0], "@t9: outside office.talk=off");
@@ -1121,7 +2084,165 @@ console.log("exit ok");
     assert.equal(workingLabel(["Bo", "mentions", "Fen"]), "Bo, mentions and Fen are working");
     assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working");
   }
+  {
+    const { defaultMachine, newSpaceArgs } = await import("../mods/office/spaces-machine.js");
+    const two = [{ name: null, ready: true }, { name: "studio", ready: true }, { name: "lab", ready: false }];
+    assert.equal(defaultMachine(two, "studio"), "studio", "starts on the shown space's machine");
+    assert.equal(defaultMachine(two, null), null, "this computer when the shown space is here");
+    assert.equal(defaultMachine(two, undefined), null);
+    assert.equal(defaultMachine(two, "lab"), null, "a machine that cannot take a space falls back to this computer");
+    assert.equal(defaultMachine(two, "gone"), null, "an unknown machine falls back to this computer");
+    assert.equal(defaultMachine(null, "studio"), null);
+    assert.deepEqual(newSpaceArgs({ name: "  api  ", machine: null, folder: "/Users/you/work" }), { machine: "", name: "api", folder: "/Users/you/work" }, "this computer: empty machine, the folder is sent");
+    assert.deepEqual(newSpaceArgs({ name: "", machine: "studio", folder: "/Users/you/work" }), { machine: "studio" }, "a remote space never gets this computer's folder");
+    assert.deepEqual(newSpaceArgs({ name: "x", machine: "studio" }), { machine: "studio", name: "x" });
+    assert.deepEqual(newSpaceArgs({ name: undefined, machine: undefined, folder: null }), { machine: "" });
+  }
+  {
+    const R = await import("../mods/office/roomsize.js");
+    const { layoutFloor } = await import("../mods/office/place.js");
+    // rowWidths: nothing stored is the default split; stored shares fill the row; the minimum holds.
+    assert.deepEqual(R.rowWidths(1000, [600, 400], [null, null], 224), [600, 400], "nothing stored: the default split");
+    assert.deepEqual(R.rowWidths(1000, [600, 400], [0.25, 0.75], 224), [250, 750], "stored shares fill the row");
+    assert.equal(R.rowWidths(1001, [600, 401], [0.5, 0.5], 224).reduce((a, b) => a + b, 0), 1001, "always sums to the row");
+    assert.deepEqual(R.rowWidths(1000, [500, 500], [0.05, 0.95], 224), [224, 776], "a room never goes under the minimum");
+    const unk = R.rowWidths(1000, [500, 500], [0.6, null], 224);
+    assert.equal(unk[0] + unk[1], 1000);
+    assert.ok(unk[0] > unk[1], "the stored room is wider; the new one takes its share of what is left");
+    assert.deepEqual(R.rowWidths(400, [200, 200], [0.9, 0.1], 224), [200, 200], "a row too narrow for two minimums is the default");
+    // dragRoomEdge: the neighbours trade width, the minimum stops it, others are untouched.
+    assert.deepEqual(R.dragRoomEdge([500, 500, 300], 0, 100, 224), [600, 400, 300]);
+    assert.deepEqual(R.dragRoomEdge([500, 500, 300], 0, 900, 224), [776, 224, 300], "stops at the neighbour's minimum");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, -900, 224), [224, 776], "stops at its own minimum");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 1, 50, 224), [500, 500], "no edge after the last room");
+    // storage
+    assert.deepEqual(R.sharesOf(["a", "b"], [250, 750]), { a: 0.25, b: 0.75 });
+    assert.deepEqual(R.cleanShares({ a: 0.5, b: "x", c: -1, d: 2, "": 0.3 }), { a: 0.5 }, "only fractions in (0, 1]");
+    assert.deepEqual(R.cleanShares(null), {});
+    assert.deepEqual(R.forgetRow({ a: 0.4, b: 0.6, c: 0.5 }, ["a", "b"]), { c: 0.5 }, "reset forgets the row only");
+    assert.equal(Object.keys(R.pruneShares(Object.fromEntries(Array.from({ length: 70 }, (_, i) => ["s" + i, 0.5])), 60)).length, 60);
+    assert.ok("s69" in R.pruneShares(Object.fromEntries(Array.from({ length: 70 }, (_, i) => ["s" + i, 0.5])), 60), "the newest stay");
+    // layoutFloor: edges between neighbours, sizes by space id, reflow, no overlap.
+    const person = (a) => ({ address: a, status: "working" });
+    const groups = [
+      { id: "s1", name: "one", tint: null, people: [person("a1"), person("a2"), person("a3"), person("a4")] },
+      { id: "s2", name: "two", tint: null, people: [person("b1")] },
+      { id: "s3", name: "three", tint: null, people: [person("c1"), person("c2")] },
+    ];
+    const lay = (roomShares, g = groups) => layoutFloor({ width: 1400, height: 700, groups: g, roomShares });
+    const even = lay(null);
+    assert.equal(even.edges.length, 1, "two rooms in a row have one edge (the third is alone in its row)");
+    assert.equal(even.edges[0].row.ids.join(), "s1,s2");
+    const uneven = lay({ s1: 0.3, s2: 0.7 });
+    const w = (scene, id) => scene.rugs.find((r) => r.id === id).w;
+    assert.ok(w(uneven, "s1") < w(even, "s1") && w(uneven, "s2") > w(even, "s2"), "dragged sizes apply by space id");
+    assert.equal(w(uneven, "s1") + w(uneven, "s2") + 10, w(even, "s1") + w(even, "s2") + 10, "the row keeps its total width");
+    // reordered: the same ids keep their sizes
+    const swapped = lay({ s1: 0.3, s2: 0.7 }, [groups[1], groups[0], groups[2]]);
+    assert.ok(Math.abs(w(swapped, "s1") - w(uneven, "s1")) <= 1, "a room keeps its size when the order changes (to the pixel the last room takes up)");
+    // a closed space: the others keep their shares of the row, scaled
+    const closed = lay({ s1: 0.3, s2: 0.7 }, [groups[0], groups[2]]);
+    assert.equal(closed.rugs.length, 2);
+    assert.ok(closed.rugs.every((r) => r.w >= 224), "no room under the minimum");
+    // reflow: every desk stays inside its room, in every split
+    for (const shares of [null, { s1: 0.02, s2: 0.98 }, { s1: 0.98, s2: 0.02 }, { s1: 0.5, s2: 0.5 }]) {
+      const scene = lay(shares);
+      for (const rug of scene.rugs) {
+        assert.ok(rug.w >= 224, "minimum room width");
+        for (const d of rug.desks) assert.ok(d.x >= rug.x && d.x + d.w <= rug.x + rug.w + 1, `desk ${d.address} inside ${rug.id} (${JSON.stringify(shares)})`);
+      }
+      const row = scene.rugs.filter((r) => r.id === "s1" || r.id === "s2").sort((a, b) => a.x - b.x);
+      assert.ok(row[0].x + row[0].w <= row[1].x, "rooms do not overlap");
+    }
+    // per-room minimums: a bridge room with two or more desks keeps its front stations inside
+    assert.deepEqual(R.rowWidths(1000, [500, 500], [0.05, 0.95], [440, 224]), [440, 560], "a room's own minimum holds");
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, -900, [440, 224]), [440, 560]);
+    assert.deepEqual(R.dragRoomEdge([500, 500], 0, 900, [440, 224]), [776, 224]);
+    {
+      const { BRIDGE_MIN_W } = await import("../mods/office/place.js");
+      const four = [{ id: "s1", name: "one", tint: null, people: [person("a1"), person("a2"), person("a3"), person("a4")] }, { id: "s2", name: "two", tint: null, people: [person("b1")] }];
+      const br = layoutFloor({ width: 1400, height: 700, groups: four, arrange: "bridge", roomShares: { s1: 0.05, s2: 0.95 } });
+      const r1 = br.rugs.find((r) => r.id === "s1");
+      assert.ok(r1.w >= BRIDGE_MIN_W, "a bridge room with four desks is at least the bridge minimum");
+      for (const d of r1.desks) assert.ok(d.x >= r1.x && d.x + 164 <= r1.x + r1.w, `bridge desk ${d.address} stays in its room`);
+      assert.equal(br.edges[0].row.minW[0], Math.max(BRIDGE_MIN_W, 224), "the edge carries the room's minimum");
+    }
+    // a narrow floor has one column, so no edges
+    assert.equal(layoutFloor({ width: 760, height: 700, groups, roomShares: { s1: 0.3 } }).edges.length, 0);
+  }
   console.log("threads ok");
+}
+
+// Edge drags (lounge edge, room edges): a drag always ends, wherever the
+// button comes up, and one drag never leaves state behind for the next.
+{
+  const E = await import("../mods/office/edgedrag.js");
+  const fs = await import("node:fs");
+  const down = (x, clicks = 1) => ({ position: { x, y: 10 }, click_count: clicks, button: "left" });
+  const held = (x) => ({ position: { x, y: 10 }, pressed_button: "left" });
+  const free = (x) => ({ position: { x, y: 10 } });
+  const row = { ids: ["s1", "s2"], widths: [500, 500], minW: 224 };
+
+  // down, move, up inside
+  let p = E.pressEdge({ kind: "room", row, i: 0 }, down(100));
+  assert.equal(p.reset, false);
+  assert.deepEqual([p.state.kind, p.state.x, p.state.moved], ["room", 100, false]);
+  let m = E.moveEdge(p.state, held(140));
+  assert.deepEqual([m.dx, m.ended, m.state.moved], [40, false, true], "a held move drags");
+  let r = E.releaseEdge(m.state);
+  assert.deepEqual([r.state, r.ended, r.moved, r.kind], [null, true, true, "room"], "the release ends it");
+  assert.deepEqual(E.releaseEdge(r.state), { state: null, ended: false, moved: false, kind: null }, "a second release is harmless");
+
+  // up outside the floor: no release event reached us, the next move has no button
+  p = E.pressEdge({ kind: "lounge", w: 300 }, down(50));
+  m = E.moveEdge(p.state, held(80));
+  assert.equal(m.dx, 30);
+  const lost = E.moveEdge(m.state, free(200));
+  assert.deepEqual([lost.state, lost.ended, lost.dx, lost.moved], [null, true, null, true], "a move with the button up ends the drag");
+  assert.deepEqual(E.moveEdge(lost.state, held(260)), { state: null, dx: null, ended: false }, "and nothing follows the pointer after");
+
+  // up outside the floor, the window saw the release (on_window_mouse_up)
+  p = E.pressEdge({ kind: "lounge", w: 300 }, down(50));
+  assert.equal(E.releaseEdge(E.moveEdge(p.state, held(400)).state).ended, true);
+
+  // down again after any of those starts fresh, from the new press
+  p = E.pressEdge({ kind: "room", row, i: 0 }, down(700));
+  assert.deepEqual([p.state.x, p.state.moved], [700, false], "a new press starts from its own position");
+  assert.equal(E.moveEdge(p.state, held(690)).dx, -10);
+
+  // a press and release with no move is not a drag
+  p = E.pressEdge({ kind: "room", row, i: 0 }, down(10));
+  assert.deepEqual([E.moveEdge(p.state, held(10)).state.moved, E.releaseEdge(p.state).moved], [false, false]);
+
+  // double-click a room edge: reset, no drag; the lounge edge has no reset
+  assert.deepEqual(E.pressEdge({ kind: "room", row, i: 0 }, down(10, 2)), { state: null, reset: true });
+  assert.equal(E.pressEdge({ kind: "lounge", w: 300 }, down(10, 2)).reset, false);
+  assert.deepEqual(E.pressEdge(null, down(1)), { state: null, reset: false });
+
+  // a resize between drags (the block changed, Herdr's divider moved) is not
+  // an edge drag: with no press there is no state, and moves do nothing
+  assert.deepEqual(E.moveEdge(null, held(500)), { state: null, dx: null, ended: false });
+  assert.equal(E.releaseEdge(null).ended, false);
+
+  // the floor's click after an edge press, in either order with the release
+  assert.equal(E.swallowsEdgeClick(true, null, 1000), true, "click before the window release");
+  assert.equal(E.swallowsEdgeClick(false, 900, 1000), true, "click just after the window release");
+  assert.equal(E.swallowsEdgeClick(false, 100, 5000), false, "a release long ago does not eat a later click");
+  assert.equal(E.swallowsEdgeClick(false, null, 1000), false);
+
+  // The floor wiring: edge grips must not stop the press (Herdr's layout sees
+  // it as it sees any press on a desk), and the drag ends from the window.
+  const draw = fs.readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  for (const marker of ['id("lounge-grip")', "id(`room-grip-"]) {
+    const at = draw.indexOf(marker);
+    assert.ok(at > 0, `${marker} is drawn`);
+    // The grip's own builder chain, up to its line child.
+    const grip = draw.slice(at, draw.indexOf(".child(div().w(2)", at));
+    assert.ok(grip.includes("on_mouse_down") && !grip.includes("stop_propagation"), `${marker}: the press is handled and not stopped`);
+  }
+  assert.ok(/on_window_mouse_up\("left", \(_e, cx\) => view\.endLoungeDrag\(cx\)\)/.test(draw), "a release anywhere ends an edge drag");
+  assert.ok(/on_window_mouse_move\(\(e, cx\) => view\.moveLoungeDrag\(e, cx\)\)/.test(draw), "an edge drag follows moves anywhere in the window");
+  console.log("edge drags ok");
 }
 
 {
@@ -1148,4 +2269,318 @@ console.log("exit ok");
   assert.equal(parseStepCommand("demo-step-x"), undefined);
   assert.equal(parseStepCommand("theme-dark"), undefined);
   console.log("demo steps ok");
+}
+
+// Threads window resize from any side: the opposite sides stay put, the size
+// is clamped, and only left/top handles move the top-left.
+{
+  const { sizedFrom, THREADS_MIN, THREADS_MAX } = await import("../mods/office/winsize.js");
+  const s = (dir) => ({ dir, w: 1000, h: 620, ox: 100, oy: 50 });
+  assert.deepEqual(sizedFrom(s("br"), 40, 30), { w: 1040, h: 650, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("r"), 40, 30), { w: 1040, h: 620, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("b"), 40, 30), { w: 1000, h: 650, x: 100, y: 50 });
+  assert.deepEqual(sizedFrom(s("l"), -40, 30), { w: 1040, h: 620, x: 60, y: 50 });
+  assert.deepEqual(sizedFrom(s("t"), 40, -30), { w: 1000, h: 650, x: 100, y: 20 });
+  assert.deepEqual(sizedFrom(s("tl"), 40, 30), { w: 960, h: 590, x: 140, y: 80 });
+  assert.deepEqual(sizedFrom(s("tr"), 40, 30), { w: 1040, h: 590, x: 100, y: 80 });
+  assert.deepEqual(sizedFrom(s("bl"), 40, 30), { w: 960, h: 650, x: 140, y: 50 });
+  // Clamped at the minimum: the right edge still stays where it was.
+  const small = sizedFrom(s("l"), 900, 0);
+  assert.equal(small.w, THREADS_MIN.w);
+  assert.equal(small.x + small.w, 100 + 1000);
+  const big = sizedFrom(s("t"), 0, -5000);
+  assert.equal(big.h, THREADS_MAX.h);
+  assert.equal(big.y + big.h, 50 + 620);
+  // The Agent Graph window resizes the same way, within its own limits.
+  const { clampGraph, GRAPH_MIN, GRAPH_MAX, GRAPH_DEFAULT } = await import("../mods/office/winsize.js");
+  assert.deepEqual(clampGraph(undefined, undefined), GRAPH_DEFAULT);
+  const gs = (dir) => ({ dir, w: 1200, h: 760, ox: 100, oy: 50 });
+  assert.deepEqual(sizedFrom(gs("br"), 40, 30, clampGraph), { w: 1240, h: 790, x: 100, y: 50 });
+  const gsmall = sizedFrom(gs("tl"), 2000, 2000, clampGraph);
+  assert.deepEqual([gsmall.w, gsmall.h, gsmall.x + gsmall.w, gsmall.y + gsmall.h], [GRAPH_MIN.w, GRAPH_MIN.h, 1300, 810]);
+  assert.equal(sizedFrom(gs("r"), 5000, 0, clampGraph).w, GRAPH_MAX.w);
+  assert.equal(sizedFrom(gs("r"), 1000, 0).w, THREADS_MAX.w, "without a clamp it is the Threads limits");
+}
+
+// The couch spreads its sitters over its width: a wider lounge gives each
+// name more room, and names never reach the neighbour's.
+{
+  const loungers = (n) => [{ id: "s", name: "s", tint: null, people: Array.from({ length: n }, (_, i) => ({ address: `p${i}`, status: "idle" })) }];
+  const couchOf = (loungeW, n) => {
+    const sc = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW });
+    return Object.values(sc.spots).filter((sp) => sp.seat === "couch").sort((a, b) => a.x - b.x);
+  };
+  for (const [w, n] of [[230, 3], [400, 3], [640, 3], [640, 8], [150, 2]]) {
+    const seats = couchOf(w, n);
+    assert.ok(seats.length >= 1, `w=${w} n=${n}`);
+    for (let i = 1; i < seats.length; i += 1) {
+      const gap = seats[i].x - seats[i - 1].x;
+      assert.ok(gap >= 76, `w=${w} n=${n} gap ${gap}`);
+      assert.ok(seats[i].nameW <= gap - 4 && seats[i - 1].nameW <= gap - 4, `w=${w} n=${n} names fit ${gap}`);
+    }
+    for (const sp of seats) assert.ok(sp.nameW >= 48 && sp.nameW <= 104);
+  }
+  assert.ok(couchOf(400, 3)[0].nameW > couchOf(230, 3)[0].nameW, "a wider lounge gives names more room");
+  assert.equal(couchOf(640, 3)[0].nameW, 104, "wide enough: the full 16 characters");
+
+  // Sticky seats: when someone leaves, everyone else keeps their seat
+  // (couch stays couch, coffee stays coffee), at every width.
+  for (const w of [150, 230, 400, 640]) {
+    for (const n of [2, 4, 6, 8]) {
+      const seats = new Map();
+      const before = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW: w, loungeSeats: seats });
+      const kept = new Map(seats);
+      const people = loungers(n)[0].people.slice(1);
+      const after = layoutFloor({ width: 1600, height: 700, groups: [{ id: "s", name: "s", tint: null, people }], loungeW: w, loungeSeats: seats });
+      for (const p of people) {
+        assert.equal(seats.get(p.address), kept.get(p.address), `w=${w} n=${n} ${p.address} seat`);
+        assert.equal(after.spots[p.address].seat, before.spots[p.address].seat, `w=${w} n=${n} ${p.address} stays ${before.spots[p.address].seat}`);
+      }
+    }
+  }
+
+  // Standing with nobody beside them, a name gets the full width.
+  const alone = layoutFloor({ width: 1600, height: 700, groups: loungers(1), loungeW: 230 });
+  assert.equal(alone.spots.p0.nameW, 104);
+  // Names never reach a neighbour's at the same height, anywhere in the lounge.
+  for (const w of [150, 230, 640]) {
+    for (const n of [3, 8, 12]) {
+      const sc = layoutFloor({ width: 1600, height: 700, groups: loungers(n), loungeW: w });
+      const all = Object.values(sc.spots);
+      for (const a of all) for (const b of all) {
+        if (a === b || Math.abs((a.bottom ?? a.y) - (b.bottom ?? b.y)) >= 18) continue;
+        assert.ok(Math.abs(a.x - b.x) >= Math.min(a.nameW, b.nameW) + 4 || a.nameW === 48, `w=${w} n=${n} names touch`);
+      }
+    }
+  }
+}
+
+// Hire's install help: a checked page per known agent, else a web search; only https.
+{
+  const { installHelp, runLine } = await import("../mods/office/installs.js");
+  assert.deepEqual(installHelp({ key: "codex", name: "Codex" }), { url: "https://github.com/openai/codex", page: true });
+  const odd = installHelp({ key: "pig", name: "PiG" });
+  assert.equal(odd.page, false);
+  assert.ok(odd.url.startsWith("https://duckduckgo.com/?q=PiG%20"), odd.url);
+  assert.equal(installHelp({ key: "toString", name: "x" }).page, false, "no prototype keys");
+  assert.equal(runLine({ run: ["codex", "--no-daemon"] }), "codex --no-daemon");
+  assert.equal(runLine({}), "");
+  assert.equal(runLine({ run: ["agent", "--prompt", "be brief", "it's"] }), "agent --prompt 'be brief' 'it'\\''s'");
+  const { agentId } = await import("../mods/office/installs.js");
+  assert.equal(agentId({ key: "codex", name: "Codex" }), "codex");
+  assert.equal(agentId({ name: "Mystery" }), "Mystery", "no key: the name");
+}
+
+// Labels: several per agent, saved as office.labels, and the filter's #words.
+{
+  const L = await import("../mods/office/labels.js");
+  const { matches } = await import("../mods/office/filter.js");
+  // Only letters, numbers, - and _; commas split several; a leading # is fine.
+  assert.deepEqual(L.parseLabels("auth, #UI_2 ,side-project"), { labels: ["auth", "UI_2", "side-project"], bad: [] });
+  assert.deepEqual(L.parseLabels("side project, ok, a.b, naïve"), { labels: ["ok"], bad: ["side project", "a.b", "naïve"] });
+  assert.deepEqual(L.parseLabels(" , "), { labels: [], bad: [] });
+  assert.ok(!L.validLabel("x".repeat(L.LABEL_CHARS + 1)));
+  assert.deepEqual(L.addLabels(["auth"], ["ui", "Auth", "bad label"]), ["auth", "ui"]);
+  assert.equal(L.addLabels([], Array.from({ length: 12 }, (_, i) => `l${i}`)).length, L.LABEL_MAX);
+  // Stored labels are read leniently: older ones with spaces show as one word.
+  assert.deepEqual(L.readLabels({ "office.labels": "auth, UI ,auth,,#infra,side project,a.b" }), ["auth", "UI", "infra", "side-project", "ab"]);
+  assert.deepEqual(L.readLabels(null), []);
+  assert.deepEqual(L.removeLabel(["auth", "UI"], "ui"), ["auth"]);
+  assert.equal(L.labelArg(["a", "b"]), "office.labels=a,b");
+  assert.equal(L.labelArg([]), "office.labels=");
+  assert.equal(L.toggleLabelTerm("bo", "code-review"), "bo #code-review");
+  assert.equal(L.toggleLabelTerm("bo #code-review", "Code-Review"), "bo");
+  assert.deepEqual(L.labelTerms("#auth bo #ui #"), ["auth", "ui"]);
+  const ada = { name: "Ada", status: "working", labels: ["auth", "code-review"] };
+  const bo = { name: "Bo", status: "idle", labels: ["ui"] };
+  assert.ok(matches(ada, "#auth", ""));
+  assert.ok(!matches(bo, "#auth", ""));
+  assert.ok(matches(ada, "#auth #code-review", ""));
+  assert.ok(!matches(ada, "#auth #ui", ""));
+  assert.ok(matches(ada, "#auth ada", ""));
+  assert.ok(!matches(ada, "#auth bo", ""));
+  assert.ok(matches(bo, "ui", ""), "plain words match labels too");
+  assert.ok(matches({ name: "Cy" }, "", ""));
+  assert.ok(matches(ada, "#", "") && matches(bo, "# ", ""), "a bare # (half typed) hides nobody");
+
+  // Desk chips stay within three lines; the rest is a +N chip.
+  const { deskLabelFit } = L;
+  assert.deepEqual(deskLabelFit([]), { shown: 0, more: 0, rows: 0 });
+  assert.deepEqual(deskLabelFit(["auth", "ui"]), { shown: 2, more: 0, rows: 1 });
+  const long = Array.from({ length: 8 }, (_, i) => `a-very-long-label-${i}`);
+  const fit = deskLabelFit(long);
+  assert.ok(fit.rows <= 3 && fit.shown + fit.more === 8 && fit.more > 0, JSON.stringify(fit));
+  const short = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  assert.equal(deskLabelFit(short).more, 0, "eight short labels all fit");
+  for (let n = 0; n <= 8; n += 1) {
+    const f = deskLabelFit(Array.from({ length: n }, (_, i) => `label${i}`));
+    assert.ok(f.rows <= 3 && f.shown + f.more === n, `n=${n} ${JSON.stringify(f)}`);
+  }
+}
+
+// Pan and zoom for the Agent Graph (panzoom.js).
+{
+  const P = await import("../mods/office/panzoom.js");
+  const size = { w: 2000, h: 1000 };
+  const box = { w: 800, h: 500 };
+  assert.equal(P.clampZoom(5), P.ZOOM_MAX);
+  assert.equal(P.clampZoom(0.01), P.ZOOM_MIN);
+  assert.equal(P.clampZoom(NaN), 1);
+  // Views kept for the old top-down layout (no version) read as empty, so the first open fits; a save writes version 2.
+  const oldViews = { embedded: { z: 1, x: 400, y: 300 }, window: { z: 0.5, x: 10, y: 20 } };
+  assert.deepEqual(P.keptViews(oldViews), {});
+  assert.deepEqual(P.keptViews({ v: 1, embedded: { z: 1, x: 1, y: 1 } }), {});
+  assert.deepEqual(P.keptViews(null), {});
+  assert.equal(P.cleanView(P.keptViews(oldViews).embedded), null, "so nothing is restored");
+  const saved = P.withKeptView(oldViews, "embedded", { z: 0.7, x: 5, y: 6 });
+  assert.deepEqual(saved, { v: P.VIEWS_VERSION, embedded: { z: 0.7, x: 5, y: 6 } }, "the old window's place is dropped, not carried over");
+  assert.deepEqual(P.keptViews(P.withKeptView(saved, "window", { z: 1, x: 0, y: 0 })), { v: P.VIEWS_VERSION, embedded: { z: 0.7, x: 5, y: 6 }, window: { z: 1, x: 0, y: 0 } });
+  // Zoom toward a point keeps the layout point under it.
+  const v0 = { z: 1, x: 300, y: 100 };
+  const at = { x: 200, y: 150 };
+  const under = (v) => [(at.x + v.x) / v.z, (at.y + v.y) / v.z];
+  const v1 = P.zoomAt(v0, 1.5, at, size, box);
+  assert.equal(v1.z, 1.5);
+  assert.deepEqual(under(v1).map((n) => Math.round(n)), under(v0).map((n) => Math.round(n)), "the point under the pointer stays put");
+  const v2 = P.zoomAt(v1, 0.5, at, size, box);
+  assert.deepEqual(under(v2).map((n) => Math.round(n)), under(v0).map((n) => Math.round(n)));
+  // Without a point: the middle of the viewport.
+  const mid = P.zoomAt(v0, 2, null, size, box);
+  assert.equal(Math.round((400 + mid.x) / 2), 700);
+  // Pan stays inside the forest: at least KEEP px of it in view on each side.
+  assert.deepEqual(P.clampPan({ z: 1, x: -5000, y: -5000 }, size, box), { z: 1, x: -(800 - P.KEEP), y: -(500 - P.KEEP) });
+  assert.deepEqual(P.clampPan({ z: 1, x: 9000, y: 9000 }, size, box), { z: 1, x: 2000 - P.KEEP, y: 1000 - P.KEEP });
+  assert.deepEqual(P.clampPan({ z: 1, x: 10, y: 20 }, size, box), { z: 1, x: 10, y: 20 });
+  // A tiny forest can still be moved around but never lost.
+  const tiny = P.clampPan({ z: 1, x: 5000, y: 0 }, { w: 30, h: 30 }, box);
+  assert.equal(tiny.x, 0, "all of a small forest stays in view");
+  // Wheel: content follows the fingers; Cmd/Ctrl wheel zooms toward the pointer.
+  assert.deepEqual(P.panBy(v0, 40, -20, size, box), { z: 1, x: 260, y: 120 });
+  assert.ok(P.wheelZoom(v0, -100, at, size, box).z > 1, "wheel up zooms in");
+  assert.ok(P.wheelZoom(v0, 100, at, size, box).z < 1);
+  assert.ok(P.pinchZoom(v0, 0.1, at, size, box).z > 1.09);
+  // Steps for - and +.
+  assert.equal(P.stepZoom(1, 1), 1.1);
+  assert.equal(P.stepZoom(1, -1), 0.9);
+  assert.equal(P.stepZoom(2, 1), 2);
+  assert.equal(P.stepZoom(0.25, -1), 0.25);
+  assert.equal(P.stepZoom(0.8, 1), 0.9);
+  // Fit: the whole forest, never above 100%, centred across, from the top.
+  const fit = P.fitView(size, box);
+  assert.ok(fit.z <= 1 && size.w * fit.z <= box.w && size.h * fit.z <= box.h, JSON.stringify(fit));
+  assert.equal(fit.y, -P.FIT_PAD);
+  assert.ok(Math.abs(-fit.x * 2 + size.w * fit.z - box.w) < 1, "centred across");
+  const small = P.fitView({ w: 300, h: 200 }, box);
+  assert.equal(small.z, 1, "a small forest is not blown up");
+  assert.equal(P.fitView({ w: 100000, h: 100000 }, box).z, P.ZOOM_MIN);
+  // A background drag: moves follow the pointer in view units; a move with the
+  // button up ends it.
+  const press = P.pressPan(v0, { position: { x: 100, y: 100 } });
+  const m1 = P.movePan(press, { position: { x: 160, y: 70 }, pressed_button: "left" }, 2, size, box);
+  assert.deepEqual([m1.view.x, m1.view.y], [270, 115]);
+  assert.ok(m1.drag.moved);
+  const m2 = P.movePan(m1.drag, { position: { x: 170, y: 70 } }, 2, size, box);
+  assert.ok(m2.ended && m2.drag === null);
+  assert.deepEqual(P.movePan(null, {}, 1, size, box), { drag: null, view: null, ended: false });
+  // A new agent (a bigger forest) does not move the view.
+  const kept = P.clampPan(v0, { w: 2400, h: 1300 }, box);
+  assert.deepEqual(kept, { z: 1, x: 300, y: 100 });
+  // The kept view, made safe.
+  assert.equal(P.cleanView({ z: 1, x: NaN, y: 0 }), null);
+  assert.deepEqual(P.cleanView({ z: 9, x: 1, y: 2 }), { z: P.ZOOM_MAX, x: 1, y: 2 });
+}
+
+// Workspace settings: where new hires start (startpath.js).
+{
+  const S = await import("../mods/office/startpath.js");
+  const H = "/Users/you";
+  // parseStartPath
+  assert.deepEqual(S.parseStartPath("", H), { empty: true });
+  assert.deepEqual(S.parseStartPath("   ", H), { empty: true });
+  assert.deepEqual(S.parseStartPath(null, H), { empty: true });
+  assert.deepEqual(S.parseStartPath("~", H), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("~/code/app", H), { path: "/Users/you/code/app" });
+  assert.deepEqual(S.parseStartPath("  ~/code/app/  ", H), { path: "/Users/you/code/app" }, "trimmed, trailing slash dropped");
+  assert.deepEqual(S.parseStartPath("~/", "/Users/you/"), { path: "/Users/you" });
+  assert.deepEqual(S.parseStartPath("'/srv/api'", H), { path: "/srv/api" }, "quotes from a paste are dropped");
+  assert.deepEqual(S.parseStartPath("/srv//api/./x/../y", H), { path: "/srv/api/y" });
+  assert.deepEqual(S.parseStartPath("/../../etc", H), { path: "/etc" });
+  assert.deepEqual(S.parseStartPath("/", H), { path: "/" });
+  assert.ok(S.parseStartPath("code/app", H).error, "a relative path is an error");
+  assert.ok(S.parseStartPath("~other/code", H).error, "~user is not expanded");
+  assert.ok(S.parseStartPath("~/code", null).error, "no home known: ~ cannot expand");
+  assert.deepEqual(S.parseStartPath("~/code", "/home/remote"), { path: "/home/remote/code" }, "~ uses the home of the machine it is for");
+  // stored settings
+  assert.deepEqual(S.cleanStartPaths(undefined), { default: null, spaces: {} });
+  assert.deepEqual(S.cleanStartPaths({ default: "rel", spaces: { a: "/ok", b: "nope", c: 3 } }), { default: null, spaces: { a: "/ok" } }, "only absolute paths are kept");
+  assert.deepEqual(S.cleanStartPaths({ spaces: ["/x"] }), { default: null, spaces: {} });
+  let st = S.withStartPath(null, "default", "/work");
+  st = S.withStartPath(st, "sp1", "/work/api");
+  assert.deepEqual(S.storedStartPaths(st), { default: "/work", spaces: { sp1: "/work/api" } });
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(st, "sp1", null)), { default: "/work" }, "clearing a space drops it");
+  assert.deepEqual(S.storedStartPaths(S.withStartPath(S.withStartPath(st, "sp1", ""), "default", null)), {});
+  assert.deepEqual(S.pruneStartPaths(st, ["sp2"]), { default: "/work", spaces: {} }, "gone spaces are forgotten");
+  assert.deepEqual(S.pruneStartPaths(st, ["sp1"]), { default: "/work", spaces: { sp1: "/work/api" } });
+  const withRemote = S.withStartPath(st, "studio/sp9", "/srv/x");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set()).spaces, { sp1: "/work/api", "studio/sp9": "/srv/x" }, "a machine that is not ready keeps its spaces' entries");
+  assert.deepEqual(S.pruneStartPaths(withRemote, ["sp1"], new Set(["studio"])).spaces, { sp1: "/work/api" }, "a ready machine's gone space is dropped");
+  assert.equal(S.spaceMachine("studio/sp9"), "studio");
+  assert.equal(S.spaceMachine("sp1"), null);
+  // newSpaceId: the space New space made, on its machine
+  assert.equal(S.newSpaceId(["a"], [{ id: "a", machine: null }, { id: "b", machine: null }], null), "b");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], null), null, "not on this computer");
+  assert.equal(S.newSpaceId(["a"], [{ id: "a" }, { id: "studio/c", machine: "studio" }], "studio"), "studio/c");
+  // missingNote: Desktop, Documents and Downloads may be macOS keeping Herdr out
+  assert.equal(S.missingNote("/srv/x", H), "No such folder: /srv/x");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Desktop/app", H)));
+  assert.ok(S.missingNote("/Users/you/Desktop/app", H).startsWith("No such folder: ~/Desktop/app."), "shown with ~");
+  assert.ok(/Full Disk Access/.test(S.missingNote("/Users/you/Downloads", H)));
+  assert.ok(!/Full Disk Access/.test(S.missingNote("/Users/you/Desktopx", H)));
+  assert.equal(S.missingNote("/home/me/Desktop/a", "/home/me", "studio"), "No such folder on studio: ~/Desktop/a", "another machine: no macOS hint");
+  // hireStart: space > default (this computer only) > the space's folder
+  const local = { id: "sp1", folder: "/home/you/proj", machine: null };
+  const other = { id: "sp2", folder: "/home/you/other", machine: null };
+  const remote = { id: "sp3", folder: "/srv/app", machine: "studio" };
+  const remoteHome = { id: "sp4", folder: "", machine: "studio" };
+  assert.deepEqual(S.hireStart(local, null), { folder: "/home/you/proj", from: null }, "nothing set: the space's folder, as before");
+  assert.deepEqual(S.hireStart({ id: "x", folder: "" }, {}), { folder: null, from: null });
+  assert.deepEqual(S.hireStart(local, st), { folder: "/work/api", from: "space" }, "the space's own start path wins");
+  assert.deepEqual(S.hireStart(other, st), { folder: "/work", from: "default" }, "else the default");
+  assert.deepEqual(S.hireStart(remote, st), { folder: "/srv/app", from: null }, "the default is this computer's: a remote space keeps its own folder");
+  assert.deepEqual(S.hireStart(remote, { spaces: { sp3: "/srv/work" } }), { folder: "/srv/work", from: "space" }, "a remote space can have its own start path");
+  assert.deepEqual(S.hireStart(remoteHome, st), { folder: null, from: null }, "remote with no folder: no folder sent, its machine's home");
+  assert.deepEqual(S.hireStart(null, st), { folder: null, from: null }, "no space known: its machine is unknown, so not the default");
+  // withStartFolder
+  assert.deepEqual(S.withStartFolder({ focus: true, space: "sp1", folder: "/home/you/proj" }, local, st), { focus: true, space: "sp1", folder: "/work/api" });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/home/you/other" }, other, null), { focus: true, folder: "/home/you/other" }, "unset: unchanged");
+  assert.deepEqual(S.withStartFolder({ focus: true }, remoteHome, st), { focus: true });
+  assert.deepEqual(S.withStartFolder({ focus: true, folder: "/stale" }, { id: "z", folder: "" }, null), { focus: true }, "no folder known: none sent");
+  // display
+  assert.equal(S.tildePath("/Users/you/code", H), "~/code");
+  assert.equal(S.tildePath("/Users/you", H), "~");
+  assert.equal(S.tildePath("/Users/youx", H), "/Users/youx");
+  assert.equal(S.tildePath("/srv", null), "/srv");
+}
+
+// #62: spaces that touch a hyphen are drawn as no-break spaces, so Geist Mono's
+// ligature cannot swallow them; nothing else changes.
+{
+  const NB = "\u00a0";
+  assert.equal(keepDashSpaces("Shell npm test -- --run login.spec.ts"), `Shell npm test${NB}--${NB}--run login.spec.ts`);
+  assert.equal(keepDashSpaces("git log --oneline -- src"), `git log${NB}--oneline${NB}--${NB}src`);
+  assert.equal(keepDashSpaces("npm test"), "npm test");
+  assert.equal(keepDashSpaces("a - b"), `a${NB}-${NB}b`);
+  assert.equal(keepDashSpaces(""), "");
+  assert.equal(keepDashSpaces(null), "");
+}
+
+// The mod shell has no setTimeout or setInterval: a call would throw where it
+// runs (cx.timer.after / every instead). Comments may name them.
+{
+  const fs = await import("node:fs");
+  const dir = new URL("../mods/office/", import.meta.url);
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    const code = fs.readFileSync(new URL(file, dir), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    assert.ok(!/\bset(Timeout|Interval)\s*\(/.test(code), `${file} uses setTimeout/setInterval`);
+  }
 }

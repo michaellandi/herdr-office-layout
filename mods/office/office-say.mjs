@@ -23,12 +23,13 @@
 //   office-say uninstall-skill [--for ...] [--dry-run]      remove what install-skill wrote
 //
 // Agents should run it through the launcher beside this file,
-// mods/office/office-say, which finds node when it is not on PATH.
+// mods/office/office-say, which finds node and hc when they are not on PATH.
 //
 // @name in the text mentions a terminal: if it is live it joins the thread
 // (this message and later ones reach it), else "no terminal @name" is printed.
 // A mention outside the sender's office.talk label (off, family, space, all;
-// missing is off) still goes through but the message gets a flags entry.
+// missing is Default Talk, family unless Settings changed it) still goes
+// through but the message gets a flags entry.
 //
 // Kinds: ask, question, answer, status, note, result (a result closes the
 // thread). The sender is $HC_TERMINAL_ID when run from a Herdr terminal; --from
@@ -54,7 +55,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
 } from "./threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, needsSteering, SKILL_NAME, THREADS_LABEL, BRIEFED_LABEL } from "./steering.js";
 
@@ -80,6 +81,20 @@ function rpc(method, params) {
 }
 
 const getDoc = (name) => rpc("doc.get", { name });
+
+// Missing office.talk: the Settings default (office.talkDefault), else family.
+const TALK_OK = ["off", "family", "space", "all"];
+function talkDefault() {
+  try {
+    const v = getDoc("office.talkDefault").value;
+    return TALK_OK.includes(v) ? v : "family";
+  } catch {
+    return "family";
+  }
+}
+function talkOf(label) {
+  return TALK_OK.includes(label) ? label : talkDefault();
+}
 
 // Read, change, write back if nobody else wrote in between; retry if they did.
 function update(name, change) {
@@ -191,18 +206,59 @@ function resolve(name) {
   }
 }
 
+// The parent hc reports for a terminal (on its own machine), or null: gone, none or unreadable.
+function parentOf(address) {
+  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  if (r.status !== 0) return null;
+  try {
+    return JSON.parse(r.stdout).parent || null;
+  } catch {
+    return null;
+  }
+}
+
 // A terminal's address, parent, space and talk label, or null if not live.
-function info(name) {
+// With `withRoot`, also its root: the topmost ancestor, read from the
+// office.root label the office wrote, else found by following parents with hc get
+// (up to 8 steps; a terminal with no parent is its own root; null when the
+// tree is deeper). Only the family rule needs it.
+function info(name, withRoot = false) {
   const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
     if (d.state !== "live" || !d.address) return null;
     const l = d.labels || {};
-    return { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: l["office.talk"] };
+    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: talkOf(l["office.talk"]), name: typeof d.name === "string" ? d.name : "" };
+    // The office writes office.root on every terminal it tracks (a promoted helper is its own root,
+    // which only the office, seeing panes, can know); without it (another Herdr client, an older office) walk up.
+    // The label is the desk as this terminal's own core names it (a bare address on a remote machine):
+    // made to name it as seen from here, the same form findRoot gives.
+    if (withRoot) out.root = (l["office.root"] ? qualifyParent(d.address, l["office.root"]) : null) || findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
+    return out;
   } catch {
     return null;
   }
+}
+
+// The display name to keep with something a terminal wrote or joined:
+// { name, helper } for a live terminal that has a name other than its address,
+// else {} (the person, a gone terminal, an unnamed one): nothing is invented.
+function who(address) {
+  if (!address || address === "you") return {};
+  const i = info(address);
+  return i && i.name && i.name !== i.address ? { name: i.name, helper: !!i.parent } : {};
+}
+
+// Remember every name this write can still see: names on messages, and live
+// members (who() is empty for a gone or unnamed terminal).
+function keepNames(thread) {
+  learnNames(thread);
+  for (const m of thread.members || []) {
+    const w = who(m);
+    if (w.name) rememberName(thread, m, w.name, w.helper);
+  }
+  return thread;
 }
 
 // Resolve each @mention; live ones are returned (with the flags for any the
@@ -210,16 +266,16 @@ function info(name) {
 function mentions(text, from) {
   const found = [];
   const flags = [];
-  const sender = from === "you" ? { address: "you" } : info(from) || { address: from };
+  const sender = from === "you" ? { address: "you" } : info(from, true) || { address: from };
   for (const name of parseMentions(text)) {
     if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
-    const t = info(name);
+    const t = info(name, true);
     if (!t) {
       console.log(`no terminal @${name}`);
       continue;
     }
     found.push(t.address);
-    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${["off", "family", "space", "all"].includes(sender.talk) ? sender.talk : "off"}`);
+    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${TALK_OK.includes(sender.talk) ? sender.talk : "off"}`);
   }
   return { found, flags };
 }
@@ -229,6 +285,7 @@ function cmdNew(o) {
   if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
   const id = newId();
   const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
+  keepNames(thread);
   rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
   addToIndex(id);
   console.log(id);
@@ -242,7 +299,8 @@ function cmdSay(o) {
   const text = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\r\n?/g, "\n").trim() : words.join(" ");
   if (!text) throw new Error("empty message");
   const { found, flags } = mentions(text, me(o));
-  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags });
+  const w = who(me(o));
+  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags, ...w });
   let thread = null;
   update(threadDoc(id), (v) => {
     // A deleted thread comes back on its next message, named after its id.
@@ -253,7 +311,10 @@ function cmdSay(o) {
     thread.messages.push(msg);
     if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
     for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
-    return thread;
+    // Keep names for every member still live, and any name a message already
+    // carries, so they survive the terminal.
+    if (w.name) rememberName(thread, msg.from, w.name, w.helper);
+    return keepNames(thread);
   });
   addToIndex(id);
   for (const line of deliver(thread, msg, o, found)) console.log(line);
@@ -270,7 +331,7 @@ function cmdRename(o) {
     thread = renameThread(t, words.join(" "), by);
     if (!thread) throw new Error("the new topic is empty");
     if (!thread.members.includes(by)) thread.members.push(by);
-    return thread;
+    return keepNames(thread);
   });
   // The index holds ids only, so the thread stays listed; add it back if it was missing.
   update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
@@ -289,7 +350,7 @@ function cmdOwner(o) {
     if (!t) throw new Error(`no thread ${id}`);
     thread = setOwner(t, owner, by);
     if (!thread.members.includes(by)) thread.members.push(by);
-    return thread;
+    return keepNames(thread);
   });
   console.log(`${id} is now owned by ${owner}`);
   for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
@@ -310,7 +371,7 @@ function cmdShow(o) {
     const t = readThread(getDoc(threadDoc(tid)).value);
     if (!t) continue;
     console.log(`${t.id}  [${threadState(t)}]  ${t.topic}  (${t.members.join(", ")})`);
-    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}`);
+    if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}${m.flags ? `  [flagged: ${m.flags.join("; ")}]` : ""}`);
   }
 }
 
@@ -372,8 +433,9 @@ function cmdDemoClear() {
 }
 
 // Can this shell reach Threads? Run by the agent itself, from its own shell
-// tool, so it tests what matters: node, $HC_TERMINAL_ID, hc on PATH, the core
-// reachable past any sandbox, documents readable, its own terminal live. The
+// tool, so it tests what matters: node, $HC_TERMINAL_ID, hc (PATH, or HC_BIN
+// from the launcher), the core reachable past any sandbox, documents
+// readable, its own terminal live. The
 // result goes on its terminal as the office.threads label, which the card
 // shows ("works" or "failed: why"); a check that cannot reach hc at all
 // cannot write the label, and the card keeps saying "not checked".

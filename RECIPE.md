@@ -50,7 +50,7 @@ Every agent has one home desk. The desk number sticks for that terminal in that 
 - A notice line (collision, head ≥ 90%, same question, idle with uncommitted files) focuses the agent it names. Clicking it advances to the next notice.
 - **Standup** lists idle agents. It types only when sending is on.
 - Moves animate with `.transition("left")` and `.transition("top")` over 900ms, ease-in-out. Flourishes are `.loop` (bob, bounce, steam, "z"). A 2s timer updates the punch clock. Git and `hc read` run about every 30s.
-- `send` is a prop on the floor block, default `false`. Off: Y / N / S only focus the agent. On: Y and N send the keys read off the screen (see README, "Answering for you") through `hc keys`; S opens a field and sends the text plus a newline through `hc send`. Standup sends that same line to at most 12 idle terminals.
+- `send` is a switch in the ◐ menu, kept in the shared document `office.send` and seeded once from the floor block's `send` prop, default `false`. Off: Y / N / S only focus the agent. On: Y and N send the keys read off the screen (see README, "Answering for you") through `hc keys`; S opens a field and sends the text plus a newline through `hc send`. Standup sends that same line to at most 12 idle terminals.
 
 ## Built from
 

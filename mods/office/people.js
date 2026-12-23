@@ -2,9 +2,12 @@
 // `cwd` and `machine` stay on the object for git and for notice grouping.
 // Draw code uses `dir`, the last segment, and must not print `cwd`.
 
+import { readLabels } from "./labels.js";
 import { officeStatus, clockStatus } from "./theme.js";
 import { dirBase, sanitize } from "./text.js";
 import { castByIndex } from "./identity.js";
+import { orderHelpers, helperRank } from "./helperorder.js";
+import { childrenOf, descendants, subtreeRank } from "./subtree.js";
 
 // What a person is called: the pane name someone gave them (`pane.rename`,
 // the card's Rename), else their cast name. Stored by Herdr, so every client
@@ -69,22 +72,30 @@ export function withShells(agents, panes, spaces) {
 // Sub-agents: live terminals another terminal started with `hc run`. They have
 // no pane, so agents() and panes() never give them a desk; they sit with the
 // desk of whoever started them. Returns parent address -> helpers, at most
-// `max` each, in start order.
-export function helpersByParent(terminals, panes, max = 3) {
-  const paned = new Set((panes || []).map((p) => p && p.terminal).filter(Boolean));
-  const out = new Map();
-  for (const t of terminals || []) {
-    if (!t || !t.parent || !t.address || paned.has(t.address)) continue;
-    if (t.state && t.state !== "live") continue;
-    const parent = String(t.parent);
-    if (!out.has(parent)) out.set(parent, []);
-    const list = out.get(parent);
-    if (list.length < max) list.push({ address: t.address, parent, name: t.name || null, status: t.status || null, program: t.program || null });
+// `max` each, most active first (helperorder.js), so the ones cut off are the
+// least active. A helper's rank is that of the most active agent in its
+// subtree. `commandOf(address)`, if given, says what a helper runs.
+export function helpersByParent(terminals, panes, max = 3, commandOf = null) {
+  const out = childrenOf(terminals, panes);
+  // A helper stands for its subtree: ranked by the most active agent below it
+  // (subtree.js), and carries how many agents are below it.
+  const all = new Map(out);
+  for (const [parent, list] of out) {
+    for (const h of list) {
+      h.below = descendants(all, h.address).length;
+      // What a more active agent below it makes it look like on the floor.
+      const own = helperRank(h, commandOf ? commandOf(h.address) : null);
+      const sub = subtreeRank(h, all, commandOf);
+      h.lift = sub < own && sub < 2 ? ["blocked", "working"][sub] : null;
+    }
+    const rank = (h) => subtreeRank(h, all, commandOf);
+    out.set(parent, orderHelpers(list, commandOf, rank).slice(0, max));
   }
   return out;
 }
 
-export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, heads, commands, now }) {
+export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, heads, commands, now, terminals }) {
+  const termByAddress = new Map((terminals || []).filter((t) => t && t.address).map((t) => [t.address, t]));
   const spaceById = new Map((spaces || []).map((s) => [s.id, s]));
   const paneByTerminal = new Map();
   for (const pane of panes || []) {
@@ -123,6 +134,9 @@ export function buildPeople({ agents, spaces, panes, casts, seats, since, dirt, 
       machine: space ? space.machine ?? null : null,
       tab: agent.tab,
       tabName: agent.tab_name || "",
+      // How many panes its tab has: alone, its name and the tab's go together.
+      tabPanes: ((space?.tabs || []).find((t) => t.id === agent.tab) || {}).panes ?? 1,
+      labels: readLabels(termByAddress.get(agent.address)?.labels),
       programName: agent.program?.name || "",
       programKey: agent.program?.key || "",
       icon: agent.program?.icon || null,

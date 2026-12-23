@@ -2,11 +2,14 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, props, layout, window as osWindow } from "herdr";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home } from "herdr";
+import { START_DOC, hireStart, tildePath, cleanStartPaths } from "./startpath.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
+import { installHelp, runLine, agentId } from "./installs.js";
+import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
-import { truncate, formatDuration, safeId, dirBase, fnv } from "./text.js";
+import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv, keepDashSpaces } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
 import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
@@ -14,12 +17,16 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, MAX_LIMIT, inForce } from "./permissions.js";
+import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
-import { threadState } from "./threads.js";
+import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel } from "./working.js";
+import { descendants, layoutTree } from "./subtree.js";
+import { tokenId } from "./lookkey.js";
+import { budgetWords } from "./graph-layout.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
@@ -40,6 +47,31 @@ function themeButton(view) {
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// Settings, right of the look menu: the office's behaviour switches
+// (drawSettings). Icon only, the same skinned key as the look menu. Not on
+// the demo floor, which has no switches.
+function settingsButton(view) {
+  const gear = "mods/office/gear.svg";
+  return skinKey(h_flex().id("settings-switch").tooltip("Settings").on_click((_e, cx) => view.openSettings(cx)), {},
+    (sk) => [svg(gear).size(13).text_color(sk.ink)],
+    (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft)));
+}
+
+// The view button, right before the theme dropdown: it names where a click
+// takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
+// in the Graph view (graph.js, shared "office.view"). Same skinned key as the
+// theme button; no caret and no popup, there are only two views.
+function viewButton() {
+  const toGraph = viewNow() === "office";
+  const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
+  const label = toGraph ? "Graph" : "Office";
+  return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
+    (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
+    (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
+      .child(svg(icon).size(12).text_color(C.soft))
+      .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
+}
+
 function desksButton(view) {
   const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
   return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
@@ -55,7 +87,9 @@ export function drawHeader(view) {
     .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
     .child(spaceButton(view))
     .child(div().flex_1())
+    .child(viewButton())
     .child(themeButton(view))
+    .when(shared("office.demo") !== true, (el) => el.child(settingsButton(view)))
     .child(desksButton(view))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
@@ -63,9 +97,11 @@ export function drawHeader(view) {
 // One button, the shown space, opening a list of every space.
 function spaceButton(view) {
   const active = spaces().find((s) => s.active);
-  const name = truncate(active?.name || "space", 20);
+  const full = active?.name || "space";
+  const name = truncate(full, 20);
   const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
-  return skinKey(h_flex().id("space-switch").on_click(() => view.openSpaces()), { on: true, px: 10 },
+  // A long name is cut short, with the whole name on hover.
+  return skinKey(h_flex().id("space-switch").flex_none().when(name !== full, (el) => el.tooltip(full)).on_click(() => view.openSpaces()), { on: true, px: 10 },
     (sk) => [skinText(sk, name, "xs", 700), skinText(sk, more, "xs", 500)],
     (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
@@ -82,37 +118,61 @@ export function drawSpaces(view) {
       .bg(space.active ? C.chip : "#00000000")
       .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
-      .child(div().size(7).rounded(4).bg(st ? st.fg : C.faint))
-      .child(div().flex_1().text_size(ts("sm")).font_weight(space.active ? 700 : 500).text_color(C.ink).child(truncate(space.name || "space", 22)))
-      .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex().items_center().justify_center().rounded(4)
-        .text_size(ts("xs")).text_color(C.dim).cursor_pointer().hover((s) => s.bg(C.hover).text_color(C.ink))
+      .child(div().size(7).flex_none().rounded(4).bg(st ? st.fg : C.faint))
+      // The name takes what the row has left and is cut with "…" (the full
+      // name on hover); the dot, gear, archive and key keep their places.
+      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink))
+      // Its settings: name and start folder for new hires.
+      .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex_none().flex().items_center().justify_center().rounded(4)
+        .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
-        .child("✎")))
+        .child(svg("mods/office/gear.svg").size(13).text_color(C.dim))))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
-      .child(div().w(18).text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
+      .child(div().w(18).flex_none().text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
-  const add = stop(h_flex().id("new-space").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+  const add = stop(h_flex().id("new-space").flex_none().h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
     .on_click(() => view.newSpace())
-    .child(div().w(7).text_size(ts("sm")).text_color(C.good).child("+"))
+    .child(div().w(7).flex_none().text_size(ts("sm")).text_color(C.good).child("+"))
     .child(div().flex_1().text_size(ts("sm")).font_weight(600).text_color(C.good).child("New space"))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(props()?.folder ? dirBase(props().folder) || "" : "")));
   const now = Date.now();
   const live = new Map(spaces().map((sp) => [sp.id, sp]));
   const kept = archive.filter((e) => live.has(e.id));
   const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
-    .child(div().flex_1().text_size(ts("sm")).text_color(C.soft).child(truncate(live.get(entry.id).name || entry.name || "space", 16)))
+    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
     .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
-  return v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
-    .children(rows)
-    .child(div().h(1).mx(4).my(2).bg(C.line))
+  // A long list (props.tall: main.js openSpaces gave the popup a height)
+  // scrolls inside the card, with New space always in view.
+  const tall = props()?.tall === true;
+  const list = (id, children, maxH) => !tall
+    ? v_flex().id(id).w_full().gap(2).children(children)
+    : div().id(id).when(!maxH, (el) => el.flex_1().min_h(0)).when(!!maxH, (el) => el.flex_none().max_h(maxH))
+      .overflow_y_scrollbar().child(v_flex().w_full().gap(2).children(children));
+  const card = v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .when(tall, (el) => el.max_h_full())
+    .child(list("spaces-list", rows))
+    .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
     .child(add)
     .when(archivedRows.length > 0, (el) => el
-      .child(div().h(1).mx(4).my(2).bg(C.line))
-      .child(div().px(10).pt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
-      .children(archivedRows));
+      .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
+      .child(div().flex_none().px(10).pt(2).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`ARCHIVED · deleted after ${ARCHIVE_DAYS} days`))
+      .child(list("archived-list", archivedRows, 140)));
+  if (!tall) return card;
+  // The popup is taller than a short card: a click below it closes the menu,
+  // as a click outside would.
+  return v_flex().id("office-spaces-popup").size_full().on_click(() => view.closePicker())
+    .child(stop(card));
+}
+
+// A space's name in a picker row: it fills what is left and ends in "…" when
+// it does not fit, with the full name as its tooltip.
+function spaceName(id, name, weight, color) {
+  return div().id(id).flex_1().min_w(0).truncate().text_size(ts("sm")).font_weight(weight).text_color(color)
+    .when(textWidth(name) > 18, (el) => el.tooltip(name))
+    .child(name);
 }
 
 // A small text button inside a picker row; the row's own click is stopped.
@@ -145,6 +205,97 @@ export function drawThemes(view) {
   return v_flex().id("office-themes").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows)
     .child(div().h(1).mx(4).my(2).bg(C.line))
     .child(div().px(10).py(4).text_size(ts("xs")).text_color(C.dim).child("Add your own in office-themes/"));
+}
+
+// Settings (the header's gear): how the office behaves, in groups. The
+// looks stay in the ◐ menu. Everything here is kept in shared documents
+// (settings.js, permissions.js, startpath.js), so moving the controls changed
+// nothing stored.
+export function drawSettings(view) {
+  const head = (text) => div().px(10).pt(4).pb(1).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text.toUpperCase());
+  const line = () => div().h(1).mx(4).my(2).bg(C.line);
+  return v_flex().id("office-settings").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(head("Answers"))
+    .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
+    .child(line())
+    .child(head("Hiring"))
+    .child(hireLimitRow(view))
+    .child(hireStartRow(view))
+    .child(hireDefaultRow(view))
+    .child(talkDefaultRow(view))
+    .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
+    .child(line())
+    .child(head("Folders"))
+    .child(defaultStartRow(view));
+}
+
+// The helper limit (permissions.js maxLimit): the most any card may allow,
+// and what a new card starts with (startMax). Rows that open their small
+// form (drawHireLimit).
+function numberRow(id, title, hint, n, open) {
+  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => open())
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(`${n}`)));
+}
+
+function hireLimitRow(view) {
+  return numberRow("hire-limit", "Helper limit", "The most any card may allow", maxLimit(), () => view.openHireLimit("limit"));
+}
+
+function hireStartRow(view) {
+  return numberRow("hire-start", "New cards allow", "Helpers a new card starts with", startMax(), () => view.openHireLimit("start"));
+}
+
+const HIRE_WORD = { off: "Off", helpers: "Helpers" };
+const TALK_WORD = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+
+function choiceRow(id, title, hint, word, open) {
+  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => open())
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(word)));
+}
+
+function hireDefaultRow(view) {
+  return choiceRow("hire-default", "Default Hire", "Hire switch a new card starts with", HIRE_WORD[hireDefault()] || hireDefault(), () => view.openHireLimit("hire"));
+}
+
+function talkDefaultRow(view) {
+  return choiceRow("talk-default", "Default Talk", "Talk switch a new card starts with", TALK_WORD[talkDefault()] || talkDefault(), () => view.openHireLimit("talk"));
+}
+
+// The default start folder for new hires (startpath.js), this computer only, in Settings:
+// a row that opens its small form (drawSpaceSettings with no space).
+function defaultStartRow(view) {
+  const saved = cleanStartPaths(shared(START_DOC)).default;
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  return stop(h_flex().id("default-start").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => view.openSpaceSettings(null))
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
+    .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
+}
+
+// A labelled on/off row in Settings; the choice is kept in shared documents (settings.js).
+function switchRow(view, which, label, hint, on) {
+  return stop(h_flex().id(`switch-${which}`).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click((_e, cx) => view.setSwitch(which, cx))
+    .child(v_flex().flex_1().gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(label))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
+      .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
 }
 
 export function drawDesks(view) {
@@ -288,7 +439,9 @@ function threadsButton(view) {
 // Who wrote a message: a desk's own person when it is one of the floor's
 // terminals, otherwise a stable pick from the cast, so a name always has the
 // same face. "you" is the person.
-function speaker(name) {
+// `saved` is the name kept when the message was written ({ name, helper } from
+// savedName): used when the terminal is gone, so a finished helper keeps its name.
+function speaker(name, saved = null) {
   if (name === "you") return { label: "you", plain: "you", art: null };
   const casts = shared("office.cast") || {};
   const known = agents().find((a) => a.address === name);
@@ -304,7 +457,27 @@ function speaker(name) {
     const plain = String(term.name || name);
     return { label: term.parent ? `Helper: ${plain}` : plain, plain, art: `${cast.id}-sit` };
   }
+  if (saved && saved.name) return { label: savedLabel(saved, name), plain: saved.name, art: `${cast.id}-sit` };
   return { label: name, plain: name, art: `${cast.id}-sit` };
+}
+
+// Live desk or terminal for a member, or null when it is gone.
+function liveMember(address) {
+  if (!address || address === "you") return null;
+  const casts = shared("office.cast") || {};
+  const known = agents().find((a) => a.address === address);
+  if (known) return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
+  const term = terminals().find((t) => t && t.address === address);
+  if (!term) return null;
+  return { name: String(term.name || ""), helper: !!term.parent };
+}
+
+// The participant line under a thread title and on its list row: names, not
+// addresses, helpers grouped, and "+N" when there are many, with the full
+// list as the tooltip.
+function threadParticipants(thread) {
+  const people = (thread?.members || []).map((m) => memberName(thread, m, liveMember(m)));
+  return participantsLine(people);
 }
 
 function ago(at) {
@@ -318,13 +491,14 @@ function ago(at) {
 function threadRow(t, on, view) {
   const look = threadLook(t);
   const last = t.messages[t.messages.length - 1];
+  const who = threadParticipants(t);
   return stop(v_flex().id(`thread-${safeId(t.id)}`).w_full().p(8).gap(3).rounded(8).cursor_pointer()
     .bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
     .on_click((_e, cx) => view.pickThread(t.id, cx))
     .child(h_flex().gap(6).items_center()
       .child(div().size(7).flex_none().rounded(4).bg(look.color()))
       .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
-    .child(div().pl(13).truncate().text_size(ts("xs")).text_color(C.dim).child(t.members.map((m) => speaker(m).label).join(", ")))
+    .child(div().id(`thread-who-${safeId(t.id)}`).pl(13).truncate().text_size(ts("xs")).text_color(C.dim).tooltip(who.full).child(who.text))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
       .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
@@ -542,7 +716,7 @@ function messageBubble(view, m, i, thread) {
   if (consoleFrame()) return consoleRow(view, m, i, thread);
   if (neon()) return neonRow(view, m, i, thread);
   if (crt()) return crtRow(view, m, i, thread);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const isResult = m.kind === "result";
   const resultColor = m.state === "failed" ? C.bad : m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg;
   return h_flex().id(`msg-${i}`).w_full().gap(6).items_start()
@@ -605,7 +779,7 @@ function bracketTag(m) {
 function crtRow(view, m, i, thread) {
   const mine = m.from === "you";
   const amber = bar(0);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
   const word = m.failed === true ? "NOT SENT" : m.kind === "result" && m.state && m.state !== "done" ? `RESULT · ${String(m.state).toUpperCase()}` : String(m.kind || "note").toUpperCase();
   return v_flex().id(`msg-${i}`).w_full().gap(3).pl(8).py(2).border_l(2).border_color(alpha(amber, mine ? "cc" : "55"))
@@ -625,7 +799,7 @@ function crtRow(view, m, i, thread) {
 function neonRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const name = `// ${truncate(String(who.plain || who.label), 22).toUpperCase()}`;
   const inner = v_flex().relative().min_w(0).gap(4).px(9).py(8).border(1).border_color(col)
     .child(h_flex().gap(8).items_center().pr(8)
@@ -649,9 +823,9 @@ function neonRow(view, m, i, thread) {
 function consoleRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
-  const who = speaker(m.from);
+  const who = speaker(m.from, savedName(thread, m));
   const term = mine ? null : terminals().find((t) => t && t.address === m.from);
-  const helper = !!(term && term.parent);
+  const helper = term ? !!term.parent : m.helper === true;
   // The name bar: the plain name in uppercase, a small "helper" tag after it.
   const name = h_flex().flex_none().max_w(180).h(22).px(8).gap(5).items_center().bg(col)
     .when(!mine, (el) => el.rounded_tl(12))
@@ -682,32 +856,68 @@ function consoleRow(view, m, i, thread) {
 }
 
 // The Threads dialog: every conversation on the left, the chosen one on the right.
-// The dialog is a window the person can drag; this draws it plus a grip in the
-// bottom-right corner that resizes it. While dragging, an outline and a readout
-// show the size it will take on release (the window itself is reopened then;
-// Herdr has no live resize, and an outline larger than the window is clipped).
+// The dialog is a window the person can drag; this draws it plus handles on
+// all four sides and corners that resize it (the left and top ones move its
+// top-left too). While dragging, an outline and a readout show the size it
+// will take on release (the window itself is reopened then; Herdr has no live
+// resize, and an outline larger than the window is clipped).
+const EDGE = 6;
+const CORNER = 14;
+function sizeHandle(view, dir, box, cursor) {
+  return cursor(box(div().id(`threads-size-${dir}`).absolute()))
+    .on_mouse_down("left", (e, cx) => {
+      cx.stop_propagation();
+      view.startSizing(e, cx, dir);
+    });
+}
+
 export function drawThreads(view) {
-  const to = view.sizing?.to;
-  return div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+  return resizable(view, div().id("office-threads-root").relative().size_full().rounded(10).border(consoleFrame() ? 0 : 1).border_color(C.line).overflow_hidden()
+    .child(threadsBody(view)));
+}
+
+// The resize handles on a window's root (the Threads pop-out and the Agent
+// Graph window): every edge and corner, the outline and readout while
+// dragging, and the ◢ grip. The view's startSizing / moveSizing / endSizing
+// (main.js) do the rest: on release the window reopens at the new size.
+export function resizable(view, root) {
+  const s = view.sizing;
+  const to = s?.to;
+  const handles = [
+    sizeHandle(view, "t", (el) => el.top(0).left(CORNER).right(CORNER).h(EDGE), (el) => el.cursor_ns_resize()),
+    sizeHandle(view, "b", (el) => el.bottom(0).left(CORNER).right(CORNER).h(EDGE), (el) => el.cursor_ns_resize()),
+    sizeHandle(view, "l", (el) => el.left(0).top(CORNER).bottom(CORNER).w(EDGE), (el) => el.cursor_ew_resize()),
+    sizeHandle(view, "r", (el) => el.right(0).top(CORNER).bottom(CORNER).w(EDGE), (el) => el.cursor_ew_resize()),
+    sizeHandle(view, "tl", (el) => el.top(0).left(0).size(CORNER), (el) => el.cursor_nwse_resize()),
+    sizeHandle(view, "tr", (el) => el.top(0).right(0).size(CORNER), (el) => el.cursor_nesw_resize()),
+    sizeHandle(view, "bl", (el) => el.bottom(0).left(0).size(CORNER), (el) => el.cursor_nesw_resize()),
+  ];
+  return root
     .on_window_mouse_move((e, cx) => view.moveSizing(e, cx))
     .on_window_mouse_up("left", () => view.endSizing())
-    .child(threadsBody(view))
-    .when(!!to, (el) => el.child(div().absolute().top(0).left(0).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
+    // The outline sits where the window will be: shifted left or up when a
+    // left or top handle grows it (that part is clipped until release).
+    .when(!!to, (el) => el.child(div().absolute().top(to.y - s.oy).left(to.x - s.ox).w(to.w).h(to.h).rounded(10).border(2).border_color(statusOf("working").fg)))
     .when(!!to, (el) => el.child(div().absolute().bottom(34).right(12).px(6).py(2).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.ink).child(`${to.w} × ${to.h}`)))
+    .children(handles)
     .child(div().id("threads-grip").absolute().bottom(0).right(0).w(22).h(22).flex().items_end().justify_end().cursor_nwse_resize()
-      .tooltip("Drag to resize")
+      .tooltip("Drag any edge or corner to resize")
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
-        view.startSizing(e, cx);
+        view.startSizing(e, cx, "br");
       })
       .child(div().pr(5).pb(2).text_size(ts("sm")).text_color(C.dim).child("◢")));
 }
 
-// Who an @ can name: the thread's members first, then every other live
-// terminal. Read from Herdr's own lists; nothing is run.
-// What to show dimmed after a name: an agent's tab, a helper's parent
-// ("of Bo"), else the address.
+// Who an @ can name: live terminals only (a removed helper that is still a
+// thread member reaches nobody; its saved name still shows in messages), the
+// thread's live members first, then everyone else. Within each group a helper
+// follows its parent. Read from Herdr's own lists; nothing is run.
+// The dimmed hint is the same kind of thing for every row: a helper says
+// "helper of <parent>", anything else its tab, else its address.
 function mentionHint(address) {
+  const term = terminals().find((t) => t && t.address === address);
+  if (term && term.parent) return `helper of ${speaker(String(term.parent)).plain}`;
   const agent = agents().find((a) => a.address === address);
   if (agent && agent.tab_name) return String(agent.tab_name);
   const pane = panes().find((p) => p.terminal === address);
@@ -717,25 +927,27 @@ function mentionHint(address) {
       if (tab && tab.name) return String(tab.name);
     }
   }
-  const term = terminals().find((t) => t && t.address === address);
-  if (term && term.parent) return `of ${speaker(String(term.parent)).plain}`;
   return address;
 }
 
 export function mentionCandidates(thread) {
-  const out = [];
-  const seen = new Set();
+  const live = [];
   const add = (address) => {
-    if (!address || address === "you" || seen.has(address)) return;
-    seen.add(address);
-    const who = speaker(address);
-    out.push({ address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) });
+    if (address && address !== "you" && !live.includes(address)) live.push(address);
   };
-  for (const m of thread?.members || []) add(m);
   for (const a of agents()) add(a.address);
   for (const p of panes()) if (p.terminal) add(p.terminal);
   for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
-  return out;
+  const parentOf = (a) => {
+    const t = terminals().find((x) => x && x.address === a);
+    return t && t.parent ? String(t.parent) : null;
+  };
+  const members = (thread?.members || []).filter((m) => live.includes(m));
+  const order = [...helpersAfterParents(members, parentOf), ...helpersAfterParents(live.filter((a) => !members.includes(a)), parentOf)];
+  return order.map((address) => {
+    const who = speaker(address, savedName(thread, address));
+    return { address, label: who.label, name: who.plain.trim().replace(/\s+/g, "-"), hint: mentionHint(address) };
+  });
 }
 
 function mentionMenu(view, input) {
@@ -743,7 +955,10 @@ function mentionMenu(view, input) {
   if (!mt || !mt.items.length || (mt.input || view.threadInput) !== input) return null;
   return v_flex().id("mention-menu").w_full().max_h(180).overflow_y_scrollbar().p(4).gap(1).rounded(8).bg(C.card).border(1).border_color(C.line)
     .children(mt.items.map((it, i) => h_flex().id(`mention-${i}`).on_mouse_down("left", (_e, cx) => { view.menuPress = Date.now(); cx.stop_propagation(); }).px(8).h(24).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(i === mt.sel ? C.pick : "#00000000").hover((x) => x.bg(i === mt.sel ? C.pick : C.hover))
+      .border(1).border_color("#00000000")
+      .relative()
+      .when(i === mt.sel, (x) => x.bg(C.pick).border_color(C.accent).child(div().absolute().left(0).top(0).bottom(0).w(3).rounded_l(6).bg(C.accent)))
+      .when(i !== mt.sel, (x) => x.hover((y) => y.border_color(C.soft)))
       .on_click((_e, cx) => view.acceptMention(i, cx))
       .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(it.label, 24)))
       .child(div().flex_1().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(it.hint || it.address))));
@@ -773,7 +988,7 @@ function newThreadForm(view) {
     .child(formLabel("First message (optional)"))
     .child(stop(div().child(fieldLook(Textarea.new(view.newFirst).id("new-first").py(6)))))
     .when(!!f.note, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed|^Nobody|^Give/.test(f.note) ? C.bad : C.dim).child(f.note)))
-    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("The send prop is off: the first message is saved, not typed into anyone.")))
+    .when(shared("office.allowSend") !== true, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("Answer for me is off (◐ menu): the first message is saved, not typed into anyone.")))
     .child(h_flex().gap(8)
       .child(key("new-start", "Start", C.accent, C.accentInk, (cx) => view.startNewThread(cx)))
       .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));
@@ -881,7 +1096,8 @@ const headButton = (id, label, tip, action) => skinKey(div().id(id).tooltip(tip)
   (sk) => [skinText(sk, label.toUpperCase(), "sm", 800)],
   (el) => el.px(6).cursor_pointer().text_size(label.length > 1 ? ts("sm") : ts("lg")).text_color(C.dim).child(label));
 
-// Same footprint as the × beside it, with a drawn icon instead of a glyph.
+// A header key with a drawn icon (+, pop-out, dock, close): the same footprint
+// as headButton, so a row of them lines up.
 const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).on_click((_e, cx) => action(cx)), { under: C.bg },
   (sk) => [svg(icon).size(14).text_color(sk.ink)],
   (el) => el.px(6).h(22).flex().items_center().cursor_pointer().child(svg(icon).size(16).text_color(C.dim)));
@@ -909,7 +1125,12 @@ function threadTitle(view, chosen) {
     .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
 }
 
-const threadMeta = (chosen) => div().text_size(ts("xs")).text_color(C.dim).child(`${chosen.members.map((m) => speaker(m).label).join(", ")} · started ${ago(chosen.created)} · ${chosen.id}`);
+const threadMeta = (chosen) => {
+  const line = threadParticipants(chosen);
+  return div().id("thread-meta").w_full().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim)
+    .tooltip(`${line.full} · started ${ago(chosen.created)} · ${chosen.id}`)
+    .child(`${line.text} · started ${ago(chosen.created)} · ${chosen.id}`);
+};
 
 // The bottom padding is a last child of its own, not padding on the box:
 // scroll_to_item reveals a child, so scrolling to this spacer reaches the
@@ -1085,7 +1306,7 @@ function threadsBody(view) {
   const chosen = view.withPending(chosenThread(view, list));
   const right = [
     ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
-    headButton("threads-close", "×", "Close", () => view.closeHire()),
+    iconButton("threads-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
   const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view)], right, body });
   if (view.newForm) return frame(newThreadForm(view));
@@ -1113,6 +1334,8 @@ export function drawThreadsDocked(view) {
   const list = threadsShared();
   const chosen = view.withPending(list.find((t) => t.id === view.dockedId()) || null);
   const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
+  // Puts the column away, as the rail's Threads button does.
+  const close = () => iconButton("threads-dock-close", "mods/office/close.svg", "Close", () => view.closeThreadsDock());
   if (!chosen) {
     const body = view.newForm
       ? newThreadForm(view)
@@ -1120,7 +1343,7 @@ export function drawThreadsDocked(view) {
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
         : EMPTY_THREADS();
-    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout()], body, narrow: true });
+    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout(), close()], body, narrow: true });
   }
   view.followNewest(chosen);
   const look = threadLook(chosen);
@@ -1130,7 +1353,7 @@ export function drawThreadsDocked(view) {
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!consoleFrame()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()))
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
       .child(threadMeta(chosen));
     return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
   }
@@ -1140,7 +1363,7 @@ export function drawThreadsDocked(view) {
       .child(threadMeta(chosen)))
     .children(messagesArea(view, chosen))
     .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
 }
 
 // ----------------------------------------------------------------------------
@@ -1306,12 +1529,22 @@ function permMarks(view, address) {
   return `${p.hire !== "off" ? " +" : ""}${p.talk !== "off" ? " ⇄" : ""}${outside ? " ?" : ""}`;
 }
 
-function nameTag(person, selected, view) {
+// `room`: in the lounge, how wide the tag may be before it reaches the
+// neighbour's (place.js nameW). There the text is smaller and cut to fit; the
+// full name is in the tooltip.
+function nameTag(person, selected, view, room = null) {
   const st = statusOf(person.status);
-  return div().px(8).h(18).flex().items_center().rounded(9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
+  const marks = permMarks(view, person.address);
+  const small = Number.isFinite(room);
+  // About 5.4px a character at 9px bold, after the padding and border.
+  const chars = small ? Math.max(4, Math.floor((room - 12) / 5.4) - marks.length) : 16;
+  const text = truncate(person.name, Math.min(16, chars));
+  return div().px(small ? 5 : 8).h(small ? 15 : 18).flex().items_center().rounded(small ? 8 : 9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
     .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : st.fg)
-    .text_size(11).font_weight(700).text_color(selected ? C.ink : C.soft)
-    .child(truncate(person.name, 16) + permMarks(view, person.address));
+    .text_size(small ? 9 : 11).font_weight(700).text_color(selected ? C.ink : C.soft)
+    .when(small, (el) => el.max_w(room).overflow_hidden())
+    .when(small && text !== person.name, (el) => el.id(`name-${safeId(person.address)}`).tooltip(person.name))
+    .child(text + marks);
 }
 
 function wavingArm(person, id) {
@@ -1360,7 +1593,8 @@ function personToken(person, spot, model, view) {
   // A walk: as long as the distance needs at a stroll, after a small delay
   // of their own (see walkFor), the same for both axes so the path is straight.
   const pace = { duration: spot.walk ? spot.walk.dur : 900, delay: spot.walk ? spot.walk.delay : 0, easing: "ease-in-out" };
-  const card = v_flex().id(spot.bottom != null ? `whoin-${id}` : `who-${id}`)
+  const look = view.lookKey;
+  const card = v_flex().id(tokenId(spot.bottom != null ? `whoin-${id}` : `who-${id}`, look))
     .w(108).items_center().cursor_pointer()
     // Seated people are part of their desk: pressing them drags it too.
     .when(seated, (el) => el
@@ -1372,12 +1606,12 @@ function personToken(person, spot, model, view) {
     // Just the name off the desk: the tab name is already under their desk
     // (deskArt), and seated people have both there instead.
     .when(!seated, (el) => el
-      .child(nameTag(person, model.selected?.address === person.address, view)));
+      .child(nameTag(person, model.selected?.address === person.address, view, lounging ? spot.nameW ?? 72 : null)));
   // Lounge spots are measured up from the floor's bottom. "bottom" cannot be
   // animated, so the token sits on the bottom edge and is lifted by a
   // relative top offset, which can.
   if (spot.bottom != null) {
-    return div().id(`who-${id}`).absolute().left(spot.x).bottom(0).w(108)
+    return div().id(tokenId(`who-${id}`, look)).absolute().left(spot.x).bottom(0).w(108)
       .transition("left", pace)
       .child(card.relative().top(-spot.bottom).transition("top", pace));
   }
@@ -1456,7 +1690,7 @@ function monitorText(person, id) {
   }
   if (person.status === "working" && person.command) {
     return v_flex()
-      .child(mono(div()).font_weight(700).text_color(C.ink).child(centered(person.command)))
+      .child(mono(div()).font_weight(700).text_color(C.ink).child(centered(keepDashSpaces(person.command))))
       .child(mono(div().id(`chug-${id}`)).text_color(st.fg).frames(chugFrames(), FRAME_MS));
   }
   return v_flex()
@@ -1474,14 +1708,37 @@ function monitorText(person, id) {
 // started them, spread across it, up to three side by side. Busy (its
 // agent says working, or it runs a command; a plain command reports no
 // status) bobs; a ! means it needs you; otherwise it dozes, faded. What each
-// one runs is in the agent's card. Clicking one opens it there.
+// one runs is in the agent's card. Clicking one shows its live terminal, with
+// its card on top (drawHelperView). Most active first (helperorder.js).
 // Three across the whole desk front, 64px apart so their labels have room;
 // more show as +N on the last label.
 const HELPERS_SHOWN = 3;
 
 function helperState(helper) {
-  const st = officeStatus(helper.status);
+  // Stands for its subtree: a working or blocked agent below lifts it.
+  const st = helper.lift === "blocked" ? "blocked" : officeStatus(helper.status);
+  if (helper.lift === "working" && st !== "working") return { st, busy: true };
   return { st, busy: st === "working" || (!!helper.command && st !== "blocked" && st !== "done") };
+}
+
+// A small tree icon and the count of agents below this helper (its helpers,
+// and theirs). The icon is drawn by the mod (below.svg), not a font glyph, so
+// no digit or letter can be mistaken for it; it reads as "has helpers". "+N"
+// stays for hidden helpers only (the name strip under the third helper). A
+// solid pill on the sprite's lower-right edge, in the frame's own colours:
+// only a corner of the sprite is under it (never the face), and it stays clear
+// of the desk's props and monitor. The first helper starts 3 px in and the pill
+// grows to the right, so nothing is cut at the room's left.
+function belowBadge(n) {
+  const f = frameOf()?.frame || null;
+  let ink = C.bg;
+  let base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(5).bg(C.ink);
+  if (f === "neon") { ink = bar(1); base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).border(1).border_color(bar(1)).bg(C.bg); }
+  else if (f === "crt") { ink = bar(0); base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(2).border(1).border_color(bar(0)).bg("#000000"); }
+  else if (f === "console") { ink = "#000000"; base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(5).bg(bar(0)); }
+  return base.tooltip(`${n} agent${n === 1 ? "" : "s"} below it`)
+    .child(svg("mods/office/below.svg").size(7).text_color(ink))
+    .child(div().flex_none().font_family(MONO).text_size(8).font_weight(800).text_color(ink).whitespace_nowrap().child(String(n)));
 }
 
 function helperBlob(helper, i, view, more = 0) {
@@ -1496,7 +1753,7 @@ function helperBlob(helper, i, view, more = 0) {
   // what it runs.
   const label = helper.title || helper.command || "";
   return stop(div().id(`helper-${id}`).absolute().left(3 + i * 64).w(30).h(34).cursor_pointer()
-    .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(helper.parent, helper.address, cx); })
+    .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(helper.address, cx); })
     // Busy and idle are placed the same way (a loop) so they line up exactly;
     // idle just breathes slowly instead of bobbing.
     .loop("top", busy ? { from: top, to: top - 3, period: 480 + i * 70 } : { from: top - 1, to: top - 2, period: 3200 })
@@ -1506,7 +1763,8 @@ function helperBlob(helper, i, view, more = 0) {
     .when(!!label, (el) => el.child(div().absolute().top(33).left(-15).w(60).flex().justify_center()
       .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
-        .child(truncate(label, more > 0 ? 6 : 10) + (more > 0 ? ` +${more}` : "")))))
+        .child(keepDashSpaces(truncate(label, more > 0 ? 6 : 10)) + (more > 0 ? ` +${more}` : "")))))
+    .when(helper.below > 0, (el) => el.child(belowBadge(helper.below)))
     .when(st === "blocked", (el) => el.child(div().absolute().top(-12).left(11).text_size(12).font_weight(800).text_color(statusOf("blocked").fg).child("!")))
     // Started against its parent's permissions: a red ring and a tag.
     .when(!!helper.notAllowed, (el) => el
@@ -1532,7 +1790,13 @@ function deskArt(desk, person, view, helpers = [], space = null) {
   // tactical station in the slot of its long rail.
   const readout = desk.role === "tactical" ? { left: 28, top: 23, w: 108 } : { left: 32, top: 55, w: 100 };
   const themedMonitor = !!monitorPic && !flat;
-  return div().id(`desk-${id}`).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(128).cursor_pointer()
+  // Labels get their own lines under the name (three at most, then "+N"):
+  // the name moves up a little and the desk grows to hold them, up to the
+  // slot's height (148), so they never reach the desk below.
+  const tagRows = deskLabelFit(typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || []).rows;
+  const nameTop = tagRows >= 3 ? 79 : tagRows === 2 ? 86 : 93;
+  const deskH = Math.min(148, Math.max(128, nameTop + 20 + tagRows * 15 + 4));
+  return div().id(tokenId(`desk-${id}`, view.lookKey)).absolute().left(desk.x + 4).top(desk.y + 4).w(164).h(deskH).cursor_pointer()
     // Desks slide to their new seat after a drop.
     .transition("left", { duration: 260, easing: "ease-in-out" })
     .transition("top", { duration: 260, easing: "ease-in-out" })
@@ -1550,7 +1814,7 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
-    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(148).rounded(12)
+    .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(Math.min(deskH + 20, 162)).rounded(12)
       .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : C.faint)
       .bg(person.focused ? "#e0a15a12" : "#00000000")))
     // A theme's own monitor (a CRT, a slim console display) is drawn around
@@ -1588,10 +1852,36 @@ function deskArt(desk, person, view, helpers = [], space = null) {
       .child(div().absolute().left(64).top(63).w(28).h(2).rounded(1).bg("#5a4630")))
     .children(helpers.slice(0, HELPERS_SHOWN).map((helper, i) => helperBlob(helper, i, view,
       i === HELPERS_SHOWN - 1 ? Math.max(0, helpers.length - HELPERS_SHOWN) : 0)))
-    // Name and tab at the bottom of the (taller) desk card.
-    .child(v_flex().absolute().left(0).top(93).w(164).items_center().pb(4)
+    // Name, then tab and labels on one line, at the bottom of the desk card.
+    .child(v_flex().absolute().left(0).top(nameTop).w(164).items_center().pb(4)
       .child(nameTag(person, false, view))
-      .when(!!person.tabName, (row) => row.child(div().text_size(9).text_color(C.dim).child(truncate(person.tabName, 20)))));
+      .child(deskTags(person, view, id)));
+}
+
+// Under a desk's name: its labels (the tab is not shown for now, see issue
+// #44), wrapping onto up to three lines inside the desk's slot; what does not
+// fit is a "+N" chip that opens the card, where all of them are. A chip
+// filters the floor to that label, as on the card.
+function deskTags(person, view, id) {
+  const labels = typeof view.labelsOf === "function" ? view.labelsOf(person) : person.labels || [];
+  const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+  const on = new Set(labelTerms(query));
+  const fit = deskLabelFit(labels);
+  return v_flex().items_center().gap(2).w(160)
+    .when(labels.length > 0, (col) => col.child(h_flex().flex_wrap().justify_center().gap(3).w(160)
+      .children(labels.slice(0, fit.shown).map((label) => {
+        const k = labelKey(label);
+        const lit = on.has(k);
+        return stop(div().id(`desk-label-${id}-${safeId(k)}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
+          .bg(lit ? C.accent : C.chip).text_size(8).text_color(lit ? C.accentInk : C.soft)
+          .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
+          .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
+          .child(`#${truncate(label, 14)}`));
+      }))
+      .when(fit.more > 0, (row) => row.child(stop(div().id(`desk-label-more-${id}`).px(4).h(12).flex().items_center().rounded(6).cursor_pointer()
+        .bg(C.chip).text_size(8).text_color(C.soft).tooltip(labels.slice(fit.shown).map((l) => `#${l}`).join(" "))
+        .on_click((_e, cx) => { cx.stop_propagation(); view.focusAgent(person.address, cx, true); })
+        .child(`+${fit.more}`))))));
 }
 
 
@@ -1614,8 +1904,8 @@ function cardClose(view) {
     (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
 }
 
-function cardFrame(view, body) {
-  return div().absolute().right(12).top(12).bottom(12).w(268)
+function cardFrame(view, body, top = 12) {
+  return div().absolute().right(12).top(top).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
       .child(div().id("office-detail").w_full().rounded(12)
         .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
@@ -1632,63 +1922,363 @@ const helperPose = (h) => (h.status === "blocked" ? "hand" : helperBusy(h) ? "ty
 const helperWord = (h) => (h.status === "blocked" ? "NEEDS YOU" : helperBusy(h) ? "BUSY" : statusOf(h.status).label);
 const helperColor = (h) => (h.status === "blocked" ? statusOf("blocked").fg : helperBusy(h) ? statusOf("working").fg : C.dim);
 
-// The helpers section of an agent's card: one row each; a row drills in.
-function helperRows(helpers, view) {
-  return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`helpers · ${helpers.length}`))
-    .children(helpers.map((h) => stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
+// One row of a helper tree, built like a person on the floor: its sprite, its
+// name, what it is doing (BUSY, NEEDS YOU, DONE, IDLE, SHELL for a plain
+// terminal) and for how long, a chevron at the right. Nesting is drawn as
+// thin connector lines (e.guides, subtree.js layoutTree) plus the indent, and
+// a row whose parent is not the row above says "of <parent>". A click shows
+// that helper's own window (drawHelperView).
+const TREE_ROW_PX = 24;
+const TREE_HEAD_PX = 18;
+const TREE_GUT = 14;
+
+function treeRow(e, view, mono = false, narrow = false) {
+  const f = frameOf()?.frame || null;
+  const line = f ? alpha(bar(0), "99") : C.dim;
+  const hover = f ? alpha(bar(0), "26") : C.chip;
+  const word = helperWord(e);
+  const depth = e.guides.length;
+  const lines = [];
+  e.guides.forEach((g, i) => {
+    const x = 4 + TREE_GUT * i + 7;
+    if (g === "pass") lines.push(div().absolute().left(x).top(0).w(1).h(TREE_ROW_PX).bg(line));
+    else if (g === "tee" || g === "elbow") {
+      lines.push(div().absolute().left(x).top(0).w(1).h(g === "tee" ? TREE_ROW_PX : TREE_ROW_PX / 2).bg(line));
+      lines.push(div().absolute().left(x).top(TREE_ROW_PX / 2).w(TREE_GUT - 5).h(1).bg(line));
+    }
+  });
+  const nameText = truncate(e.name, narrow ? 12 : 16);
+  return stop(h_flex().id(`trow-${safeId(e.address)}`).relative().w_full().h(TREE_ROW_PX).flex_none().pl(4 + TREE_GUT * depth + 3).pr(6).gap(6).items_center().rounded(4).cursor_pointer()
+    .hover((x) => x.bg(hover))
+    .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(e.address, cx); })
+    .children(lines)
+    .child(image(art(`${e.cast}-${helperPose(e)}`)).flex_none().w(14).h(17))
+    .child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(C.ink).when(mono, (el) => el.font_family(MONO)).child(mono ? nameText.toUpperCase() : nameText))
+    .when(!!e.ofName && !narrow, (el) => el.child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(mono, (x) => x.font_family(MONO)).child(mono ? `OF ${truncate(e.ofName, 10).toUpperCase()}` : `of ${truncate(e.ofName, 10)}`)))
+    .child(div().flex_1().min_w(0))
+    .child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).font_weight(700).text_color(helperColor(e)).when(mono, (el) => el.font_family(MONO)).child(word))
+    .when(!narrow, (el) => el.child(div().flex_none().w(34).flex().justify_end().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(mono, (x) => x.font_family(MONO)).child(e.forText || "")))
+    .child(div().flex_none().text_size(ts("md")).text_color(C.soft).child("›")));
+}
+
+// Entries for treeRow from a depth-first list of { address, depth, parent, name,
+// cast, status, command, forText }.
+function treeEntries(list, rootAddress) {
+  const names = new Map(list.map((e) => [e.address, e.name]));
+  return layoutTree(list).map((e) => ({ ...e, ofName: e.of && e.of !== rootAddress ? names.get(e.of) || e.of : null }));
+}
+
+// Below this many rows the whole tree shows in the card; above it only the
+// first level does, each row saying how many are below it.
+const CARD_TREE_ROWS = 8;
+
+// The helpers section of an agent's card: one row each; a row shows that
+// helper's terminal and card (drawHelperView). What is below a helper hangs
+// under it, indented, while the tree is short.
+function helperRows(helpers, view, byParent = null, ownerName = "") {
+  const below = (h) => (byParent ? descendants(byParent, h.address) : []);
+  const total = helpers.length + helpers.reduce((n, h) => n + below(h).length, 0);
+  const open = total <= CARD_TREE_ROWS;
+  const rows = [];
+  for (const h of helpers) {
+    const sub = below(h);
+    rows.push(stop(h_flex().id(`hrow-${safeId(h.address)}`).h(30).px(4).gap(8).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(C.chip))
-      .on_click((_e, cx) => { cx.stop_propagation(); view.openHelper(h.parent, h.address, cx); })
+      .on_click((_e, cx) => { cx.stop_propagation(); view.showHelper(h.address, cx); })
       .child(image(art(`${h.cast}-${helperPose(h)}`)).w(18).h(22))
       .child(v_flex().flex_1()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(truncate(h.name, 20)))
-        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child(h.command ? truncate(h.command, 22) : "—")))
+        .child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(C.soft).child((h.command ? keepDashSpaces(truncate(h.command, open || !sub.length ? 22 : 14)) : "—") + (!open && sub.length ? `  +${sub.length} below` : ""))))
       .child(v_flex().items_end()
         .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h)))
         .child(div().text_size(ts("xs")).text_color(C.dim).child(formatDuration(h.statusMs) || "0s")))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child("›")))));
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("›"))));
+    if (open) {
+      const list = sub.map(({ node, depth }) => ({ ...node, depth, forText: formatDuration(node.statusMs) || "0s" }));
+      for (const e of treeEntries(list, h.address)) rows.push(treeRow(e, view));
+    }
+  }
+  return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`${ownerName ? `helpers of ${truncate(ownerName, 16)}` : "helpers"} · ${helpers.length}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
+    .children(rows);
 }
 
-// One helper's own card, reached from its parent's. ← goes back.
-function helperCard(parent, h, model, view) {
-  const id = safeId(h.address);
-  return cardShell()
-    .child(h_flex().items_center().gap(8)
-      .child(skinKey(div().id("detail-back").on_click((_e, cx) => { cx.stop_propagation(); view.back(cx); }), { under: C.card, px: 6 },
-        (sk) => [skinText(sk, "←", "sm", 700)],
-        (el) => el.px(4).cursor_pointer().text_color(C.soft).child("←")))
-      .child(image(art(`${h.cast}-${helperPose(h)}`)).w(30).h(36))
-      .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(h.name, 18)))
-        .child(div().text_size(ts("xs")).font_weight(700).text_color(helperColor(h)).child(helperWord(h))))
-      .child(cardClose(view)))
-    .child(line("helper of", parent.name))
-    .child(line("status", `${helperWord(h)} for ${formatDuration(h.statusMs) || "0s"}`))
-    .child(line("program", h.programName || "—"))
-    .child(line("running", h.command || "—"))
-    .when(!!h.notAllowed, (el) => el.child(v_flex().gap(4).mt(2).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
-      .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4").child(`Started against the rules: ${h.notAllowed}.`))
-      .child(h_flex().gap(6)
-        .child(wideKey(`allow-${id}`, "Allow this one", C.good, (cx) => view.allowHelper(h.address, cx)))
-        .child(wideKey(`deny-${id}`, "End it", C.bad, (cx) => view.endHelper(h.address, cx))))))
-    .when(h.status === "blocked", (el) => el.child(askBlock(h, model, view, id)))
-    .child(h_flex().mt(4).gap(6)
-      .child(wideKey(`peek-${id}`, "Peek at terminal", C.soft, () => view.peekHelper(h.address)))
-      .child(wideKey(`promote-${id}`, "Promote to desk", C.good, (cx) => view.promoteHelper(h.address, cx))))
-    .child(view.ending === h.address
-      ? h_flex().gap(6).items_center()
-        .child(wideKey(`end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(h.address, cx)))
-        .child(wideKey(`end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)))
-      : h_flex().child(wideKey(`end-${id}`, "End", C.bad, (cx) => view.endHelper(h.address, cx))))
-    .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
+// A helper's window: its card on top of its live terminal, shown at once by
+// a click on the helper (main.js showHelper). Herdr can show a terminal in a
+// window overlay with a layout (as its peek does): a block for this mod
+// (role "helper") over a terminal block. The window is over the layout, so
+// closing it leaves the layout as it was. The layout itself is painted in
+// the theme's frame colours (the mod draws only the card part), so the frame
+// runs on around the terminal. The card's height is the block's: keep the
+// content inside HELPER_CARD_PX at K.
+const HELPER_CARD_PX = 80;
+
+function helperViewLook() {
+  const f = frameOf()?.frame || null;
+  if (f === "console") return { bg: C.bg, border: null, term: null, pad: 6, gap: 6 };
+  if (f === "neon") return { bg: C.bg, border: bar(0), term: alpha(bar(0), "66"), pad: 6, gap: 6 };
+  if (f === "crt") return { bg: C.bg, border: alpha(bar(0), "99"), term: alpha(bar(0), "55"), pad: 6, gap: 6 };
+  return { bg: C.card, border: C.line, term: null, pad: 0, gap: 0 };
+}
+
+// What is below a helper, for its window: the floor publishes the addresses
+// (depth first, with depth and parent), the status is read live here. At most
+// WINDOW_TREE_ROWS rows, then a "+N more" line.
+const WINDOW_TREE_ROWS = 5;
+
+function windowTree(address) {
+  const infos = shared("office.helpers") || {};
+  const list = (infos[address] && infos[address].below) || [];
+  const live = new Map(terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
+  const out = [];
+  for (const { address: a, depth, parent } of list) {
+    const t = live.get(a);
+    const info = infos[a];
+    if (!t || !info) continue;
+    // A terminal with no agent status is a plain shell (the floor says so too).
+    const status = t.status ? officeStatus(t.status) : "shell";
+    const ms = info.since && info.sinceStatus === status ? Date.now() - info.since : null;
+    out.push({
+      address: a, depth, parent, status, command: info.command || null,
+      cast: info.cast || castByIndex(castIndex(a)).id,
+      name: info.name || t.name || t.program?.name || a,
+      forText: ms != null ? formatDuration(ms) || "0s" : "",
+    });
+  }
+  return out;
+}
+
+// The rows the window shows, with its "+N more" line counted as one.
+export function helperTreeSize(address) {
+  const n = windowTree(address).length;
+  return n ? Math.min(n, WINDOW_TREE_ROWS) + (n > WINDOW_TREE_ROWS ? 1 : 0) : 0;
+}
+
+// The tree's height in the card block, in the block's own (unscaled) pixels:
+// the mod draws everything at K, so the rows are K times their nominal size.
+function treeBlockPx(address) {
+  const n = windowTree(address).length;
+  if (!n) return 0;
+  const rows = Math.min(n, WINDOW_TREE_ROWS);
+  return Math.ceil((TREE_HEAD_PX + rows * TREE_ROW_PX + (n > WINDOW_TREE_ROWS ? TREE_HEAD_PX : 0) + 10) * K);
+}
+
+// The extra height of the switches row, in the block's own pixels (the mod
+// draws at K).
+function permsBlockPx(address, narrow = false) {
+  const info = (shared("office.helpers") || {})[address];
+  if (!info) return 0;
+  const t = terminals().find((x) => x && x.address === address);
+  const msg = info.notAllowed || (t && t.status === "blocked" && info.ask) ? (narrow ? 2 * MSG_ROW_PX : MSG_ROW_PX) + 2 : 0;
+  // In a narrow window the switches take two lines, and the buttons a row of their own.
+  const perms = info.perms ? (narrow ? 2 * PERMS_ROW_PX + 4 : PERMS_ROW_PX + 4) : 0;
+  return Math.ceil((perms + msg + (narrow ? NARROW_BUTTONS_PX : 0)) * K);
+}
+
+// What the window's height depends on; the window is reopened in place when
+// this changes (tree rows, the switches row appearing).
+export function helperShape(address, narrow = false) {
+  return `${helperTreeSize(address)}:${permsBlockPx(address, narrow)}`;
+}
+
+function windowTreeView(view, mono, narrow = false) {
+  const all = windowTree(view.helperAddress);
+  if (!all.length) return null;
+  const shown = all.length > WINDOW_TREE_ROWS ? all.slice(0, WINDOW_TREE_ROWS) : all;
+  const owner = ((shared("office.helpers") || {})[view.helperAddress] || {}).name || view.helperAddress;
+  const head = `Helpers of ${truncate(owner, 20)} · ${all.length}`;
+  return v_flex().w_full().flex_none().mt(2).pt(2).border_t(1).border_color(C.line)
+    .child(h_flex().h(TREE_HEAD_PX).items_center().px(4).text_size(ts("xs")).font_weight(700).text_color(C.dim).when(mono, (el) => el.font_family(MONO)).child(mono ? head.toUpperCase() : head))
+    .children(treeEntries(shown, view.helperAddress).map((e) => treeRow(e, view, mono, narrow)))
+    .when(all.length > shown.length, (el) => el.child(div().h(TREE_HEAD_PX).pl(8).text_size(ts("xs")).text_color(C.dim).when(mono, (x) => x.font_family(MONO)).child(`+${all.length - shown.length} more helpers below`)));
+}
+
+export function openHelperView(address, narrow = false) {
+  const look = helperViewLook();
+  const term = { type: "block", content: { terminal: address } };
+  if (look.term) term.border = { width: 1, color: look.term };
+  const root = {
+    type: "column",
+    resizable: false,
+    background: look.bg,
+    shadow: "lg",
+    padding: look.pad,
+    gap: look.gap,
+    children: [
+      { type: "block", size: { px: HELPER_CARD_PX + treeBlockPx(address) + permsBlockPx(address, narrow) }, content: { mod: "office", props: { role: "helper", terminal: address, narrow } } },
+      term,
+    ],
+  };
+  if (look.border) root.border = { width: 1, color: look.border };
+  // A narrow app window (the least Herdr allows is 480 px) gets nearly all of its width: a share of 0.62 would leave 300 px.
+  return openOverlay({ kind: "window", key: "office-helper", width: narrow ? 0.96 : 0.62, height: narrow ? 0.75 : 0.6, frame: "none", layout: root });
+}
+
+// What the card says: the floor's published entry (name, look, parent, what
+// it runs, permissions) and the terminal's live status.
+function helperViewData(view) {
+  const address = view.helperAddress;
+  const info = (shared("office.helpers") || {})[address] || {};
+  const t = terminals().find((x) => x && x.address === address) || null;
+  const h = {
+    address,
+    status: t && !t.status ? "shell" : officeStatus(t ? t.status : null),
+    command: info.command || null,
+    cast: info.cast || castByIndex(castIndex(address)).id,
+    name: info.name || (t && (t.name || t.program?.name)) || address,
+  };
+  const meta = [];
+  // A message (not allowed, or what it asks) gets a line of its own under the
+  // title: beside the buttons it was squeezed down to a few letters.
+  let msg = null;
+  if (info.notAllowed) msg = { text: `Not allowed: ${info.notAllowed}`, color: C.bad };
+  else if (h.status === "blocked" && info.ask) msg = { text: info.ask, color: statusOf("blocked").fg };
+  meta.push({ k: "helper of", text: info.parentName || (t && t.parent) || "—" });
+  meta.push({ k: "branch", text: view.helperBranch || "—" });
+  if (h.command && !(h.status === "blocked" && info.ask)) meta.push({ k: "running", text: h.command });
+  const ms = info.since && info.sinceStatus === h.status ? Date.now() - info.since : null;
+  return { h, info, meta, msg, word: helperWord(h), color: helperColor(h), forText: ms != null ? formatDuration(ms) || "0s" : null };
+}
+
+const PERMS_ROW_PX = 24;
+const MSG_ROW_PX = 16;
+const NARROW_BUTTONS_PX = 30;
+
+// A helper's own switches, on its window: what it may do comes from the tree
+// above it ("Inherited from <desk>"), and this card only narrows, so only the
+// choices at or below the inherited ones are offered.
+function helperViewPerms(view, d, narrow = false) {
+  const perms = d.info.perms;
+  const ceiling = d.info.ceiling;
+  if (!perms || !ceiling) return null;
+  const f = frameOf()?.frame || null;
+  const hireWord = { off: "Off", helpers: "Helpers" };
+  const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+  const hireOpts = HIRE.filter((o) => HIRE.indexOf(o) <= HIRE.indexOf(ceiling.hire));
+  const talkOpts = TALK.filter((o) => TALK.indexOf(o) <= TALK.indexOf(ceiling.talk));
+  const maxTop = Math.min(maxLimit(), ceiling.max);
+  const id = safeId(d.h.address);
+  const ask = (change) => view.askHelperPerm(d.h.address, change);
+  const from = `Inherited from ${truncate(d.info.from || "its desk", 20)}`;
+  const label = (text) => div().flex_none().text_size(ts("xs")).text_color(C.dim).when(!!f, (el) => el.font_family(MONO)).child(f ? text.toUpperCase() : text);
+  const step = (sid, text, to) => stop(div().id(`${sid}-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).border(1).border_color(C.line).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
+    .on_click((_e, cx) => { cx.stop_propagation(); ask({ max: to }); }).child(text));
+  const inherited = div().flex_none().text_size(ts("xs")).font_weight(700).text_color(C.good).when(!!f, (el) => el.font_family(MONO)).child(f ? from.toUpperCase() : from);
+  const hireEls = [
+    label("hire"),
+    div().flex_none().child(choices(`hv-hire-${id}`, hireOpts, perms.hire, (o) => hireWord[o], (o) => ask({ hire: o }))),
+  ];
+  const maxEl = perms.hire !== "off" ? h_flex().gap(3).items_center()
+    .child(step("hv-max-dn", "−", Math.max(1, perms.max - 1)))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${perms.max}`))
+    .when(perms.max < maxTop, (x) => x.child(step("hv-max-up", "+", Math.min(maxTop, perms.max + 1)))) : null;
+  const talkEls = [
+    label("talk"),
+    div().flex_none().child(choices(`hv-talk-${id}`, talkOpts, perms.talk, (o) => talkWord[o], (o) => ask({ talk: o }))),
+  ];
+  const line = () => h_flex().w_full().h(PERMS_ROW_PX).flex_none().gap(8).items_center().overflow_hidden();
+  if (narrow) {
+    return v_flex().w_full().flex_none()
+      .child(line().child(inherited).children(hireEls).when(!!maxEl, (el) => el.child(maxEl)))
+      .child(line().children(talkEls));
+  }
+  return line().child(inherited).children(hireEls).when(!!maxEl, (el) => el.child(maxEl)).children(talkEls);
+}
+
+function helperViewButtons(view, d) {
+  const id = safeId(d.h.address);
+  const keys = [];
+  if (d.info.notAllowed) keys.push(wideKey(`hv-allow-${id}`, "Allow this one", C.good, (cx) => view.askAllowHelper(d.h.address, cx)));
+  if (view.ending === d.h.address) {
+    keys.push(wideKey(`hv-end-ok-${id}`, "End it (stops and removes)", C.bad, (cx) => view.endHelper(d.h.address, cx)));
+    keys.push(wideKey(`hv-end-no-${id}`, "Cancel", C.dim, (cx) => view.cancelEnd(cx)));
+  } else {
+    keys.push(wideKey(`hv-promote-${id}`, "Promote to desk", C.good, (cx) => view.promoteHelper(d.h.address, cx)));
+    keys.push(wideKey(`hv-end-${id}`, "End", C.bad, (cx) => view.endHelper(d.h.address, cx)));
+  }
+  keys.push(skinKey(div().id("hv-close").tooltip("Close").on_click((_e, cx) => { cx.stop_propagation(); view.closeHelperView(); }), { under: neon() ? C.card : C.bg, px: 7, h: 20 },
+    (sk) => [skinText(sk, "×", "md", 700)],
+    (el) => el.px(6).cursor_pointer().text_size(ts("lg")).text_color(C.dim).child("×")));
+  return h_flex().flex_none().gap(6).items_center().children(keys);
+}
+
+// The name and status, in the frame's type.
+function helperViewTitle(d) {
+  const name = truncate(d.h.name, 28);
+  const status = `${d.word}${d.forText ? ` for ${d.forText}` : ""}`;
+  const f = frameOf()?.frame || null;
+  const statusEl = div().flex_none().text_size(ts("xs")).font_weight(700).text_color(d.color).when(!!f, (el) => el.font_family(MONO)).child(f ? status.toUpperCase() : status);
+  let nameEl;
+  if (f === "neon") nameEl = glitch(name.toUpperCase(), bar(1), "md");
+  else if (f === "crt") nameEl = div().flex_none().font_family(MONO).text_size(ts("md")).font_weight(700).text_color(bar(0)).child(`${name.toUpperCase()} _`);
+  else if (f === "console") nameEl = div().flex_none().text_size(ts("md")).font_weight(800).text_color(bar(0)).child(name.toUpperCase());
+  else nameEl = div().flex_none().text_size(ts("md")).font_weight(800).text_color(C.ink).child(name);
+  return h_flex().min_w(0).gap(8).items_center().child(nameEl).child(statusEl);
+}
+
+function helperViewMeta(d, narrow = false) {
+  const f = frameOf()?.frame || null;
+  // Narrow: what it runs is in its terminal below; the row keeps the parent and the branch whole.
+  const meta = narrow ? d.meta.filter((m) => m.k !== "running") : d.meta;
+  return h_flex().min_w(0).gap(14).items_center().overflow_hidden()
+    // The keyed items ("helper of h0", "branch") keep their full width: the key
+    // must never wrap or lose letters (in the console frame, upper case and the
+    // narrower column cut "HELPER OF H0" down to "HELPER 0"). A long message
+    // (a question, "Not allowed: ...") shrinks instead, and the last item may clip.
+    .children(meta.map((m, i) => h_flex().gap(5).items_center()
+      .when(!!m.k && i < meta.length - 1, (el) => el.flex_none())
+      .when(!m.k, (el) => el.flex_initial().min_w(0).overflow_hidden())
+      .when(i === meta.length - 1, (el) => el.min_w(0).overflow_hidden())
+      .when(!!m.k, (el) => el.child(div().flex_none().whitespace_nowrap().text_size(ts("xs")).text_color(C.dim).when(!!f, (x) => x.font_family(MONO)).child(f ? m.k.toUpperCase() : m.k)))
+      .child(div().text_size(ts("xs")).font_weight(m.k ? 400 : 700).text_color(m.color || C.ink).whitespace_nowrap().child(truncate(String(m.text), m.k ? 30 : 44)))));
+}
+
+export function drawHelperView(view) {
+  const d = helperViewData(view);
+  const pose = image(art(`${d.h.cast}-${helperPose(d.h)}`)).flex_none().w(26).h(30);
+  const narrow = !!view.helperNarrow;
+  const titled = h_flex().w_full().gap(10).items_center()
+    .child(pose)
+    .child(v_flex().flex_1().min_w(0).gap(4).child(helperViewTitle(d)).child(helperViewMeta(d, narrow)));
+  // Narrow: the buttons get a row under the title instead of squeezing it.
+  const top = narrow
+    ? v_flex().w_full().gap(4).child(titled).child(h_flex().h(NARROW_BUTTONS_PX - 4).items_center().child(helperViewButtons(view, d)))
+    : titled.child(helperViewButtons(view, d));
+  const note = view.note ? div().flex_none().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note) : null;
+  const f = frameOf()?.frame || null;
+  const tree = windowTreeView(view, !!f, narrow);
+  const permsEl = d.info.perms ? helperViewPerms(view, d, narrow) : null;
+  // Narrow: the message gets two lines instead of one cut-off one.
+  const msgEl = d.msg ? div().w_full().flex_none().h(narrow ? 2 * MSG_ROW_PX : MSG_ROW_PX).overflow_hidden().when(!narrow, (el) => el.whitespace_nowrap()).text_size(ts("xs")).font_weight(700).text_color(d.msg.color).child(truncate(d.msg.text, narrow ? 110 : 110)) : null;
+  if (f === "console") {
+    // An elbow down the left, a bar along the top, the card on black.
+    return h_flex().id("helper-view").size_full().gap(6).bg(C.bg).text_color(C.ink)
+      .child(v_flex().w(48).flex_none().h_full().gap(4)
+        .child(div().h(18).flex_none().rounded_tl(16).bg(bar(0)))
+        .child(div().flex_1().rounded_bl(12).bg(bar(2))))
+      .child(v_flex().flex_1().min_w(0).h_full().gap(4)
+        .child(h_flex().h(10).flex_none().gap(4).child(div().flex_1().h_full().rounded_r(5).bg(bar(1))).child(div().w(60).flex_none().h_full().rounded(5).bg(bar(3))))
+        .child(v_flex().flex_1().min_h(0).px(10).justify_center().rounded(10).bg(CONSOLE_BLACK).child(top).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)))
+        .when(!!note, (el) => el.child(note)));
+  }
+  let box = v_flex().id("helper-view").size_full().px(12).justify_center().gap(2).bg(C.card).text_color(C.ink);
+  if (f === "neon") box = frameBox(box.relative(), 0, C.bg);
+  else if (f === "crt") box = frameBox(box.relative().overflow_hidden().child(scanlines(40, bar(0))), 0, C.bg);
+  else box = box.border_b(1).border_color(C.line);
+  return box.child(div().relative().w_full().child(top)).when(!!msgEl, (el) => el.child(msgEl)).when(!!permsEl, (el) => el.child(permsEl)).when(!!tree, (el) => el.child(tree)).when(!!note, (el) => el.child(note));
+}
+
+// The card for the selected desk as a floating panel, for a view that draws
+// over the floor (the Graph view); null when nobody is selected.
+export function cardOverlay(model, view, top = 12) {
+  const body = detailCard(model, view);
+  return body ? cardFrame(view, body, top) : null;
 }
 
 function detailCard(model, view) {
   const person = model.selected;
   if (!person) return null;
   const helpers = (model.helpers && model.helpers.get(person.address)) || [];
-  const drilled = view.drill ? helpers.find((h) => h.address === view.drill) : null;
-  if (drilled) return helperCard(person, drilled, model, view);
   const st = statusOf(person.status);
   const shift = model.shift;
   const id = safeId(person.address);
@@ -1705,7 +2295,7 @@ function detailCard(model, view) {
       () => view.renameAgent(person.address)))
     .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
     .when(!!shift, (el) => el.child(line("clock", `${formatDuration(shift.onShift)} on shift`)))
-    .child(renameRow("tab", person.tabName || "—", `rename-${id}`, () => view.renameTab(person.address)))
+    .child(labelsRow(person, view, id))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
     .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address))))
@@ -1719,7 +2309,7 @@ function detailCard(model, view) {
         .child(Input.new(view.replyInput).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
         .child(wideKey(`card-send-${id}`, model.allowSend ? "Send words" : "Sending is off", C.bubbleInk, (cx) => view.answer(person.address, "words", cx))),
     ))
-    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view)))
+    .when(helpers.length > 0, (el) => el.child(helperRows(helpers, view, model.helpers, person.name)))
     .child(exitRow(person, helpers, view, id))
     .when(!!view.note, (el) => el.child(div().text_size(ts("xs")).text_color(C.bubbleInk).child(view.note)));
 }
@@ -1764,7 +2354,7 @@ function askBlock(person, model, view, id) {
   if (person.askCommand && person.askCommand.length) {
     const box = v_flex().mt(2).px(6).py(4).rounded(4).bg(C.screen).border(1).border_color(C.line);
     for (const [i, row] of person.askCommand.entries()) {
-      box.child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(i ? C.soft : C.ink).child(truncate(row, 90)));
+      box.child(div().font_family("Geist Mono").text_size(ts("xs")).text_color(i ? C.soft : C.ink).child(keepDashSpaces(truncate(row, 90))));
     }
     block.child(box);
   }
@@ -1804,6 +2394,34 @@ function choices(id, options, current, label, pick) {
   }));
 }
 
+// "3 of 6 helpers": the desk's one budget, counted over every level of its
+// tree. Agents over it are flagged (or ended, with End extra helpers on),
+// newest first. The words are graph-layout.js budgetWords, so the card and
+// the Agent Graph say the same thing.
+export function budgetText(b) {
+  return budgetWords(b);
+}
+
+function budgetLine(b, paused) {
+  const line = div().text_size(ts("xs")).font_weight(b.over.length ? 700 : 500).text_color(b.over.length || b.hire === "off" ? C.bad : C.soft).child(budgetText(b));
+  if (!paused || !b.over.length) return line;
+  return v_flex().gap(2).child(line)
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("Extras are only flagged for now. They can be ended after your next change here."));
+}
+
+// The card's helper count: click it to type a number (main.js openMax);
+// Enter or leaving the box sets it, from 1 up to the helper limit.
+function maxCount(view, address, max, id) {
+  if (view.maxFor === address && view.maxInput) {
+    return stop(div().id(`max-box-${id}`).w(44).child(Input.new(view.maxInput).id(`max-input-${id}`).h(18).px(4).rounded(4).border(1).border_color(C.accent).bg(C.input).text_size(ts("xs")).font_weight(700).text_color(C.ink)));
+  }
+  if (typeof view.openMax !== "function") return div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${max}`);
+  return stop(div().id(`max-n-${id}`).min_w(18).px(3).h(18).flex().items_center().justify_center().rounded(4).cursor_text()
+    .hover((s) => s.bg(C.hover)).tooltip(`Type a number, 1 to ${maxLimit()}`)
+    .on_click((_e, cx) => { cx.stop_propagation(); view.openMax(address, cx); })
+    .text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${max}`));
+}
+
 // What this agent may do: hire helpers (and how many), talk to whom. Saved
 // as labels on its terminal; the last line says what is actually in force,
 // which is "asked" and "watched", never "blocked" (Herdr has no gate).
@@ -1814,6 +2432,7 @@ function permsBlock(person, model, view, id) {
   const outside = typeof view.permsOutside === "function" ? view.permsOutside(person.address) : [];
   const hireWord = { off: "Off", helpers: "Helpers" };
   const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
+  const budget = typeof view.budgetOf === "function" ? view.budgetOf(person.address) : null;
   return v_flex().gap(5).mt(4).pt(6).border_t(1).border_color(C.line)
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
     .child(h_flex().gap(8).items_center()
@@ -1822,9 +2441,10 @@ function permsBlock(person, model, view, id) {
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
         .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
-        .child(div().text_size(ts("xs")).font_weight(700).text_color(C.ink).child(`${p.max}`))
+        .child(maxCount(view, person.address, p.max, id))
         .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
-          .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(MAX_LIMIT, p.max + 1) }, cx); }).child("+"))))))
+          .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(maxLimit(), p.max + 1) }, cx); }).child("+"))))))
+    .when(!!budget && (budget.hire !== "off" || budget.used > 0), (el) => el.child(budgetLine(budget, !!view.endPaused)))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
       .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))
@@ -1850,6 +2470,52 @@ function lookRow(person, view) {
         .on_click((_e, cx) => { cx.stop_propagation(); view.pickLook(person.address, i, cx); })
         .child(image(art(`${cast.id}-sit`)).w(20).h(23).ml(1)));
     })));
+}
+
+// Labels: chips that filter the floor to that label, each with × to remove,
+// and "+ label" for a box (Enter adds, commas for several, Esc cancels).
+function labelsRow(person, view, id) {
+  const list = view.labelsOf(person);
+  const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+  const on = new Set(labelTerms(query));
+  const chips = list.map((label) => {
+    const k = labelKey(label);
+    const lit = on.has(k);
+    return h_flex().id(`label-${id}-${safeId(k)}`).h(18).pl(6).pr(2).gap(2).items_center().rounded(9)
+      .bg(lit ? C.accent : C.chip).border(1).border_color(lit ? C.accent : C.line)
+      .child(stop(div().id(`label-pick-${id}-${safeId(k)}`).cursor_pointer().text_size(ts("xs")).text_color(lit ? C.accentInk : C.ink)
+        .tooltip(lit ? "Show everyone again" : `Show only #${k}`)
+        .on_click((_e, cx) => { cx.stop_propagation(); view.toggleLabelFilter(label); cx.notify(); })
+        .child(truncate(label, 16))))
+      .child(stop(div().id(`label-drop-${id}-${safeId(k)}`).px(3).cursor_pointer().text_size(ts("xs")).text_color(lit ? C.accentInk : C.dim)
+        .tooltip("Remove label")
+        .on_click((_e, cx) => { cx.stop_propagation(); view.dropLabel(person.address, label, cx); })
+        .child("×")));
+  });
+  const editing = view.labelFor === person.address && !!view.labelInput;
+  const add = editing
+    ? div().w(120).on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); view.cancelLabel(cx); } })
+      .child(Input.new(view.labelInput).id(`label-input-${id}`).h(20).px(6).rounded(6).border(1).border_color(C.accent).bg(C.input).text_size(ts("xs")).text_color(C.ink))
+    : stop(div().id(`label-add-${id}`).px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
+      .hover((s2) => s2.bg(C.hover))
+      .when(list.length >= LABEL_MAX, (el) => el.opacity(0.5))
+      .tooltip(list.length >= LABEL_MAX ? `At most ${LABEL_MAX} labels` : "Add a label")
+      .on_click((_e, cx) => { cx.stop_propagation(); if (list.length < LABEL_MAX) view.openLabel(person.address, cx); })
+      .child("+ label"));
+  const bad = editing ? parseLabels(view.labelInput.value() || "").bad : [];
+  return h_flex().gap(8).items_start()
+    .child(div().w(64).flex_none().pt(2).text_size(ts("xs")).text_color(C.dim).child("labels"))
+    .child(v_flex().flex_1().gap(2)
+      .child(h_flex().flex_wrap().gap(4).items_center().children(chips).child(add))
+      .when(editing, (el) => el.child(labelHint(bad, view.labelError))));
+}
+
+// Under a label box: the rule, red while something typed breaks it, or why
+// the last Enter added nothing.
+function labelHint(bad, error = null) {
+  const red = !!error || bad.length > 0;
+  return div().text_size(ts("xs")).text_color(red ? C.bad : C.dim)
+    .child(error || (bad.length ? `Only ${LABEL_RULE}: ${truncate(bad[0], 16)}` : `${LABEL_RULE}; commas for several`));
 }
 
 // A card row with a Rename key: Herdr asks for the new name.
@@ -1901,7 +2567,7 @@ export function drawFloor(model, view) {
   // normal size K, unless the pane is too short for the office: then the
   // floor shrinks (down to MIN_K) until it fits, and grows back when there
   // is room. Twice, because a smaller scale fits more desks per row.
-  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
+  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, roomShares: view.roomShares, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
@@ -1927,6 +2593,10 @@ export function drawFloor(model, view) {
     if (found) { k = found.k; best = found.t; } else { k = MIN_K; best = fits(MIN_K); }
   }
   k = setScale(k);
+  // The tokens below are named for the look they are drawn for (lookkey.js), and what each person
+  // remembers of their last walk belongs to the old look: a switch starts them in place.
+  const look = view.themeId();
+  if (view.lookKey !== look) { view.lookKey = look; view.walks = new Map(); }
   let scene = best.sc;
   view.scaleNow = k;
   view.scene = scene;
@@ -2101,8 +2771,18 @@ export function drawFloor(model, view) {
     .when(scene.fits, (el) => el.bottom(16)).when(!scene.fits, (el) => el.h(Math.max(40, scene.lounge.h - 32)))
     .flex().justify_center().cursor_col_resize()
     .hover((s2) => s2.bg(C.line))
-    .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); view.startLoungeDrag(e, scene.lounge.w, cx); })
-    .child(div().w(2).h_full().rounded(1).bg(view.drag ? "#e0a15a" : C.line))));
+    .on_mouse_down("left", (e, cx) => view.startLoungeDrag(e, scene.lounge.w, cx))
+    .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "lounge" ? "#e0a15a" : C.line))));
+  // The edges between neighbouring rooms drag the same way: the room on the
+  // left and the one on the right trade width, and a double-click puts the row
+  // back to its default split.
+  for (const edge of scene.edges || []) {
+    world.child(div().id(`room-grip-${safeId(edge.key)}`).absolute().left(edge.x).top(edge.y).w(edge.w).h(edge.h)
+      .flex().justify_center().cursor_col_resize()
+      .hover((s2) => s2.bg(alpha(C.line, "88")))
+      .on_mouse_down("left", (e, cx) => view.startRoomDrag(e, edge, cx))
+      .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "room" && view.drag.row.ids.join("|") === edge.row.ids.join("|") ? "#e0a15a" : alpha(C.line, "66"))));
+  }
   if (!model.all.length) {
     world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. + Hire below starts one."));
   }
@@ -2110,9 +2790,18 @@ export function drawFloor(model, view) {
   // Clicking empty floor puts the card away; people and desks stop the click.
   const root = div().id("office-floor").relative().size_full().bg(C.floor)
     .on_size_change((size, cx) => view.resized(size, cx))
-    .on_click((_e, cx) => { if (view.consumeDragClick()) return; if (!view.endLoungeDrag(cx)) view.clear(cx); })
-    .on_mouse_move((e, cx) => view.moveLoungeDrag(e, cx))
-    .on_mouse_up("left", (_e, cx) => { view.endLoungeDrag(cx); view.dropDesk(cx); })
+    .on_click((_e, cx) => {
+      // Both are consumed on every click, so neither carries over to the next.
+      const afterDesk = view.consumeDragClick();
+      const afterEdge = view.consumeEdgeClick();
+      if (!afterDesk && !afterEdge) view.clear(cx);
+    })
+    // Edge drags follow the pointer through the whole window and end on a
+    // release anywhere (edgedrag.js), so none outlives its button. Passive:
+    // Herdr's own handling (its dividers, terminals) is untouched.
+    .on_window_mouse_move((e, cx) => view.moveLoungeDrag(e, cx))
+    .on_window_mouse_up("left", (_e, cx) => view.endLoungeDrag(cx))
+    .on_mouse_up("left", (_e, cx) => view.dropDesk(cx))
     .child(div().size_full().overflow_y_scrollbar().child(world));
   if (model.selected) {
     const body = detailCard(model, view);
@@ -2125,45 +2814,229 @@ export function drawHire(view) {
   const spaceId = view.spaceId;
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
   const catalog = Array.isArray(view.catalog) ? view.catalog : null;
-  return v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
+  const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
+  // A field's label beside its box, so the form stays short enough for the
+  // agent list and the install box to fit without scrolling.
+  const row = (title, state, id) => h_flex().items_center().gap(8)
+    .child(div().w(84).flex_none().child(field(title)))
+    .child(div().flex_1().child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
+  // The agent first (what you will call it, then how to find it), then where
+  // it goes, then what to start: one row of choices.
+  return v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
-    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(space.folder) || "home"}` : "New tab in the current space"))
-    .when(!!view.nameInput, (el) => el.child(Input.new(view.nameInput).id("hire-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
-    .when(!!view.agentNameInput, (el) => el.child(Input.new(view.agentNameInput).id("hire-agent-name").h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}` : "New tab in the current space")
+        .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC)))))
+    .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
+    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
+      .child(div().pl(92).child(((typed) => labelHint(typed.bad,
+        new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
+    .when(!!view.nameInput, (el) => el.child(row("Tab", view.nameInput, "hire-name")))
+    .child(div().pt(4).child(field("Open with")))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
+
+// What a hire can start, as one row of choices (it wraps when there are many):
+// a plain Terminal first (cd wherever you want, then start the agent
+// yourself; once it runs Herdr detects it and it takes a desk like any other
+// hire), then every installed agent. Ones not installed are listed under it
+// (a few, "+ N more" for all); clicking one says how to get it.
+const MISSING_SHOWN = 6;
 
 function catalogBody(catalog, view) {
   if (view.catalogError) return div().text_size(ts("sm")).text_color(C.bad).child(view.catalogError);
   if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
-  const missing = catalog.filter((a) => a && !a.installed);
-  // A plain shell first: cd wherever you want, then start the agent yourself.
-  // Once it runs, Herdr detects it and it takes a desk like any other hire.
-  const terminal = stop(h_flex().id("hire-terminal").h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg(C.chip))
-    .on_click(() => view.pickTerminal())
-    .child(div().size(16).text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"))
-    .child(div().text_size(ts("sm")).font_weight(600).child("Terminal"))
-    .child(div().text_size(ts("sm")).text_color(C.dim).child("pick your own directory"))
+  const missing = catalog.filter((a) => a && !a.installed && (a.name || a.key));
+  const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(32).px(10).items_center().gap(6).rounded(8).cursor_pointer()
+    .bg(C.chip).border(1).border_color(C.line).hover((s) => s.bg(C.hover).border_color(C.accent))
+    .tooltip(tip)
+    .on_click(() => action())
+    .child(icon)
+    .child(div().text_size(ts("sm")).font_weight(600).child(name)));
+  const terminal = choice("hire-terminal", div().text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
+    "A plain shell: pick your own directory", () => view.pickTerminal());
+  const agents = installed.map((agent, i) => choice(`hire-${safeId(agent.key || String(i))}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
+    `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent)));
+  const shown = view.hireMore ? missing : missing.slice(0, MISSING_SHOWN);
+  const small = (id, text, on, action, tip) => stop(div().id(id).px(6).h(20).flex().items_center().rounded(6).cursor_pointer()
+    .bg(on ? C.chip : "#00000000").border(1).border_color(on ? C.accent : C.line)
+    .text_size(ts("xs")).text_color(on ? C.ink : C.dim).hover((s) => s.text_color(C.ink))
+    .tooltip(tip)
+    .on_click((_e, cx) => action(cx))
+    .child(text));
+  const help = missing.find((a) => agentId(a) === view.hireHelp) || null;
+  return v_flex().gap(8)
+    .child(h_flex().flex_wrap().gap(6).children([terminal, ...agents]))
+    // The install box goes above the list it came from, so it is in view
+    // even when the whole list is open.
+    .when(!!help, (el) => el.child(installBox(help, view)))
+    .when(missing.length > 0, (el) => el
+      .child(div().pt(2).text_size(ts("xs")).text_color(C.faint).child("Not installed"))
+      .child(h_flex().flex_wrap().gap(4).items_center()
+        .children(shown.map((a, i) => small(`hire-missing-${safeId(agentId(a)) || i}`, a.name || a.key, view.hireHelp === agentId(a),
+          (cx) => view.showInstall(agentId(a), cx), `How to get ${a.name || a.key}`)))
+        .when(missing.length > MISSING_SHOWN, (row) => row.child(small("hire-missing-more",
+          view.hireMore ? "show fewer" : `+ ${missing.length - MISSING_SHOWN} more`, false, (cx) => view.toggleHireMore(cx),
+          view.hireMore ? "Show fewer" : "Show every agent Hire knows")))));
+}
+
+// For a not-installed agent, in two short rows: what it is, then the
+// command Hire would run beside its install page (or a web search, for one
+// without a known page).
+function installBox(agent, view) {
+  const name = agent.name || agent.key;
+  const { url, page } = installHelp(agent);
+  const cmd = runLine(agent);
+  return v_flex().id("hire-install").gap(6).px(10).py(8).rounded(8).bg(C.input).border(1).border_color(C.line)
+    .child(h_flex().items_center().gap(6)
+      .child(div().text_size(ts("sm")).font_weight(700).child(`${name} is not installed`))
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.dim).child("install it, then open Hire again"))
+      .child(stop(div().id("hire-install-close").cursor_pointer().text_size(ts("sm")).text_color(C.dim).tooltip("Close")
+        .on_click((_e, cx) => view.showInstall(agentId(agent), cx)).child("×"))))
+    .child(h_flex().items_center().gap(8)
+      .child(div().flex_1().min_w(0).overflow_hidden().px(8).h(26).flex().items_center().rounded(4).bg(C.screen)
+        .tooltip(cmd ? "Hire starts it with this command" : "Hire's command for it")
+        .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(cmd ? truncate(cmd, 30) : "—")))
+      .child(stop(div().id("hire-install-open").flex_none().px(10).h(26).flex().items_center().rounded(6).cursor_pointer()
+        .bg(C.accent).text_color(C.accentInk).text_size(ts("sm")).font_weight(700)
+        .tooltip(page ? `Opens ${url}` : "No known page: a web search")
+        .on_click((_e, cx) => view.openInstall(url, cx))
+        .child(page ? "Open install page" : "Search the web"))))
+    .when(!!view.installNote, (el) => el.child(div().text_size(ts("xs")).text_color(C.bad).child(view.installNote)));
+}
+
+// New space, when Herdr knows more than one machine: a name and where it goes.
+// The machines are Herdr's own names (this computer first). The buttons are
+// the frame's, like every other dialog's.
+export function drawNewSpace(view) {
+  const choices = view.machineChoices();
+  const remote = view.machinePick !== null && view.machinePick !== undefined;
+  const root = v_flex().id("office-newspace").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? "NEW SPACE" : "New space"))
+      .child(skinKey(div().id("newspace-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
+    .child(stop(div().child(Input.new(view.spaceNameInput).id("newspace-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+    .child(startFolderField(view, remote ? view.machinePick : null, remote ? "A folder on " + view.machinePick + "; ~ is its home. Empty: new hires start in the space's folder." : "Empty: new hires start in the space's folder (or the default, ◐ menu)."))
+    .when(choices.length > 1, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Machine")))
+    .when(choices.length > 1, (el) => el.child(v_flex().gap(6).children(choices.map((c, i) => {
+      const on = view.machinePick === c.name;
+      const label = c.name === null ? "This computer" : c.name;
+      const note = c.ready ? null : c.layout === "loading" ? "connecting" : "offline";
+      return skinKey(h_flex().id(`newspace-machine-${i}`).on_click((_e, cx) => { if (c.ready) view.pickMachine(c.name, cx); }), { on, under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, `${on ? "● " : "○ "}${label}`, "sm", 700), ...(note ? [skinText(sk, note, "xs", 500)] : [])],
+        (el) => el.h(30).px(12).gap(8).flex().items_center().rounded(6).bg(on ? C.pick : C.chip).border(1).border_color(on ? C.accent : C.line).text_color(c.ready ? C.ink : C.dim).cursor_pointer()
+          .child(div().text_size(ts("sm")).font_weight(on ? 700 : 500).child(`${on ? "● " : "○ "}${label}`))
+          .when(!!note, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.dim).child(note))));
+    }))))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(remote ? "Starts in that machine's home. Empty name: named after where it starts." : "Empty name: named after its folder."))
     .child(div().flex_1())
-    .child(div().text_size(ts("sm")).text_color(C.good).child("open")));
-  const rows = [terminal, ...installed.map((agent, i) => stop(h_flex().id(`hire-${i}`).h(36).px(8).items_center().gap(8).rounded(8).cursor_pointer()
-    .hover((s) => s.bg(C.chip))
-    .on_click(() => view.pickAgent(agent))
-    .child(iconOf(agent, 16) || div().size(16))
-    .child(div().text_size(ts("sm")).font_weight(600).child(agent.name || agent.key || "agent"))
+    .child(h_flex().gap(8).justify_end()
+      .child(skinKey(div().id("newspace-cancel").on_click(() => view.closeHire()), { under: C.card, h: 30, px: 14 },
+        (sk) => [skinText(sk, "Cancel", "sm", 700)],
+        (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Cancel")))
+      .child(skinKey(div().id("newspace-create").on_click((_e, cx) => view.createSpace(cx)), { go: true, under: C.card, h: 30, px: 14 },
+        (sk) => [skinText(sk, "Create", "sm", 700)],
+        (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(C.accent).text_size(ts("sm")).font_weight(700).text_color(C.accentInk).cursor_pointer().child("Create"))));
+}
+
+// "Start folder for new hires": a box with Clear, and under it the error
+// (view.settingsNote, in the bad colour) or `hint`. Used by the space's
+// settings, the default's form and New space.
+function startFolderField(view, machine, hint) {
+  const note = view.settingsNote;
+  return v_flex().gap(4)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(machine ? `Start folder for new hires (on ${machine})` : "Start folder for new hires"))
+    .child(h_flex().gap(6).items_center()
+      .child(stop(div().flex_1().min_w(0).child(Input.new(view.startFolderInput).id("start-folder").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      // The system's folder picker, this computer only (main.js browseStartFolder).
+      .when(view.canPickFolder(machine), (el) => el.child(skinKey(div().id("start-folder-browse").tooltip("Choose a folder on this computer").on_click((_e, cx) => view.browseStartFolder(machine, cx)), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Browse…", "sm", 700)],
+        (e2) => e2.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Browse…"))))
+      .child(skinKey(div().id("start-folder-clear").tooltip("Empty the box; Save then removes the start folder").on_click((_e, cx) => view.clearStartFolder(cx)), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Clear", "sm", 700)],
+        (el) => el.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Clear"))))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim).child(note || hint));
+}
+
+// A space's settings (its gear in the space menu): its name and where new
+// hires start. With no space (the ◐ menu's row) it is the default start
+// folder, for spaces on this computer. Enter in a box saves.
+export function drawSpaceSettings(view) {
+  const id = view.settingsFor;
+  const space = id ? spaces().find((sp) => sp.id === id) : null;
+  const machine = space ? space.machine ?? null : null;
+  const saved = cleanStartPaths(shared(START_DOC));
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  const short = (p) => truncate(tildePath(p, here), 40);
+  let hint;
+  if (!id) hint = "For spaces on this computer without a start folder of their own. Empty: each space's folder.";
+  else if (machine) hint = `A folder on ${machine}; ~ is its home. Empty: the space's folder (the default is for this computer only).`;
+  else hint = saved.default ? `Empty: the default, ${short(saved.default)}.` : "Empty: the space's folder.";
+  const title = id ? "Space settings" : "Default start folder";
+  const root = v_flex().id("office-spacesettings").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, text, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(h_flex().gap(8).items_center().min_w(0)
+        .child(div().flex_none().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
+        .when(!!space, (el) => el.child(div().min_w(0).truncate().text_size(ts("sm")).text_color(C.dim).child(truncate(space.name || "space", 24) + (machine ? ` · on ${machine}` : "")))))
+      .child(skinKey(div().id("spacesettings-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .when(!!view.spaceNameInput, (el) => el
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
+      .child(stop(div().child(Input.new(view.spaceNameInput).id("spacesettings-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))))
+    .child(startFolderField(view, machine, hint))
     .child(div().flex_1())
-    .child(div().text_size(ts("sm")).text_color(C.good).child("start"))))];
-  for (const agent of missing.slice(0, 6)) {
-    rows.push(h_flex().h(32).px(8).items_center().gap(8)
-      .child(div().text_size(ts("sm")).text_color(C.dim).child(agent.name || agent.key || "agent"))
-      .child(div().flex_1())
-      .child(div().text_size(ts("sm")).text_color(C.faint).child("not installed")));
-  }
-  return v_flex().gap(4).children(rows);
+    .child(h_flex().gap(8).justify_end()
+      .child(button("spacesettings-cancel", "Cancel", false, () => view.closeHire()))
+      .child(button("spacesettings-save", view.settingsBusy ? "Checking…" : "Save", true, (cx) => view.saveSpaceSettings(cx))));
+}
+
+// Settings' Helper limit / New cards allow (a number) and Default Hire /
+// Default Talk (a choice). Cards already set keep their own values.
+export function drawHireLimit(view) {
+  const root = v_flex().id("office-hirelimit").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  const note = view.limitNote;
+  const which = view.limitWhich || "limit";
+  const start = which === "start";
+  const hire = which === "hire";
+  const talk = which === "talk";
+  const choice = hire || talk;
+  const title = hire ? "Default Hire" : talk ? "Default Talk" : start ? "New cards allow" : "Helper limit";
+  const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, text, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  const body = choice
+    ? choices(hire ? "hire-default-pick" : "talk-default-pick", hire ? HIRE : TALK, hire ? hireDefault() : talkDefault(), (o) => (hire ? HIRE_WORD : TALK_WORD)[o], (o, cx) => view.savePermDefault(o, cx))
+    : stop(div().w(120).child(Input.new(view.limitInput).id("hirelimit-input").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
+  const hint = hire
+    ? "Hire switch a new card starts with. Cards already set keep their own."
+    : talk
+      ? "Talk switch a new card starts with. Cards already set keep their own."
+      : start
+        ? `1 to ${maxLimit()} (the Helper limit). Cards already set keep their number.`
+        : "A lower limit cuts cards above it down to it while it is set; the extras are flagged, and not ended before your next change on a card.";
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
+      .child(skinKey(div().id("hirelimit-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(hire ? "Off, or helpers" : talk ? "Off, family, space, or anyone" : start ? "Helpers a new card starts with" : "The most helpers any card may allow"))
+    .child(body)
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim)
+      .child(note || hint))
+    .child(div().flex_1())
+    .child(h_flex().gap(8).justify_end()
+      .child(button("hirelimit-cancel", choice ? "Close" : "Cancel", false, () => view.closeHire()))
+      .when(!choice, (el) => el.child(button("hirelimit-save", "Save", true, (cx) => view.saveHireLimit(cx)))));
 }
 
 export function drawStandup(view) {
@@ -2186,3 +3059,6 @@ export function drawStandup(view) {
         .child(send ? `Send to ${idle.length}` : "Sending is off")))
     .when(!!view.note, (el) => el.child(div().text_size(ts("sm")).text_color(C.bubbleInk).child(view.note)));
 }
+
+// The frame pieces the Agent Graph window (graph.js) draws with.
+export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO };

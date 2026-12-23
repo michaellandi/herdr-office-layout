@@ -4,7 +4,7 @@
 // documents, labels and sends in a JSON file, so no Herdr is needed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, chmodSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,6 +173,62 @@ const read = () => JSON.parse(readFileSync(state, "utf8"));
   assert.ok(readFileSync(other, "utf8").includes("something-else"));
   r = say(["uninstall-skill"], { HOME: home });
   assert.ok(!existsSync(a) && !existsSync(b), r.stdout);
+}
+
+// hc lookup in a bare shell: HC_BIN unset finds a stand-in at ~/.local/bin/hc;
+// an explicitly set HC_BIN is kept even when that stand-in is there too.
+{
+  const home = join(dir, "bare-home");
+  mkdirSync(join(home, ".local/bin"), { recursive: true });
+  // Stand-ins must run with node off PATH, so they name this process's node.
+  const withNode = (src) => `#!${process.execPath}\n${String(src).replace(/^#!.*\n/, "")}`;
+  const localHc = join(home, ".local/bin/hc");
+  writeFileSync(localHc, withNode(readFileSync(fakeHc, "utf8")));
+  chmodSync(localHc, 0o755);
+  // The launcher also looks for node off PATH; plant it so PATH can stay bare.
+  symlinkSync(process.execPath, join(home, ".local/bin/node"));
+  const bareEnv = (extra = {}) => ({
+    HOME: home,
+    PATH: "/usr/bin:/bin",
+    FAKE_HC_STATE: state,
+    HC_TERMINAL_ID: "t1",
+    ...extra,
+  });
+  const bare = (argv, extra = {}) => spawnSync("sh", [launcher, ...argv], {
+    encoding: "utf8", env: bareEnv(extra),
+  });
+
+  const found = bare(["check"]);
+  assert.equal(found.status, 0, found.stdout + found.stderr);
+  assert.ok(/check: ok/.test(found.stdout), found.stdout);
+
+  const other = join(dir, "other-hc");
+  writeFileSync(other, withNode(`#!/usr/bin/env node
+const fs = require("fs");
+const file = process.env.FAKE_HC_STATE;
+const st = JSON.parse(fs.readFileSync(file, "utf8"));
+st.used = "other-hc";
+fs.writeFileSync(file, JSON.stringify(st));
+const [cmd, ...rest] = process.argv.slice(2);
+if (cmd === "--version") { console.log("hc 0.0.0-other"); process.exit(0); }
+if (cmd === "get") { const t = st.terminals[rest[0]]; if (!t) process.exit(1); console.log(JSON.stringify({ state: "live", address: rest[0], labels: t.labels })); process.exit(0); }
+if (cmd === "label") { const t = st.terminals[rest[0]]; if (!t) process.exit(1); for (const kv of rest.slice(1)) { const i = kv.indexOf("="); t.labels[kv.slice(0, i)] = kv.slice(i + 1); } fs.writeFileSync(file, JSON.stringify(st)); process.exit(0); }
+if (cmd === "connect") {
+  const req = JSON.parse(fs.readFileSync(0, "utf8").trim());
+  const d = st.docs[req.params.name] || { value: null, version: 0 };
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: 1, result: req.method === "doc.get" ? d : {} }));
+  process.exit(0);
+}
+process.exit(2);
+`));
+  chmodSync(other, 0o755);
+  const kept = bare(["check"], { HC_BIN: other });
+  assert.equal(kept.status, 0, kept.stdout + kept.stderr);
+  assert.equal(read().used, "other-hc", "an explicitly set HC_BIN is used, not ~/.local/bin/hc");
+
+  const missing = bare(["check"], { HC_BIN: join(dir, "missing-hc") });
+  assert.equal(missing.status, 1);
+  assert.ok(/FAILED: cannot run/.test(missing.stdout), missing.stdout);
 }
 
 rmSync(dir, { recursive: true, force: true });

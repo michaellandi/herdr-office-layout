@@ -9,6 +9,14 @@
 // Since anything can write those labels, the office also keeps its own
 // record of what the person set on the card, and never counts more than that.
 // See docs/plans/agent-hire-and-talk.md.
+//
+// Inheritance: switches belong to a tree. A desk (an agent with a pane, or
+// one with no parent) has its own record; a helper's switches come from its
+// nearest ancestor, live, and its own card can only narrow them (no hiring,
+// less talk, a lower limit), never widen. The desk's "up to N" counts every
+// live agent below it at any depth. See effectiveAll and violations.
+
+import { DEPTH_CAP, parentAddress } from "./subtree.js";
 
 export const LABEL = {
   hire: "office.hire",
@@ -16,27 +24,128 @@ export const LABEL = {
   talk: "office.talk",
   // On a helper: the person kept it although its parent may not hire.
   allowed: "office.allowed",
+  // On every terminal the office tracks: the desk at the top of its tree (itself for a desk, a promoted helper, or an orphan).
+  root: "office.root",
 };
 
 export const HIRE = ["off", "helpers"];
 export const TALK = ["off", "family", "space", "all"];
 export const MAX_DEFAULT = 3;
-export const MAX_LIMIT = 6;
+// New cards: Hire on, Talk family, unless Settings says otherwise.
+export const HIRE_START = "helpers";
+export const TALK_START = "family";
+
+// The helper limit: the most any card may allow (a desk's "up to N", and so
+// every helper under it). The person sets it in Settings (the header's gear); it is kept in the
+// shared document LIMIT_DOC, unset meaning LIMIT_DEFAULT. Lowering it is a
+// narrowing like any other: cards keep their records, the numbers in force
+// are cut to the limit, and the tree budget flags the extras (main.js pauses
+// ending them until the person's next change on a card).
+export const LIMIT_DOC = "office.hireLimit";
+export const LIMIT_DEFAULT = 100;
+export const LIMIT_TOP = 999;
+
+// A stored or typed limit as a whole number from 1 to LIMIT_TOP, else the default.
+export function cleanLimit(value) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  return Number.isInteger(n) && n >= 1 ? Math.min(LIMIT_TOP, n) : LIMIT_DEFAULT;
+}
+
+// What a new card allows (Settings, "New cards allow"): the shared
+// document START_MAX_DOC, unset meaning MAX_DEFAULT, never above the limit.
+export const START_MAX_DOC = "office.hireStart";
+
+// Default Hire and Default Talk (Settings): shared documents, unset meaning
+// HIRE_START / TALK_START. A card with a record keeps its own switches when
+// these change; a new or unset card (no record, no hire/talk label) picks
+// up the values in force, the same way New cards allow works for the count.
+export const HIRE_DEFAULT_DOC = "office.hireDefault";
+export const TALK_DEFAULT_DOC = "office.talkDefault";
+
+// Where both are read from: main.js points this at the shared documents
+// (fn(docName)). Without a source (office-say, the checks) they are the defaults.
+let limitSource = () => undefined;
+export function setLimitSource(fn) {
+  limitSource = typeof fn === "function" ? fn : () => undefined;
+}
+const readDoc = (name) => {
+  try { return limitSource(name); } catch { return undefined; }
+};
+
+export function maxLimit() {
+  return cleanLimit(readDoc(LIMIT_DOC));
+}
+
+// A stored or typed start number, 1 through the limit; unset or bad: 3 (cut to the limit).
+export function cleanStart(value, limit = maxLimit()) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  const v = Number.isInteger(n) && n >= 1 ? n : MAX_DEFAULT;
+  return Math.max(1, Math.min(limit, v));
+}
+
+export function startMax() {
+  return cleanStart(readDoc(START_MAX_DOC));
+}
+
+export function cleanHireDefault(value) {
+  return HIRE.includes(value) ? value : HIRE_START;
+}
+
+export function cleanTalkDefault(value) {
+  return TALK.includes(value) ? value : TALK_START;
+}
+
+export function hireDefault() {
+  return cleanHireDefault(readDoc(HIRE_DEFAULT_DOC));
+}
+
+export function talkDefault() {
+  return cleanTalkDefault(readDoc(TALK_DEFAULT_DOC));
+}
+
+// A card's helper count, typed or stepped: 1 to the helper limit (and to
+// `top`, a helper's inherited limit, when given). Not a number: null.
+export function clampMax(value, top) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? "").trim(), 10);
+  if (!Number.isFinite(n)) return null;
+  const hi = Math.min(maxLimit(), Number.isInteger(top) && top >= 1 ? top : Infinity);
+  return Math.max(1, Math.min(hi, Math.trunc(n)));
+}
 
 export const TALK_WORDS = {
   off: "Nobody (reports to its parent only)",
-  family: "Its parent and helpers",
+  family: "Its whole tree (the desk and every helper)",
   space: "Agents in its space",
   all: "Any agent",
 };
 
-// The permissions in a terminal's labels, with defaults: off, off, 3.
+const hasMaxLabel = (labels) => {
+  const n = Number.parseInt((labels || {})[LABEL.max], 10);
+  return Number.isInteger(n) && n >= 1;
+};
+const hasHireLabel = (labels) => HIRE.includes((labels || {})[LABEL.hire]);
+const hasTalkLabel = (labels) => TALK.includes((labels || {})[LABEL.talk]);
+
+// Missing hire/talk: the Settings defaults. An unknown value is off.
+const hireFrom = (labels) => {
+  const v = (labels || {})[LABEL.hire];
+  if (HIRE.includes(v)) return v;
+  return v == null || v === "" ? hireDefault() : "off";
+};
+const talkFrom = (labels) => {
+  const v = (labels || {})[LABEL.talk];
+  if (TALK.includes(v)) return v;
+  return v == null || v === "" ? talkDefault() : "off";
+};
+
+// The permissions in a terminal's labels, with defaults: Default Hire,
+// Default Talk, and the start number (startMax, 3 unless the person changed it).
 export function readPerms(labels) {
   const l = labels || {};
-  const hire = HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : "off";
-  const talk = TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : "off";
+  const hire = hireFrom(l);
+  const talk = talkFrom(l);
   const n = Number.parseInt(l[LABEL.max], 10);
-  const max = Number.isInteger(n) && n >= 1 ? Math.min(MAX_LIMIT, n) : MAX_DEFAULT;
+  const max = Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : startMax();
   return { hire, talk, max };
 }
 
@@ -62,63 +171,364 @@ export function recordFor(t, perms, extra) {
 const lower = (list, a, b) => (list.indexOf(a) <= list.indexOf(b) ? a : b);
 
 // The permissions in force for a terminal: its labels, but never more than
-// the card set (no record means everything off). A label that asks for less
-// than the card is honoured. `extra` lists, in words, what the labels give
-// beyond the card: a grant made outside the card, which the office does not
-// count until the person keeps it.
+// the card set (no record means the Settings defaults). A label that asks
+// for less than the card is honoured. `extra` lists, in words, what the
+// labels give beyond the card: a grant made outside the card, which the
+// office does not count until the person keeps it.
 export function settle(labels, record) {
   const said = readPerms(labels);
-  const set = record ? readPerms({ [LABEL.hire]: record.hire, [LABEL.max]: String(record.max), [LABEL.talk]: record.talk }) : readPerms({});
+  const hasRecord = !!(record && record.hire !== undefined);
+  const set = hasRecord ? readPerms({ [LABEL.hire]: record.hire, [LABEL.max]: String(record.max), [LABEL.talk]: record.talk }) : readPerms({});
   const perms = {
-    hire: lower(HIRE, said.hire, set.hire),
-    talk: lower(TALK, said.talk, set.talk),
-    max: Math.min(said.max, set.max),
+    // No hire/talk label (a card left at the default writes none): the
+    // record's switches, so changing Default Hire or Default Talk never moves it.
+    hire: hasRecord && !hasHireLabel(labels) ? set.hire : lower(HIRE, said.hire, set.hire),
+    talk: hasRecord && !hasTalkLabel(labels) ? set.talk : lower(TALK, said.talk, set.talk),
+    // No hire_max label (a card left at its start number writes none): the
+    // record's number, so changing "New cards allow" never moves it.
+    max: hasMaxLabel(labels) ? Math.min(said.max, set.max) : set.max,
   };
   const extra = [];
-  if (HIRE.indexOf(said.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${said.max}`);
-  else if (said.hire !== "off" && said.max > set.max) extra.push(`up to ${said.max} helpers`);
-  if (TALK.indexOf(said.talk) > TALK.indexOf(set.talk)) extra.push(`talk to ${TALK_WORDS[said.talk].toLowerCase()}`);
+  // Missing labels claim nothing: filling them with the Settings defaults
+  // would look like a grant when the card (or the default) is narrower.
+  const claims = claimsOf(labels);
+  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(set.hire)) extra.push(`hire up to ${claims.max ?? said.max}`);
+  else if ((claims.hire !== null ? claims.hire : set.hire) !== "off" && claims.max !== null && claims.max > set.max) extra.push(`up to ${claims.max} helpers`);
+  if (claims.talk !== null && TALK.indexOf(claims.talk) > TALK.indexOf(set.talk)) extra.push(`talk to ${TALK_WORDS[claims.talk].toLowerCase()}`);
   return { perms, said, extra };
 }
 
-// Helpers started against their parent's permissions, from a terminals()
-// snapshot. Returns Map helperAddress -> reason. A parent with hire off may
-// have none; one with hire on may have up to max live helpers, oldest first.
-// A helper the person kept is never flagged.
+const FULL = () => ({ hire: "helpers", max: maxLimit(), talk: "all" });
+const OFF = { hire: "off", max: 1, talk: "off" };
+
+// The narrower of two sets of switches, field by field.
+export function narrow(a, b) {
+  return { hire: lower(HIRE, a.hire, b.hire), talk: lower(TALK, a.talk, b.talk), max: Math.min(a.max, b.max) };
+}
+
+// Switches clamped to a ceiling: a helper's card never gives more than the
+// tree above it.
+export const clampPerms = narrow;
+
+// The labels as claims: null where a label is absent or not a known value
+// (readPerms fills those with defaults, which would read as the Settings values).
+export function claimsOf(labels) {
+  const l = labels || {};
+  const n = Number.parseInt(l[LABEL.max], 10);
+  return {
+    hire: HIRE.includes(l[LABEL.hire]) ? l[LABEL.hire] : null,
+    talk: TALK.includes(l[LABEL.talk]) ? l[LABEL.talk] : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
+  };
+}
+
+// What a card record limits, per field (null where it says nothing). A helper's
+// record holds only what its card narrowed; a desk's holds all three.
+export function limitsOf(record) {
+  const r = record || {};
+  const n = Number.parseInt(r.max, 10);
+  return {
+    hire: HIRE.includes(r.hire) ? r.hire : null,
+    talk: TALK.includes(r.talk) ? r.talk : null,
+    max: Number.isInteger(n) && n >= 1 ? Math.min(maxLimit(), n) : null,
+  };
+}
+const hasLimits = (record) => {
+  const l = limitsOf(record);
+  return l.hire !== null || l.talk !== null || l.max !== null;
+};
+
+// A helper's own record after its card narrowed `change` (only those fields
+// are kept, so the rest keeps following the tree above it).
+export function recordLimits(t, old, change) {
+  const base = old && typeof old === "object" ? old : {};
+  const out = { ...base, created: t && t.created_ms != null ? t.created_ms : null };
+  // A field set to null is no longer narrowed (the card chose what the tree gives).
+  for (const k of ["hire", "max", "talk"]) {
+    if (change[k] === null) delete out[k];
+    else if (change[k] !== undefined) out[k] = change[k];
+  }
+  return out;
+}
+
+const words = (claims, ceiling) => {
+  const extra = [];
+  const hire = claims.hire !== null ? claims.hire : ceiling.hire;
+  if (claims.hire !== null && HIRE.indexOf(claims.hire) > HIRE.indexOf(ceiling.hire)) extra.push(`hire up to ${claims.max ?? startMax()}`);
+  else if (hire !== "off" && claims.max !== null && claims.max > ceiling.max) extra.push(`up to ${claims.max} helpers`);
+  if (claims.talk !== null && TALK.indexOf(claims.talk) > TALK.indexOf(ceiling.talk)) extra.push(`talk to ${TALK_WORDS[claims.talk].toLowerCase()}`);
+  return extra;
+};
+
+// The switches in force for every live terminal, as a Map address -> {
+//   perms    what it may do now (hire, max, talk)
+//   said     what its labels say, with defaults (readPerms)
+//   extra    what its labels give beyond what it may have, in words
+//   ceiling  the most its card may choose (everything for a desk)
+//   root     the desk at the top of its tree
+//   from     the nearest ancestor whose card narrowed or set switches (else the root)
+//   depth    levels below the desk (0 for a desk)
+//   parent   its parent's address (null for a desk)
+//   orphan   its parent is missing or finished
+// }.
 //
-// Without `grants` the labels are taken at their word (office.allowed=1 on a
-// helper means kept). With the card's records, a parent's permissions are
-// the settled ones, and a helper counts as kept only if the card kept it, so
-// an agent cannot hire by labelling itself or its helpers.
-export function violations(terminals, grants) {
-  const list = (terminals || []).filter((t) => t && t.address);
+// A desk is a terminal with no parent, or one in `opts.desks` (a Set of
+// addresses with a pane: a promoted helper is its own desk). A desk's
+// switches are its labels settled against its card record (settle). A
+// helper's come from its parent's, live: its own card record and its labels
+// can only narrow them, so a label claiming more is named in `extra` and not
+// counted, and a label claiming less is ignored (the office writes them). A label that is absent claims nothing. Without `grants` (null or
+// undefined) the labels are taken at their word and an absent label means
+// "same as the parent". A parent that is missing or finished counts as all
+// off; a cycle ends the same way.
+export function effectiveAll(terminals, grants, opts = {}) {
+  const desks = opts.desks || new Set();
+  const strict = grants !== undefined && grants !== null;
+  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
   const byAddress = new Map(list.map((t) => [t.address, t]));
+  const memo = new Map();
+  const resolve = (t, trail) => {
+    if (memo.has(t.address)) return memo.get(t.address);
+    const said = readPerms(t.labels);
+    const claims = claimsOf(t.labels);
+    const record = strict ? cardRecord(grants, t) : null;
+    const parentAddr = desks.has(t.address) ? null : parentAddress(t);
+    let out;
+    if (!parentAddr) {
+      if (strict) {
+        const st = settle(t.labels, record);
+        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: FULL(), root: t.address, from: null, depth: 0 };
+      } else {
+        out = { address: t.address, perms: said, said, extra: [], ceiling: FULL(), root: t.address, from: null, depth: 0 };
+      }
+    } else {
+      const parent = byAddress.get(parentAddr);
+      const next = new Set(trail).add(t.address);
+      const up = parent && !next.has(parentAddr) ? resolve(parent, next) : { perms: OFF, root: parentAddr, from: null, depth: 0, missing: true };
+      const own = limitsOf(record);
+      let ceiling = { ...up.perms };
+      if (strict) {
+        if (own.hire !== null) ceiling.hire = lower(HIRE, own.hire, ceiling.hire);
+        if (own.talk !== null) ceiling.talk = lower(TALK, own.talk, ceiling.talk);
+        if (own.max !== null) ceiling.max = Math.min(own.max, ceiling.max);
+      }
+      let perms;
+      if (strict) {
+        // A helper's labels are what the office wrote for it, an output and
+        // not an input: one that says less than the tree allows is stale (the
+        // tree was narrowed, then widened again) and is rewritten, not obeyed.
+        // A helper is narrowed on its card, in its record.
+        perms = { ...ceiling };
+      } else {
+        perms = {
+          hire: claims.hire !== null ? claims.hire : up.perms.hire,
+          talk: claims.talk !== null ? claims.talk : up.perms.talk,
+          max: claims.max !== null ? claims.max : up.perms.max,
+        };
+        ceiling = perms;
+      }
+      const from = up.missing ? null : hasLimits(cardRecord(strict ? grants : null, parent)) && strict ? parentAddr : up.from || (up.depth === 0 ? up.root : null);
+      out = { address: t.address, perms, said, extra: strict ? words(claims, ceiling) : [], ceiling, root: up.root, from: from || up.root, depth: up.depth + 1, orphan: !!up.missing, parent: parentAddr };
+    }
+    memo.set(t.address, out);
+    return out;
+  };
+  for (const t of list) resolve(t, new Set());
+  return memo;
+}
+
+// The switches in force for one terminal (see effectiveAll), or null.
+export function effectivePerms(address, terminals, grants, opts) {
+  return effectiveAll(terminals, grants, opts).get(address) || null;
+}
+
+// The live agents below `root`, depth first with their depth (1 = direct),
+// each once; those deeper than `cap` are returned apart.
+function below(kids, root, cap) {
+  const seen = new Set([root]);
+  const within = [];
+  const deep = [];
+  const visit = (address, depth) => {
+    for (const c of kids.get(address) || []) {
+      if (seen.has(c.address)) continue;
+      seen.add(c.address);
+      (depth > cap ? deep : within).push({ t: c, depth });
+      visit(c.address, depth + 1);
+    }
+  };
+  visit(root, 1);
+  return { within, deep };
+}
+
+const byAge = (a, b) => (a.t.created_ms || 0) - (b.t.created_ms || 0) || String(a.t.address).localeCompare(String(b.t.address));
+
+// The tree's budget. Every agent with hire on may have up to its limit of
+// live agents in its whole subtree, at any depth (not that many per level);
+// one with hire off may have none. Agents the person kept (the card's
+// "Allow this one") are not counted. The budget is spent oldest first, so
+// the ones over it are the newest. Agents deeper than the depth cap
+// (subtree.js) are over it whatever the limit.
+//
+// Returns Map agent -> reason for each agent over. Reasons keep the
+// wording used for direct helpers; deeper ones say the tree's limit.
+//
+// With `grants` (the card's records) the switches are the settled ones and a
+// helper counts as kept only if the card kept it. Without, the labels are
+// taken at their word (office.allowed=1 means kept).
+export function violations(terminals, grants, opts = {}) {
+  const strict = grants !== undefined && grants !== null;
+  const cap = opts.cap || DEPTH_CAP;
+  const desks = opts.desks || new Set();
+  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
+  const eff = effectiveAll(list, grants, { desks });
   const kids = new Map();
   for (const t of list) {
-    if (!t.parent || (t.state && t.state !== "live")) continue;
-    if (!kids.has(t.parent)) kids.set(t.parent, []);
-    kids.get(t.parent).push(t);
+    const parent = desks.has(t.address) ? null : parentAddress(t);
+    if (!parent) continue;
+    if (!kids.has(parent)) kids.set(parent, []);
+    kids.get(parent).push(t);
   }
-  const kept = (c) => (grants
-    ? !!(cardRecord(grants, c) || {}).allowed
-    : (c.labels || {})[LABEL.allowed] === "1");
+  const kept = (c) => (strict ? !!(cardRecord(grants, c) || {}).allowed : (c.labels || {})[LABEL.allowed] === "1");
   const out = new Map();
-  for (const [parent, children] of kids) {
-    const p = byAddress.get(parent);
-    const said = readPerms(p?.labels);
-    const perms = grants ? settle(p?.labels, cardRecord(grants, p)).perms : said;
-    const counted = children
-      .filter((c) => !kept(c))
-      .sort((a, b) => (a.created_ms || 0) - (b.created_ms || 0) || String(a.address).localeCompare(String(b.address)));
-    counted.forEach((c, i) => {
+  const note = (address, reason) => { if (!out.has(address)) out.set(address, reason); };
+  // Nearest parents first, so a direct helper gets the direct wording.
+  const parents = [...kids.keys()].sort((a, b) => ((eff.get(a) || {}).depth || 0) - ((eff.get(b) || {}).depth || 0));
+  for (const parent of parents) {
+    const e = eff.get(parent);
+    const perms = e ? e.perms : OFF;
+    const said = e ? e.said : readPerms(null);
+    const { within, deep } = below(kids, parent, cap);
+    const counted = within.filter((x) => !kept(x.t)).sort(byAge);
+    for (const x of deep) if (!kept(x.t)) note(x.t.address, `more than ${cap} levels below its desk`);
+    counted.forEach((x, i) => {
+      const direct = x.depth === 1;
       if (perms.hire === "off") {
-        out.set(c.address, said.hire === "off" ? "its parent may not hire" : "its parent's hire switch was set outside the card");
+        note(x.t.address, direct
+          ? (e && e.depth > 0 ? "its parent may not hire (hiring is off above it)"
+            : said.hire === "off" ? "its parent may not hire"
+            : "its parent's hire switch was set outside the card")
+          : "hiring is off for the agent above it");
       } else if (i >= perms.max) {
-        out.set(c.address, i < said.max ? `over its parent's limit of ${perms.max} (a higher limit was set outside the card)` : `over its parent's limit of ${perms.max}`);
+        note(x.t.address, direct
+          ? (i < said.max ? `over its parent's limit of ${perms.max} (a higher limit was set outside the card)` : `over its parent's limit of ${perms.max}`)
+          : `over the tree's limit of ${perms.max}`);
       }
     });
   }
   return out;
+}
+
+// One desk's budget, for its card: how many live agents are in use below it
+// of the limit, and which are over (newest first spent last).
+export function treeBudget(terminals, grants, root, opts = {}) {
+  const strict = grants !== undefined && grants !== null;
+  const cap = opts.cap || DEPTH_CAP;
+  const desks = opts.desks || new Set();
+  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
+  const e = effectiveAll(list, grants, { desks }).get(root);
+  const kids = new Map();
+  for (const t of list) {
+    const parent = desks.has(t.address) ? null : parentAddress(t);
+    if (!parent) continue;
+    if (!kids.has(parent)) kids.set(parent, []);
+    kids.get(parent).push(t);
+  }
+  const kept = (c) => (strict ? !!(cardRecord(grants, c) || {}).allowed : (c.labels || {})[LABEL.allowed] === "1");
+  const { within, deep } = below(kids, root, cap);
+  const counted = within.filter((x) => !kept(x.t)).sort(byAge);
+  const perms = e ? e.perms : OFF;
+  const over = perms.hire === "off" ? counted.map((x) => x.t.address) : counted.slice(perms.max).map((x) => x.t.address);
+  return { hire: perms.hire, max: perms.max, used: counted.length, over: [...over, ...deep.filter((x) => !kept(x.t)).map((x) => x.t.address)] };
+}
+
+// An address as the terminal `address`'s own core names it: "studio/t1" is "t1" there. `other` is
+// returned without its machine prefix when it is on the same machine as `address`, else unchanged.
+// office.root is written this way, because the tools that read it (office-say, run on that machine's core)
+// only see local addresses; they put the machine back (qualifyParent) when they compare.
+export function ownForm(address, other) {
+  const a = String(address || "");
+  const o = String(other || "");
+  const i = a.lastIndexOf("/");
+  return i > 0 && o.startsWith(a.slice(0, i + 1)) ? o.slice(i + 1) : o;
+}
+
+// The labels the office writes, so that an agent reading `hc get
+// $HC_TERMINAL_ID` sees the truth, and so that other tools (office-say) need
+// not work it out: on each helper, its effective switches (office.hire,
+// office.hire_max, office.talk); on every terminal, office.root, the desk at
+// the top of its tree (in the form the terminal's own core uses: ownForm). A desk, a promoted helper (it has a pane) and a
+// helper whose parent is gone are their own root; anything else has its
+// parent's. Returns [{ address, args: ["office.hire=off", ...] }] for the
+// terminals whose labels differ (or are missing). A desk's switches are not
+// here: they are written when its card changes.
+export function labelPlan(terminals, grants, opts = {}) {
+  const eff = effectiveAll(terminals, grants, opts);
+  const roots = new Map();
+  const rootFor = (address, trail = new Set()) => {
+    if (roots.has(address)) return roots.get(address);
+    const e = eff.get(address);
+    const r = !e || e.depth === 0 || e.orphan || trail.has(address) ? address : rootFor(e.parent, new Set(trail).add(address));
+    roots.set(address, r);
+    return r;
+  };
+  const out = [];
+  for (const t of terminals || []) {
+    const e = t && eff.get(t.address);
+    if (!e) continue;
+    const args = [];
+    // A desk whose labels give more than its card is waiting for the person's
+    // Keep or Undo (maybe set from another Herdr client): its tree's switches
+    // are left alone until then, so two clients never rewrite each other's.
+    const top = eff.get(e.root);
+    if (e.depth > 0 && !e.orphan && !(top && top.extra.length)) {
+      const c = claimsOf(t.labels);
+      if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
+      if (c.max !== e.perms.max) args.push(`${LABEL.max}=${e.perms.max}`);
+      if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+    } else if (e.depth === 0 && grants !== undefined && grants !== null && !(top && top.extra.length)) {
+      // A desk left at the default writes no hire/talk labels. Once the card
+      // has a record, write those switches so `hc get` matches the card, and
+      // so changing the Settings default cannot look like a grant. Unset
+      // desks keep missing labels, which read as the defaults in force.
+      const record = cardRecord(grants, t);
+      if (record && record.hire !== undefined) {
+        const c = claimsOf(t.labels);
+        if (c.hire !== e.perms.hire) args.push(`${LABEL.hire}=${e.perms.hire}`);
+        if (c.talk !== e.perms.talk) args.push(`${LABEL.talk}=${e.perms.talk}`);
+      }
+    }
+    const root = ownForm(t.address, rootFor(t.address));
+    if (((t.labels || {})[LABEL.root] || "") !== root) args.push(`${LABEL.root}=${root}`);
+    if (args.length) out.push({ address: t.address, args });
+  }
+  return out;
+}
+
+// What to tell helpers whose effective switches changed because the tree
+// above them changed. `prev` is the Map address -> perms from the last look
+// (empty the first time: nothing is announced for what was already there);
+// `eff` is effectiveAll's result; `skip` holds helpers whose own card just
+// changed (they were told already). Returns { list: [{ address, text }],
+// next } where `next` is the Map to pass in next time.
+export function treeNotices(prev, eff, skip = new Set()) {
+  const list = [];
+  const next = new Map();
+  for (const [address, e] of eff) {
+    if (e.depth === 0) continue;
+    next.set(address, e.perms);
+    const before = prev && prev.get(address);
+    if (!before || skip.has(address)) continue;
+    const text = noticeText(before, e.perms);
+    if (text) list.push({ address, text });
+  }
+  return { list, next };
+}
+
+// The desk at the top of a terminal's tree (itself when it has no parent or
+// has a pane). Two terminals are in the same family when this matches.
+export function rootOf(address, terminals, opts = {}) {
+  const e = effectiveAll(terminals, undefined, opts).get(address);
+  return e ? e.root : null;
 }
 
 // First run with this record: what the card would have set, read from the

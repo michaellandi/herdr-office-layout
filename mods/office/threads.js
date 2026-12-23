@@ -25,15 +25,133 @@ export function newId(now = Date.now(), rand = Math.random) {
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max);
 
 // One message, made safe to store and draw.
-export function makeMessage({ from, kind, text, state, links, flags, at }) {
+// `name` is the author's display name when it was written, and `helper` is
+// true if the author was a helper (had a parent), so the label survives the
+// terminal: speaker() prefers a live lookup, then these, then a stored name.
+export function makeMessage({ from, kind, text, state, links, flags, at, name, helper }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
+  const nm = clean(name, 64).trim();
+  if (nm) {
+    msg.name = nm;
+    if (helper === true) msg.helper = true;
+  }
   if (k === "result") msg.state = RESULT_STATES.includes(state) ? state : "done";
   const kept = (Array.isArray(links) ? links : []).map((l) => clean(l, 400)).filter(Boolean).slice(0, 8);
   if (kept.length) msg.links = kept;
   const fl = (Array.isArray(flags) ? flags : []).map((f) => clean(f, 120)).filter(Boolean).slice(0, 8);
   if (fl.length) msg.flags = fl;
   return msg;
+}
+
+// The names a thread keeps for its members: { address: { name, helper? } }.
+// Only well-formed entries survive; anything else is dropped.
+export function cleanNames(value) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [addr, v] of Object.entries(value).slice(0, 200)) {
+    const key = clean(addr, 64);
+    const name = clean(v && typeof v === "object" ? v.name : "", 64).trim();
+    if (!key || !name) continue;
+    out[key] = v.helper === true ? { name, helper: true } : { name };
+  }
+  return out;
+}
+
+// The thread with `address` remembered as `name` (a helper if `helper`).
+// Blank names change nothing. The thread given is changed and returned.
+export function rememberName(thread, address, name, helper = false) {
+  const nm = clean(name, 64).trim();
+  const key = clean(address, 64);
+  if (!thread || !nm || !key || key === "you") return thread;
+  thread.names = { ...cleanNames(thread.names), [key]: helper ? { name: nm, helper: true } : { name: nm } };
+  return thread;
+}
+
+// The last name a member wrote on one of their messages, or null.
+export function nameFromMessages(thread, address) {
+  const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const m = msgs[i];
+    if (m && m.from === address && m.name) return { name: m.name, helper: m.helper === true };
+  }
+  return null;
+}
+
+// What to show for an author when the terminal cannot be looked up: the name
+// kept with the message, else the thread's name for that member, else a name
+// from any message they sent, else null.
+export function savedName(thread, msgOrAddress) {
+  if (msgOrAddress && typeof msgOrAddress === "object") {
+    if (msgOrAddress.name) return { name: msgOrAddress.name, helper: msgOrAddress.helper === true };
+    return savedName(thread, msgOrAddress.from);
+  }
+  const e = thread?.names?.[msgOrAddress];
+  if (e && e.name) return { name: e.name, helper: e.helper === true };
+  return nameFromMessages(thread, msgOrAddress);
+}
+
+// The label for a stored name: "Helper: name" for a helper, else the name;
+// the address when nothing was stored.
+export const savedLabel = (saved, address) => (saved && saved.name ? (saved.helper ? `Helper: ${saved.name}` : saved.name) : address);
+
+// Shown for a member whose terminal is gone and whose name was never kept.
+export const UNKNOWN_MEMBER = "someone";
+
+// How many names the participant line shows before "+N".
+export const PARTICIPANTS_SHOWN = 6;
+
+// Fill `thread.names` from live lookups and from names on messages, so a
+// name that was learned is not lost when the terminal is gone. Live names
+// win (a rename). A stored name is kept when nothing newer is known.
+// `liveOf(address)` returns `{ name, helper }` or null. The thread is changed
+// and returned.
+export function learnNames(thread, liveOf = null) {
+  if (!thread) return thread;
+  const addrs = new Set([...(thread.members || []), ...((thread.messages || []).map((m) => m && m.from).filter(Boolean))]);
+  for (const a of addrs) {
+    if (!a || a === "you") continue;
+    const live = typeof liveOf === "function" ? liveOf(a) : null;
+    const liveName = live && String(live.name || "").trim();
+    if (liveName && liveName !== a) {
+      rememberName(thread, a, liveName, live.helper === true);
+      continue;
+    }
+    if (thread.names?.[a]?.name) continue;
+    const fromMsg = nameFromMessages(thread, a);
+    if (fromMsg) rememberName(thread, a, fromMsg.name, fromMsg.helper);
+  }
+  return thread;
+}
+
+// The name to show for one member: a live desk or terminal, else the stored
+// name, else a name on a message they sent, else UNKNOWN_MEMBER. `live` is
+// `{ name, helper }` from the desk or terminal, or null when it is gone.
+export function memberName(thread, address, live = null) {
+  if (address === "you") return { plain: "you", helper: false, known: true };
+  if (live) {
+    const liveName = String(live.name || "").trim();
+    return { plain: liveName || String(address), helper: live.helper === true, known: true };
+  }
+  const saved = savedName(thread, address);
+  if (saved && saved.name && saved.name !== address) return { plain: saved.name, helper: saved.helper === true, known: true };
+  return { plain: UNKNOWN_MEMBER, helper: saved?.helper === true, known: false };
+}
+
+// Compact participant line: people first, then helpers under one "helpers:"
+// prefix, then "+N" when there are more than `max` members. `full` is the
+// same list with every name, for a hover tooltip.
+export function participantsLine(people, max = PARTICIPANTS_SHOWN) {
+  const list = Array.isArray(people) ? people : [];
+  const folk = list.filter((p) => p && !p.helper);
+  const helpers = list.filter((p) => p && p.helper);
+  const ordered = [...folk, ...helpers];
+  const lineOf = (arr) => arr.map((p, i) => (p.helper && (i === 0 || !arr[i - 1].helper) ? `helpers: ${p.plain}` : p.plain)).join(", ");
+  const full = lineOf(ordered);
+  const cap = Number.isInteger(max) && max > 0 ? max : PARTICIPANTS_SHOWN;
+  if (ordered.length <= cap) return { text: full, full, more: 0 };
+  const shown = ordered.slice(0, cap);
+  return { text: `${lineOf(shown)} +${ordered.length - cap}`, full, more: ordered.length - cap };
 }
 
 export function makeThread({ id, topic, from, members, at }) {
@@ -81,14 +199,18 @@ export function threadState(thread) {
 // A thread read back from a document, or null if it is not one.
 export function readThread(value) {
   if (!value || typeof value !== "object" || !validId(value.id) || !Array.isArray(value.messages)) return null;
-  return {
+  const thread = {
     id: value.id,
     topic: clean(value.topic, 200) || "untitled",
     from: clean(value.from, 64),
     members: (Array.isArray(value.members) ? value.members : []).map((m) => clean(m, 64)).filter(Boolean),
     created: Number(value.created) || 0,
+    ...(Object.keys(cleanNames(value.names)).length ? { names: cleanNames(value.names) } : {}),
     messages: value.messages.filter((m) => m && typeof m === "object").map((m) => makeMessage(m)),
   };
+  // Older threads kept names only on messages; copy those onto the thread so
+  // the participant line can use them after the terminal is gone.
+  return learnNames(thread);
 }
 
 export function readIndex(value) {
@@ -100,6 +222,30 @@ export function readIndex(value) {
 export function sortThreads(threads) {
   const last = (t) => (t.messages.length ? t.messages[t.messages.length - 1].at : t.created);
   return [...threads].sort((a, b) => last(b) - last(a));
+}
+
+// Each helper right after its parent when the parent is in the same list;
+// everything else keeps its place.
+export function helpersAfterParents(list, parentOf) {
+  const has = new Set(list);
+  const kids = new Map();
+  const top = [];
+  for (const a of list) {
+    const p = parentOf(a);
+    if (p && p !== a && has.has(p)) kids.set(p, [...(kids.get(p) || []), a]);
+    else top.push(a);
+  }
+  const out = [];
+  const seen = new Set();
+  const put = (a) => {
+    if (seen.has(a)) return;
+    seen.add(a);
+    out.push(a);
+    for (const k of kids.get(a) || []) put(k);
+  };
+  top.forEach(put);
+  list.forEach(put);
+  return out;
 }
 
 // Everyone in a thread except the sender: who a message is delivered to.
@@ -126,10 +272,39 @@ export function parseMentions(text) {
   return out;
 }
 
+// A parent as hc get gives it, made to name a terminal on the child's machine:
+// "t1" under "studio/t1d" is "studio/t1"; an address with a machine already is left alone.
+export function qualifyParent(address, parent) {
+  const p = String(parent || "");
+  if (!p || p.includes("/")) return p;
+  const m = String(address || "").match(/^(.+)\/[^/]+$/);
+  return m ? `${m[1]}/${p}` : p;
+}
+
+// The topmost ancestor of a terminal: follow parentOf(address) (a parent or null)
+// up to `max` steps; a terminal with no parent is its own root. A parent that
+// cannot be looked up (gone) is where the walk ends. A cycle gives its smallest
+// address, the same from every member. More than `max` steps up gives null: unknown.
+export function findRoot(address, parentOf, max = 8) {
+  const seen = [address];
+  let cur = address;
+  for (let i = 0; i <= max; i += 1) {
+    const raw = parentOf(cur);
+    if (!raw) return cur;
+    if (i === max) return null;
+    const p = qualifyParent(cur, raw);
+    if (seen.includes(p)) return [...seen].sort()[0];
+    seen.push(p);
+    cur = p;
+  }
+  return null;
+}
+
 // Is `sender` allowed to mention `target` under the sender's office.talk?
-// Both are { address, parent, space } (labels read off hc get). Watch only:
-// the caller flags a "no" and still delivers. Always allowed: the sender
-// "you", the sender's own children, and the sender's parent.
+// Both are { address, parent, space, root } (labels read off hc get; root is
+// the topmost ancestor, see findRoot, or the office.root label). Watch only: the caller flags a "no" and
+// still delivers. Always allowed: the sender "you", the sender's own children,
+// and the sender's parent. Family is the whole helper tree: the same root.
 export function mentionAllowed(talk, sender, target) {
   if (sender.address === "you") return true;
   if (target.parent && target.parent === sender.address) return true;
@@ -137,8 +312,14 @@ export function mentionAllowed(talk, sender, target) {
   const mode = ["off", "family", "space", "all"].includes(talk) ? talk : "off";
   if (mode === "all") return true;
   const sibling = !!sender.parent && sender.parent === target.parent;
-  if (mode === "family") return sibling;
-  if (mode === "space") return sibling || (!!sender.space && sender.space === target.space);
+  // A root is the desk's address as the terminal's own core knows it (the office writes it that way, so
+  // on a remote machine it is a bare "t1"); here it is made to name the desk on that terminal's machine,
+  // so "t1" on peerbox and "t1" on this computer are two desks, and a root read from a label compares the
+  // same way as one found by walking parents.
+  const rootOf = (n) => (n && n.root ? qualifyParent(n.address, n.root) : null);
+  const family = sibling || (!!rootOf(sender) && rootOf(sender) === rootOf(target));
+  if (mode === "family") return family;
+  if (mode === "space") return family || (!!sender.space && sender.space === target.space);
   return false;
 }
 

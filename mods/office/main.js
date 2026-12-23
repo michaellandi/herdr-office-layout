@@ -4,35 +4,49 @@ import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./demo-steps.js";
 import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
 import { theme as appTheme } from "herdr";
+// pickFolder is read from here, so a Herdr without it still loads the mod.
+import * as herdrApi from "herdr";
 import {
   props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
-  knownAgents, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
+  machines, knownAgents, home, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
+import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
+import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
+import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread } from "./threads.js";
-import { ARCHIVE_STORE, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep } from "./archive.js";
+import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
+import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
+import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
-import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane } from "./people.js";
+import { descendants } from "./subtree.js";
+import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
+import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
+import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, readPerms, violations, noticeText, settle, cardRecord, recordFor, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
+// On its own line: scripts/sim-tree.sh used to patch the import line above.
+import { drawSpaceSettings, drawHireLimit, drawSettings } from "./draw.js";
+import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
+import { VIEW_DOC, viewNow } from "./view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -41,15 +55,15 @@ const CAST_STORE = "office.cast.v1";
 const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
+const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
-const THREADS_MIN = { w: 560, h: 360 };
-const THREADS_MAX = { w: 1800, h: 1200 };
-const THREADS_DEFAULT = { w: 1000, h: 620 };
-const clampThreads = (w, h) => ({
-  w: Math.round(Math.min(THREADS_MAX.w, Math.max(THREADS_MIN.w, Number.isFinite(w) ? w : THREADS_DEFAULT.w))),
-  h: Math.round(Math.min(THREADS_MAX.h, Math.max(THREADS_MIN.h, Number.isFinite(h) ? h : THREADS_DEFAULT.h))),
-});
+const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const GRANT_STORE = "office.grants.v1";
+// Ending extra helpers (enforce "end") starts only after the person's first
+// change under the tree rules: an upgrade from before inheritance must not end
+// anything by itself, whatever the old records and labels were. Until then the
+// extras are flagged, and the card says so.
+const ARMED_STORE = "office.armed.v1";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
 // it: local storage is per mod props, and the button lives on the rail.
@@ -79,6 +93,28 @@ function saveGrants(grants) {
   setShared("office.grants", grants);
   writeJson(GRANT_STORE, grants);
 }
+
+function treeArmed() {
+  return shared("office.treeArmed") === true || readJson(ARMED_STORE) === true;
+}
+
+function armTree() {
+  if (treeArmed()) return;
+  setShared("office.treeArmed", true);
+  writeJson(ARMED_STORE, true);
+}
+
+// A lower helper limit (Settings) is a narrowing the person did not make on
+// any card: as on the upgrade to tree rules, extras it makes are flagged and
+// not ended until the person's next change on a card (armTree).
+function disarmTree() {
+  setShared("office.treeArmed", false);
+  writeJson(ARMED_STORE, false);
+}
+
+// Every copy of the mod reads the helper limit from its shared document
+// (permissions.js maxLimit).
+setLimitSource((doc) => shared(doc));
 
 function readJson(key) {
   try {
@@ -113,6 +149,8 @@ export default class Office extends View {
     this.height = 460;
     this.selected = null;
     this.loungeW = null;
+    // Room widths the person dragged: space id -> fraction of its row.
+    this.roomShares = {};
     this.loungeSeats = new Map();
     // Desk drag: a press on a desk, then a drag once it has moved 6px.
     this.deskPress = null;
@@ -121,8 +159,10 @@ export default class Office extends View {
     this.scene = null;
     // The card's own keyboard target: Y / N / S / A answer, Esc closes.
     this.cardFocus = this.role === "floor" && cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+    // An edge drag (edgedrag.js), and whether the current press began on an edge.
     this.drag = null;
-    this.dragged = false;
+    this.edgePressed = false;
+    this.edgeReleasedAt = null;
     this.replyFor = null;
     this.replyText = "";
     this.note = null;
@@ -226,16 +266,56 @@ export default class Office extends View {
         this.replyEnter(cx2);
       });
     }
+    if (this.role === "floor") {
+      // The card's "+ label" box: Enter adds (commas for several), Esc cancels.
+      this.labelInput = InputState.new({ placeholder: "label, or a few: auth, ui" });
+      this.labelInput.on("submit", (_e, cx2) => this.submitLabel(cx2));
+      this.labelInput.on("change", (_e, cx2) => { this.labelError = null; cx2.notify(); });
+      this.labelFor = null;
+      this.labelPending = new Map();
+      this.tabSync = new Map();
+      // The card's helper count, typed: click the number, Enter or leaving the box sets it.
+      this.maxInput = InputState.new({ placeholder: "" });
+      this.maxInput.on("submit", (_e, cx2) => this.submitMax(cx2));
+      this.maxInput.on("blur", (_e, cx2) => this.submitMax(cx2));
+      this.maxFor = null;
+    }
+    if (this.role === "hirelimit") this.startHireLimit(cx);
+    if (this.role === "newspace") this.startNewSpaceForm(cx);
+    if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "hire") {
-      this.nameInput = InputState.new({ placeholder: "tab name (optional)" });
-      this.agentNameInput = InputState.new({ placeholder: "agent name (optional)" });
+      this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
+      this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
+      this.nameInput = InputState.new({ placeholder: "optional: numbered if empty" });
+      this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
+      // Clicking into another field first means the late refocus below must
+      // not pull the keyboard away from it.
+      this.hireLabelsInput.on("focus", () => { this.hireMoved = true; });
+      this.nameInput.on("focus", () => { this.hireMoved = true; });
     }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
       this.filterInput.on("change", () => {
-        setShared("office.filter", this.filterInput.value() || "");
+        const query = this.filterInput.value() || "";
+        this.filterSeen = query;
+        setShared("office.filter", query);
       });
     }
+    if (this.role === "helper") {
+      this.helperAddress = typeof given.terminal === "string" ? given.terminal : null;
+      this.helperNarrow = given.narrow === true;
+      this.helperBranch = null;
+      this.ending = null;
+      if (checking()) return;
+      cx.timer.every(1000, (cx2) => this.helperTick(cx2));
+      this.helperTick(cx);
+      // The window does not take the keyboard by itself, and pane.focus
+      // cannot reach a terminal in a window ("no such pane"): a click in the
+      // terminal gives it the keys.
+      return;
+    }
+    // The Agent Graph window (graph.js).
+    if (this.role === "graph") return initGraph(this, cx);
     if (checking()) return;
 
     // One listener. office.floor is delivered to every shown copy that asks,
@@ -244,17 +324,26 @@ export default class Office extends View {
       // Can Herdr read the folder its Files and Changes panels show (access.js)?
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
+      cx.timer.every(200, (cx2) => this.syncFilterInput(cx2));
       // Conversations between agents (threads.js), for the Threads view.
       // The dialog cannot reach this copy's storage, so it hands its size over
       // as shared state and the rail keeps it.
       const savedSize = readJson(THREADS_SIZE_STORE);
       if (savedSize) setShared("office.threadsSize", clampThreads(savedSize.w, savedSize.h));
+      // The Agent Graph window's size, kept the same way.
+      const graphSize = readJson(GRAPH_SIZE_STORE);
+      if (graphSize) setShared("office.graphSize", clampGraph(graphSize.w, graphSize.h));
       this.pollThreads(cx);
       cx.timer.every(4000, (cx2) => {
         const size = shared("office.threadsSize");
         if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
           this.threadsSizeSaved = JSON.stringify(size);
           writeJson(THREADS_SIZE_STORE, size);
+        }
+        const gsize = shared("office.graphSize");
+        if (gsize && JSON.stringify(gsize) !== this.graphSizeSaved) {
+          this.graphSizeSaved = JSON.stringify(gsize);
+          writeJson(GRAPH_SIZE_STORE, gsize);
         }
         this.pollThreads(cx2);
       });
@@ -268,6 +357,7 @@ export default class Office extends View {
           }
           if (command === "floor") this.toggleFloor();
           else if (command === "theme-next") this.nextThemeId();
+          else if (command === "view-graph" || command === "view-office") setShared(VIEW_DOC, command.slice(5));
           else if (parseStepCommand(command) !== undefined) {
             // The demo floor's script (demo-steps.js); nothing happens on a real floor.
             if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
@@ -280,15 +370,30 @@ export default class Office extends View {
     }
 
     if (this.role === "hire") {
+      // The agent's name is the first thing to type.
+      this.hireMoved = false;
+      this.agentNameInput.focus();
+      cx.timer.after(600, () => { if (!this.hireMoved) this.agentNameInput.focus(); });
+      // Shown at once from the copy, then looked up again for next time, so an
+      // agent installed since (see the install box) shows up when Hire next
+      // opens. The list on screen is never swapped under the pointer: only
+      // with no copy at all does the lookup fill it.
       this.catalog = cachedCatalog();
-      if (this.catalog) return;
+      this.hireMore = false;
+      this.hireHelp = null;
+      this.installNote = null;
       cx.spawn(async (cx2) => {
         try {
-          this.catalog = await knownAgents();
-          setShared("office.catalog", this.catalog);
-          writeJson(CATALOG_STORE, this.catalog);
+          const list = await knownAgents();
+          if (Array.isArray(list)) {
+            setShared("office.catalog", list);
+            writeJson(CATALOG_STORE, list);
+            if (!this.catalog) this.catalog = list;
+          } else if (!this.catalog) {
+            this.catalogError = "Could not list agents.";
+          }
         } catch {
-          this.catalogError = "Could not list agents.";
+          if (!this.catalog) this.catalogError = "Could not list agents.";
         }
         cx2.notify();
       });
@@ -310,6 +415,7 @@ export default class Office extends View {
 
     const lounge = readJson(LOUNGE_STORE);
     if (lounge && Number.isFinite(lounge.w)) this.loungeW = lounge.w;
+    this.roomShares = cleanShares(readJson(ROOMS_STORE));
     const castSaved = readJson(CAST_STORE);
     const seatSaved = readJson(SEAT_STORE);
     if (castSaved && typeof castSaved === "object") this.casts = castSaved;
@@ -323,16 +429,22 @@ export default class Office extends View {
     if (typeof given.selected === "string") this.selected = given.selected;
     // Demo floor: made-up people, nothing read or sent (see source.js).
     setShared("office.demo", given.demo === true);
-    setShared("office.allowSend", given.send === true && given.demo !== true);
-    // What happens to a helper started against its parent's permissions:
-    // "show" (flag it, the default) or "end" (stop and remove it).
-    setShared("office.enforce", given.enforce === "end" ? "end" : "show");
+    // Send and enforce are the person's, kept in shared documents (settings.js);
+    // an update seeds them once from what the last version left, else the floor props.
+    const now = resolveSettings({ send: shared(SEND_DOC), enforce: shared(ENFORCE_DOC), allowSend: shared("office.allowSend") }, given);
+    if (now.seed.send !== undefined) setShared(SEND_DOC, now.seed.send);
+    if (now.seed.enforce !== undefined) setShared(ENFORCE_DOC, now.seed.enforce);
+    setShared("office.allowSend", sendAllowed(now.send, given.demo === true));
     if (given.demo === true) {
       for (const [address, read] of Object.entries(DEMO_READS.heads)) this.heads.set(address, { gauge: read.gauge, askFp: read.ask ? read.ask.fp : null, ask: read.ask || null });
       for (const [address, label] of Object.entries(DEMO_READS.commands)) this.commands.set(address, label);
       for (const [cwd, counts] of Object.entries(DEMO_READS.dirt)) this.dirt.set(cwdKey(null, cwd), counts);
     }
     cx.timer.every(2000, (cx2) => this.tick(cx2));
+    // The floor block's second view (graph.js): its folds and Fit, and the
+    // seconds on its nodes, which move once a second while it shows.
+    initGraphState(this, cx);
+    cx.timer.every(1000, (cx2) => { if (viewNow() === "graph") cx2.notify(); });
     // Themes: the shipped folders and the person's own, now and every few seconds.
     this.findThemes(cx);
     cx.timer.every(5000, (cx2) => this.findThemes(cx2));
@@ -425,6 +537,7 @@ export default class Office extends View {
       heads: this.heads,
       commands: this.commands,
       now: Date.now(),
+      terminals: terminals(),
     });
   }
 
@@ -432,7 +545,8 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-    const visible = all.filter((person) => matches(person, query, ""));
+    // Labels being saved count already, so a label just added shows under its #filter.
+    const visible = all.filter((person) => matches({ ...person, labels: this.labelsOf(person) }, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
@@ -477,6 +591,12 @@ export default class Office extends View {
   tick(cx) {
     this.ensure();
     this.followDemoStep();
+    // A double-click on a desk in the Agent Graph opens its card here.
+    const card = shared("office.openCard");
+    if (card && typeof card.address === "string") {
+      setShared("office.openCard", null);
+      if (Date.now() - (card.at || 0) < 30000 && this.personOf(card.address)) this.focusAgent(card.address, cx, true);
+    }
     if (this.clocks) {
       const people = this.peopleNow();
       this.clocks.observe(people.map((person) => ({
@@ -487,7 +607,9 @@ export default class Office extends View {
     }
     this.ticks += 1;
     this.sweepArchive();
+    this.pruneStartFolders();
     this.nameHires();
+    this.syncTabNames();
     this.sendBriefs();
     if (this.ticks === 1) this.launcherExecutable();
     if (this.ticks % 15 === 0) this.persist();
@@ -588,8 +710,10 @@ export default class Office extends View {
     if (this.sniffing || checking() || demoOn()) return;
     const working = this.peopleNow().filter((p) => p.status === "working" && !p.machine).slice(0, 12);
     // Sub-agents too, whatever their status: a helper running a plain command
-    // reports none, and its laptop (draw.js) is how you see it is busy.
-    for (const list of helpersByParent(terminals(), panes()).values()) {
+    // reports none, and its laptop (draw.js) is how you see it is busy. All
+    // of them, not just the three shown: what they run decides which three
+    // are shown (helperorder.js).
+    for (const list of helpersByParent(terminals(), panes(), 12).values()) {
       for (const helper of list) if (!helper.address.includes("/")) working.push({ address: helper.address });
     }
     if (!working.length) {
@@ -644,12 +768,16 @@ export default class Office extends View {
         model: person.model || null,
         branch: person.branch || null,
         dir: person.dir || "",
+        // For the Agent Graph's "for how long".
+        status: person.status,
+        since: person.since,
       };
     }
     const notes = notices({ people }).map((note) => ({ text: note.text, id: note.ids[0] || null }));
     setShared("office.meta", meta);
     setShared("office.notices", notes);
     setShared("office.cast", { ...this.casts });
+    setShared("office.helpers", this.helperCards(people));
     const blocked = people.filter((person) => person.status === "blocked").length;
     const title = blocked ? `Herdr Office · ${blocked} need you` : `Herdr Office · ${people.length} desks`;
     if (title !== this.title) {
@@ -747,58 +875,106 @@ export default class Office extends View {
     return swallow;
   }
 
-  // Dragging the lounge edge. Positions are window coordinates; only the
-  // difference from where the press started matters.
+  // Dragging the lounge edge, or the edge between two rooms (edgedrag.js).
+  // The press lands on the edge; the floor follows the pointer through the
+  // whole window and ends the drag on a release anywhere, or on the next move
+  // with the button no longer held, so a release outside the floor (over a
+  // terminal, Herdr's divider, outside the window) cannot leave it running.
   startLoungeDrag(e, width, cx) {
-    this.drag = { x: e?.position?.x ?? 0, w: width };
-    this.dragged = false;
+    this.edgePressed = true;
+    this.drag = pressEdge({ kind: "lounge", w: width }, e).state;
     cx.notify();
   }
 
+  // A press on the edge after room `edge.i` of `edge.row`. A double-click puts
+  // the row back to its default split.
+  startRoomDrag(e, edge, cx) {
+    this.edgePressed = true;
+    const { state, reset } = pressEdge({ kind: "room", row: edge.row, i: edge.i }, e);
+    if (reset) {
+      this.roomShares = forgetRow(this.roomShares, edge.row.ids);
+      writeJson(ROOMS_STORE, this.roomShares);
+    }
+    this.drag = state;
+    cx.notify();
+  }
+
+  // Every pointer move in the window (on_window_mouse_move on the floor).
   moveLoungeDrag(e, cx) {
     if (!this.drag) return;
-    const x = e?.position?.x;
-    if (!Number.isFinite(x)) return;
-    // The pointer moves in real pixels; the lounge width is in unscaled units.
-    const w = Math.round(this.drag.w + (x - this.drag.x) / (this.scaleNow || K));
+    const step = moveEdge(this.drag, e);
+    if (step.ended) {
+      this.endLoungeDrag(cx);
+      return;
+    }
+    this.drag = step.state;
+    if (step.dx == null) return;
+    // The pointer moves in real pixels; widths are in unscaled units.
+    const dx = step.dx / (this.scaleNow || K);
+    if (this.drag.kind === "room") {
+      const { row, i } = this.drag;
+      const widths = dragRoomEdge(row.widths, i, dx, row.minW);
+      const next = { ...this.roomShares, ...sharesOf(row.ids, widths) };
+      if (JSON.stringify(next) !== JSON.stringify(this.roomShares)) {
+        this.roomShares = next;
+        cx.notify();
+      }
+      return;
+    }
+    const w = Math.round(this.drag.w + dx);
     if (w !== this.loungeW) {
       this.loungeW = w;
-      this.dragged = true;
       cx.notify();
     }
   }
 
-  // True when a drag just ended, so the release is not also a click on the floor.
+  // A left release anywhere in the window (on_window_mouse_up on the floor),
+  // or a move that says the button is up. Saves what the drag changed.
   endLoungeDrag(cx) {
-    if (!this.drag) return false;
-    const was = this.dragged;
-    this.drag = null;
-    this.dragged = false;
-    if (Number.isFinite(this.loungeW)) writeJson(LOUNGE_STORE, { w: this.loungeW });
+    if (this.edgePressed) {
+      this.edgePressed = false;
+      this.edgeReleasedAt = Date.now();
+    }
+    const done = releaseEdge(this.drag);
+    this.drag = done.state;
+    if (!done.ended) return false;
+    if (done.kind === "room") writeJson(ROOMS_STORE, pruneShares(this.roomShares));
+    else if (Number.isFinite(this.loungeW)) writeJson(LOUNGE_STORE, { w: this.loungeW });
     if (cx) cx.notify();
-    return was;
+    return true;
+  }
+
+  // The click that follows a press on an edge (the release on the floor) is
+  // not a click on empty floor: it must not put the card away.
+  consumeEdgeClick() {
+    const swallow = swallowsEdgeClick(this.edgePressed, this.edgeReleasedAt, Date.now());
+    this.edgeReleasedAt = null;
+    return swallow;
   }
 
   pin(address, cx) {
     if (this.selected === address) return;
     this.selected = address;
     this.disarmExit();
+    this.labelFor = null;
     this.note = null;
     cx.notify();
   }
 
   // Helpers per parent, with what each runs, how long it has been in its
   // status, and for a blocked one what it asks (read like any blocked agent).
+  // Most active first (helperorder.js): the floor shows the first three.
   helperMap() {
     const now = Date.now();
     const out = new Map();
-    for (const [parent, list] of helpersByParent(terminals(), panes(), 12)) {
+    for (const [parent, list] of helpersByParent(terminals(), panes(), 12, (a) => this.commands.get(a) || null)) {
       // Looks unique at the desk: not the parent's, not a sibling's.
       const taken = new Set([this.casts && Number.isInteger(this.casts[parent]) ? castByIndex(this.casts[parent]).id : null]);
       out.set(parent, list.map((h) => {
         const look = helperCast(h.address, taken);
         taken.add(look.id);
-        const status = officeStatus(h.status);
+        // No agent status at all is a plain terminal: a "shell", as on the floor.
+        const status = h.status ? officeStatus(h.status) : "shell";
         const seen = this.since[h.address];
         if (!seen || seen.status !== status) this.since[h.address] = { status, at: now, assumed: !seen };
         const read = this.heads.get(h.address);
@@ -825,19 +1001,50 @@ export default class Office extends View {
     return out;
   }
 
-  // Open the parent's card drilled into one helper.
-  openHelper(parent, address, cx) {
-    this.selected = parent;
-    this.drill = address;
-    this.note = null;
-    this.takeKeys(address || parent);
-    if (cx) cx.notify();
+  // What the helper window's card shows, by address (shared, since the
+  // window is another copy of this mod). Status is read live there.
+  helperCards(people) {
+    const names = new Map((people || []).map((p) => [p.address, p.name]));
+    const byParent = this.helperMap();
+    for (const list of byParent.values()) for (const h of list) names.set(h.address, h.name);
+    const eff = this.effective();
+    const out = {};
+    for (const [parent, list] of byParent) {
+      for (const h of list) {
+        out[h.address] = {
+          name: h.name,
+          title: h.title,
+          cast: h.cast,
+          parent,
+          parentName: names.get(parent) || parent,
+          command: h.command,
+          since: this.since[h.address] ? this.since[h.address].at : null,
+          sinceStatus: this.since[h.address] ? this.since[h.address].status : null,
+          ask: h.ask,
+          notAllowed: h.notAllowed,
+          // What it may do and who that comes from, for its window's switches.
+          perms: eff.get(h.address) ? { ...eff.get(h.address).perms } : null,
+          ceiling: eff.get(h.address) ? { ...eff.get(h.address).ceiling } : null,
+          from: eff.get(h.address) && eff.get(h.address).from ? names.get(eff.get(h.address).from) || eff.get(h.address).from : null,
+          // Everything below it, depth first (subtree.js), for its window.
+          below: descendants(byParent, h.address).map((d) => ({ address: d.node.address, depth: d.depth, parent: d.node.parent })),
+        };
+      }
+    }
+    return out;
   }
 
-  back(cx) {
-    this.drill = null;
-    this.ending = null;
-    this.note = null;
+  // A click on a helper shows its live terminal at once, with its card on
+  // top: a window over the layout (Herdr's own way to show a terminal outside
+  // a tab, as its peek does), so closing it leaves the layout as it was. One
+  // at a time: the same key replaces the open one in place. The card part is
+  // this mod again (role "helper", drawHelperView); the layout around the
+  // terminal takes the theme's frame colours (helperViewLayout).
+  showHelper(address, cx) {
+    if (!address || demoOn()) return;
+    // A narrow app window gets a window of nearly its width, laid out in two lines.
+    const narrow = this.role === "helper" ? !!this.helperNarrow : (this.width || 1200) * (this.zoom || 1) < 760;
+    openHelperView(address, narrow);
     if (cx) cx.notify();
   }
 
@@ -865,7 +1072,6 @@ export default class Office extends View {
       } catch {
         ok = false;
       }
-      this.drill = null;
       this.note = ok ? "Helper ended." : "Could not end it.";
       cx2.notify();
     });
@@ -960,34 +1166,86 @@ export default class Office extends View {
   }
 
   // Give a helper its own tab, and so its own desk (Herdr's terminal.keep,
-  // the "Keep" in its peek). The card goes back to the parent.
+  // the "Keep" in its peek). Pressed on the helper's window, which then
+  // closes: the terminal is in its new tab.
   promoteHelper(address, cx) {
+    // It becomes its own desk and keeps what it inherited as its own record
+    // (and its labels already say so), so the desk it came from no longer
+    // reaches it.
+    if (!demoOn() && !checking()) {
+      const e = this.effective().get(address);
+      if (e && e.depth > 0) {
+        this.recordGrant(address, e.perms);
+        this.effMemo = null;
+      }
+    }
     if (!demoOn()) run("terminal.keep", { terminal: address, place: "tab" });
-    this.drill = null;
-    this.note = "Promoted to a desk.";
+    this.closeHelperView();
     if (cx) cx.notify();
   }
 
-  // A sub-agent has no pane: peek at it over the tab (Keep there makes it one).
-  // Herdr's own peek, but from the office-peek clone, whose button says
-  // "promote to desk" instead of "keep": a window with that bar over the
-  // helper's live terminal.
-  peekHelper(address, cx) {
-    if (!demoOn()) {
-      openOverlay({
-        kind: "window",
-        key: `office-peek-${address}`,
-        width: 0.6,
-        height: 0.55,
-        layout: {
-          type: "column",
-          children: [
-            { type: "block", size: { px: 32 }, content: { mod: "office-peek", props: { terminal: address } } },
-            { type: "block", content: { terminal: address } },
-          ],
-        },
-      });
+  closeHelperView() {
+    const id = props()?.overlay;
+    if (this.role === "helper" && id) closeOverlay(id);
+  }
+
+  // The helper window's card, each second: what the floor last published
+  // about it, its live status, and (every 10 s) its branch. A theme change
+  // reopens the window in place, so the frame around the terminal follows.
+  helperTick(cx) {
+    const theme = this.themeId();
+    if (this.helperTheme && theme !== this.helperTheme) {
+      this.helperTheme = theme;
+      let app = null;
+      try { app = appTheme(); } catch { /* no app theme to follow */ }
+      applyTheme(theme, app);
+      openHelperView(this.helperAddress, this.helperNarrow);
+      return;
     }
+    this.helperTheme = theme;
+    // The window's height follows the number of tree rows: reopen in place
+    // when agents below this helper come or go.
+    const rows = helperShape(this.helperAddress, this.helperNarrow);
+    if (this.helperRows !== undefined && rows !== this.helperRows) {
+      this.helperRows = rows;
+      openHelperView(this.helperAddress, this.helperNarrow);
+      return;
+    }
+    this.helperRows = rows;
+    this.helperTicks = (this.helperTicks || 0) + 1;
+    if (this.helperTicks % 10 === 1) this.readHelperBranch(cx);
+    cx.notify();
+  }
+
+  readHelperBranch(cx) {
+    const address = this.helperAddress;
+    if (!address || address.includes("/") || checking() || demoOn()) return;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await hc(["get", address, "--json"]);
+        const info = JSON.parse((got && got.stdout) || "{}");
+        const cwd = (info.foreground && info.foreground.cwd) || info.cwd;
+        if (!cwd) return;
+        const r = await exec("git", ["--no-optional-locks", "-C", cwd, "branch", "--show-current"], { cwd, timeout: 3000 });
+        this.helperBranch = r && r.code === 0 ? String(r.stdout || "").trim() || null : null;
+      } catch {
+        /* no branch shown is fine */
+      }
+      cx2.notify();
+    });
+  }
+
+  // A switch pressed on a helper's window: the floor owns the records, so it
+  // asks through shared state (watchHelpers applies it, narrowing only).
+  askHelperPerm(address, change) {
+    setShared("office.helperPerm", { address, change, at: Date.now(), n: Math.random() });
+  }
+
+  // Allow is the floor's to record (its storage keeps the card's grants), so
+  // the helper window asks the floor through shared state.
+  askAllowHelper(address, cx) {
+    setShared("office.helperAllow", { address, at: Date.now() });
+    this.note = "Allowed.";
     if (cx) cx.notify();
   }
 
@@ -1004,8 +1262,14 @@ export default class Office extends View {
 
   cardKey(e, cx) {
     const key = e?.keystroke || e?.key || "";
-    const address = this.drill || this.selected;
+    const address = this.selected;
     if (!address) return;
+    // Typing a label on this card: every key is the box's (y, n and s are
+    // answers otherwise); Esc only closes the box.
+    if (this.labelFor && this.labelFor === address) {
+      if (key === "escape") { cx.stop_propagation(); this.cancelLabel(cx); }
+      return;
+    }
     if (key === "escape") { this.clear(cx); cx.stop_propagation(); return; }
     const kind = key === "y" ? "approve" : key === "n" ? "deny" : key === "s" ? "s" : null;
     if (kind) { cx.stop_propagation(); this.answer(address, kind, cx); return; }
@@ -1021,7 +1285,7 @@ export default class Office extends View {
     const open = card || !!this.selected || (who0 && who0.status === "blocked");
     this.selected = open ? address : null;
     this.disarmExit();
-    this.drill = null;
+    this.labelFor = null;
     // Always show their terminal, like any other agent: the pane below
     // switches to them and the focus frame moves. Someone with a hand up then
     // gets the keyboard back on the card, so a bare Y or N answers them
@@ -1029,9 +1293,10 @@ export default class Office extends View {
     if (!demoOn()) run("agent.focus", { terminal: address });
     const who = this.personOf(address);
     if (this.cardFocus && who && who.status === "blocked") {
-      setTimeout(() => {
-        if (this.selected === address && !this.drill) this.takeKeys(address);
-      }, 250);
+      // The shell has no setTimeout: the view's own timer.
+      if (cx) cx.timer.after(250, () => {
+        if (this.selected === address) this.takeKeys(address);
+      });
     }
     if (cx) cx.notify();
   }
@@ -1039,7 +1304,7 @@ export default class Office extends View {
   clear(cx) {
     this.selected = null;
     this.disarmExit();
-    this.drill = null;
+    this.labelFor = null;
     this.replyFor = null;
     this.note = null;
     if (cx) cx.notify();
@@ -1051,17 +1316,45 @@ export default class Office extends View {
       props: { role: "hire", space: space || null },
       kind: "dialog",
       width: 420,
-      height: 560,
+      height: 600,
       frame: "none",
+    });
+  }
+
+  // Hire's not-installed agents: show all of them, and for one, where to get it.
+  toggleHireMore(cx) {
+    this.hireMore = !this.hireMore;
+    if (cx) cx.notify();
+  }
+
+  showInstall(id, cx) {
+    this.hireHelp = this.hireHelp === id ? null : id;
+    this.installNote = null;
+    if (cx) cx.notify();
+  }
+
+  // The system's browser, for an install page (installs.js), the same way
+  // Threads opens links (links.js checks the url).
+  openInstall(url, cx) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (!cmd) return;
+    this.installNote = null;
+    exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {
+      this.installNote = `Could not open the browser. The page is ${url}`;
+      if (cx) cx.notify();
     });
   }
 
   // The header's space picker. The header block's `spaceFolder` prop, when
   // set, is where + New space starts (else Herdr's default: the focused
   // terminal's folder, else home).
+  // Herdr keeps a popup inside the window, but one taller than the window
+  // runs off it: past SPACE_ROWS rows the popup gets a share of the window's
+  // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    openOverlay({ mod: "office", props: { role: "spaces", folder }, kind: "popup", width: 260, frame: "none" });
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {
@@ -1069,12 +1362,9 @@ export default class Office extends View {
     if (overlay) closeOverlay(overlay);
   }
 
-  // Both open Herdr's prompt, which runs the command with the typed name.
+  // The gear beside a space: its settings (name, start folder for new hires).
   renameSpace(id) {
-    const space = spaces().find((s) => s.id === id);
-    this.closePicker();
-    if (!space || demoOn()) return;
-    this.askName("Rename space", space.named ? space.name : "", { name: "space.rename", args: { id } }, "Empty: named after its folder again.");
+    this.openSpaceSettings(id);
   }
 
   // Archive: put its tabs away and stop drawing it. Its terminals keep
@@ -1109,11 +1399,299 @@ export default class Office extends View {
     run("space.close", { id });
   }
 
+  // The machines a new space can go to, in Herdr's own names: this computer
+  // first (name null), then each machine `machines()` lists (Herdr leaves out
+  // temporary ones). Only a machine whose layout is ready can take a space.
+  machineChoices() {
+    let list = [];
+    try {
+      list = machines();
+    } catch {
+      list = [];
+    }
+    return [{ name: null, ready: true }, ...list.filter((m) => m && m.name).map((m) => ({ name: m.name, ready: m.layout === "ready", layout: m.layout }))];
+  }
+
   newSpace() {
     const folder = props()?.folder;
     this.closePicker();
     if (demoOn()) return;
-    this.askName("New space", "", { name: "space.new", args: folder ? { folder } : {} }, "Empty: named after its folder.");
+    const choices = this.machineChoices();
+    // The office's own form: a name, a start folder for new hires, and with
+    // more than one machine the machine to put it on.
+    openOverlay({
+      mod: "office",
+      props: { role: "newspace", folder: folder || null },
+      kind: "dialog",
+      width: 440,
+      height: Math.min(640, 330 + (choices.length > 1 ? 30 + 38 * choices.length : 0)),
+      frame: "none",
+    });
+  }
+
+  // The form's own state: the name, and the machine picked. It starts on the
+  // machine of the shown space, as Herdr does for keys and clicks, else this
+  // computer.
+  startNewSpaceForm(cx) {
+    const given = props() || {};
+    this.spaceFolder = typeof given.folder === "string" ? given.folder : null;
+    this.machinePick = defaultMachine(this.machineChoices(), spaces().find((x) => x.active)?.machine ?? null);
+    this.spaceNameInput = InputState.new({ placeholder: "name (optional)" });
+    this.spaceNameInput.on("submit", (_e, cx2) => this.createSpace(cx2));
+    this.startFolderInput = InputState.new({ placeholder: "optional: where new hires start" });
+    this.startFolderInput.on("submit", (_e, cx2) => this.createSpace(cx2));
+    this.startFolderInput.on("change", (_e, cx2) => {
+      if (this.settingsNote) {
+        this.settingsNote = null;
+        cx2.notify();
+      }
+    });
+    this.settingsNote = null;
+    this.newSpaceWait = null;
+    this.spaceNameInput.focus();
+    cx.timer.after(600, () => this.spaceNameInput.focus());
+    // After Create with a start folder: the new space's id is known once it
+    // shows in spaces(); then its start folder is kept and the form closes.
+    cx.timer.every(200, (cx2) => {
+      const w = this.newSpaceWait;
+      if (!w) return;
+      const id = newSpaceId(w.before, spaces(), w.machine);
+      if (id) {
+        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id, w.path)));
+        this.newSpaceWait = null;
+        this.closeHire();
+      } else if (Date.now() > w.until) {
+        this.newSpaceWait = null;
+        this.settingsNote = "The space was made, but it did not show in time: set its start folder from its gear.";
+        cx2.notify();
+      }
+    });
+  }
+
+  pickMachine(name, cx) {
+    this.machinePick = name;
+    if (cx) cx.notify();
+  }
+
+  // space.new with the machine. `""` is this computer. The folder is this
+  // computer's, so it is only sent for a space here; a remote space starts in
+  // that machine's home.
+  // The start folder is checked first, on the machine picked, and nothing is
+  // made while it is refused.
+  createSpace(cx) {
+    if (this.settingsBusy || this.newSpaceWait || !cx) return;
+    const machine = this.machinePick ?? null;
+    const typed = String(this.startFolderInput?.value() || "");
+    this.settingsBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await this.checkStartFolder(typed, machine);
+        if (got.error) {
+          this.settingsNote = got.error;
+          return;
+        }
+        const before = spaces().map((sp) => sp.id);
+        run("space.new", newSpaceArgs({ name: this.spaceNameInput?.value(), machine, folder: this.spaceFolder }));
+        if (got.path) this.newSpaceWait = { before, machine, path: got.path, until: Date.now() + 8000 };
+        else this.closeHire();
+      } catch {
+        this.settingsNote = "Could not check that folder. Try again.";
+      } finally {
+        this.settingsBusy = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // A space's settings (the gear beside it in the space menu) and the
+  // default start folder (the ◐ menu): the office's own form, role
+  // "spacesettings", props.space = the space's id, or null for the default
+  // (this computer only). Start folders are kept in START_DOC (startpath.js).
+  openSpaceSettings(id) {
+    this.closePicker();
+    if (demoOn()) return;
+    if (id && !spaces().some((sp) => sp.id === id)) return;
+    openOverlay({
+      mod: "office",
+      props: { role: "spacesettings", space: id || null },
+      kind: "dialog",
+      width: 460,
+      height: id ? 360 : 270,
+      frame: "none",
+    });
+  }
+
+  startSpaceSettings(cx) {
+    const id = props()?.space || null;
+    const space = id ? spaces().find((sp) => sp.id === id) : null;
+    const saved = cleanStartPaths(shared(START_DOC));
+    this.settingsFor = id;
+    this.settingsNote = null;
+    this.settingsBusy = false;
+    this.spaceNameInput = null;
+    this.spaceNameShown = "";
+    if (id) {
+      // The name as Herdr shows it now, as the box's value (also a name
+      // Herdr took from the folder), with the cursor at its end.
+      const now = space?.name || "";
+      this.spaceNameShown = now;
+      this.spaceNameInput = InputState.new({ value: now, placeholder: "empty: named after its folder" });
+      this.spaceNameInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    }
+    this.startFolderInput = InputState.new({ placeholder: "not set" });
+    const current = id ? saved.spaces[id] : saved.default;
+    if (current) this.startFolderInput.set_value(current);
+    this.startFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    this.startFolderInput.on("change", (_e, cx2) => {
+      if (this.settingsNote) {
+        this.settingsNote = null;
+        cx2.notify();
+      }
+    });
+    const first = this.spaceNameInput || this.startFolderInput;
+    const atEnd = () => {
+      first.focus();
+      const n = String(first.value() || "").length;
+      first.set_selected_range({ start: n, end: n });
+    };
+    atEnd();
+    cx.timer.after(600, atEnd);
+  }
+
+  // What was typed in a Start folder box, checked on the machine it is for:
+  // { empty: true } (no folder), { path }, or { error } to show under the box.
+  async checkStartFolder(typed, machine) {
+    if (!String(typed ?? "").trim()) return { empty: true };
+    const h = await this.homeOn(machine);
+    const parsed = parseStartPath(typed, h);
+    if (parsed.error || parsed.empty) return parsed;
+    const kind = await this.folderCheck(parsed.path, machine);
+    // Shown with ~ for the home folder, as it was typed.
+    if (kind === "missing") return { error: missingNote(parsed.path, h, machine) };
+    if (kind === "file") return { error: "Not a folder: " + tildePath(parsed.path, h) };
+    if (kind === "unknown") return { error: "Could not check that folder" + (machine ? " on " + machine : "") + ". Not saved." };
+    return { path: parsed.path };
+  }
+
+  // Save (the button, or Enter in either box): nothing is saved while the
+  // folder is refused. The name goes to Herdr (space.rename, "" names it after
+  // its folder again); the folder to START_DOC.
+  saveSpaceSettings(cx) {
+    if (this.settingsBusy || !cx) return;
+    const id = this.settingsFor;
+    const space = id ? spaces().find((sp) => sp.id === id) : null;
+    if (id && !space) return this.closeHire();
+    const machine = space ? space.machine ?? null : null;
+    const typed = String(this.startFolderInput?.value() || "");
+    this.settingsBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await this.checkStartFolder(typed, machine);
+        if (got.error) {
+          this.settingsNote = got.error;
+          return;
+        }
+        if (id && this.spaceNameInput) {
+          const name = String(this.spaceNameInput.value() || "").trim();
+          // Only a changed name is sent: saving a name Herdr took from the
+          // folder unchanged leaves it following the folder.
+          if (name !== this.spaceNameShown.trim()) run("space.rename", { id, name });
+        }
+        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        this.closeHire();
+      } catch {
+        this.settingsNote = "Could not save. Try again.";
+      } finally {
+        this.settingsBusy = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // Browse… beside a Start folder box: Herdr's pickFolder, the system's
+  // folder picker. It browses this computer, so a box for another machine
+  // has no Browse; a Herdr without pickFolder has none either, and when the
+  // picker fails (no picker here, e.g. Linux without a desktop portal) the
+  // button goes away for this form. Cancel changes nothing.
+  canPickFolder(machine) {
+    return !machine && !this.noPicker && typeof herdrApi.pickFolder === "function";
+  }
+
+  browseStartFolder(machine, cx) {
+    if (!cx || this.picking || !this.canPickFolder(machine)) return;
+    this.picking = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const got = await herdrApi.pickFolder({ prompt: "Choose" });
+        if (typeof got === "string" && got && this.startFolderInput) {
+          let here = null;
+          try { here = home(); } catch { here = null; }
+          const text = tildePath(got, here);
+          this.startFolderInput.set_value(text);
+          this.startFolderInput.focus();
+          this.startFolderInput.set_selected_range({ start: text.length, end: text.length });
+          this.settingsNote = null;
+        }
+      } catch {
+        this.noPicker = true;
+        this.settingsNote = "No folder picker on this computer: type the folder.";
+      } finally {
+        this.picking = false;
+        cx2.notify();
+      }
+    });
+  }
+
+  // Clear empties the box; Save then removes the start folder.
+  clearStartFolder(cx) {
+    if (this.startFolderInput) this.startFolderInput.set_value("");
+    this.settingsNote = null;
+    if (cx) cx.notify();
+  }
+
+  // Floor, every tick: start folders of spaces that are gone are dropped
+  // (startpath.js pruneStartPaths). Spaces on a machine that is not ready are
+  // kept: they are only missing from the list for now.
+  pruneStartFolders() {
+    const doc = shared(START_DOC);
+    if (!doc || demoOn()) return;
+    const list = spaces() || [];
+    if (!list.length) return;
+    let ready = new Set();
+    try {
+      ready = new Set((machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+    } catch {
+      ready = new Set();
+    }
+    const next = storedStartPaths(pruneStartPaths(doc, list.map((sp) => sp.id), ready));
+    if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+  }
+
+  // The home folder on a machine (null: this computer), for ~.
+  async homeOn(machine) {
+    if ((machine ?? null) === null) {
+      try { return home(); } catch { return null; }
+    }
+    try {
+      const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: machine, timeout: 8000 });
+      return r && r.code === 0 ? String(r.stdout || "").trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Is `path` a folder on that machine? "dir", "file", "missing", or "unknown"
+  // when the machine could not be asked.
+  async folderCheck(path, machine) {
+    const on = (machine ?? null) === null ? undefined : machine;
+    try {
+      const d = await exec("test", ["-d", path], { on, timeout: 8000 });
+      if (d && d.code === 0) return "dir";
+      const e = await exec("test", ["-e", path], { on, timeout: 8000 });
+      return e && e.code === 0 ? "file" : "missing";
+    } catch {
+      return "unknown";
+    }
   }
 
   themeId() {
@@ -1129,7 +1707,29 @@ export default class Office extends View {
 
   openThemes(cx) {
     this.findThemes(cx);
-    openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, frame: "none" });
+    // As tall as its rows (drawn at K). Looks only: the switches are in Settings.
+    const rows = themeIds().length * 35 + 40;
+    openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
+  }
+
+  // Settings (the header's gear, drawSettings): three group headings, seven
+  // rows and two lines, drawn at K.
+  openSettings() {
+    if (demoOn()) return;
+    const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
+    openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
+  }
+
+  // Settings' two on/off switches. Not on the demo floor, which never sends.
+  setSwitch(which, cx) {
+    if (which === "send") {
+      const on = shared(SEND_DOC) !== true;
+      setShared(SEND_DOC, on);
+      setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
+    } else {
+      setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
+    }
+    if (cx) cx.notify();
   }
 
   pickTheme(id) {
@@ -1219,6 +1819,35 @@ export default class Office extends View {
     return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
   }
 
+  // The Hire dialog's labels; ones that break the rule are left out (the
+  // field's hint turns red while there are any).
+  hireLabels() {
+    return addLabels([], parseLabels(this.hireLabelsInput ? String(this.hireLabelsInput.value() || "") : "").labels);
+  }
+
+  // A hire's pane showed up: give it the agent name and labels it was hired
+  // with. False while its terminal is not there yet (try again next tick).
+  finishHire(paneId, pending) {
+    const pane = panes().find((p) => p.pane === paneId);
+    if (pending.labels && pending.labels.length && !pane?.terminal) return false;
+    if (pending.name) run("pane.rename", { pane: paneId, name: pending.name });
+    if (pending.labels && pending.labels.length) {
+      hc(["label", String(pane.terminal), labelArg(pending.labels)])
+        .then((r) => !!r && r.code === 0, () => false)
+        .then((ok) => {
+          if (ok) return;
+          // Not saved: the floor copy tries again (labels only, the name is
+          // done) until the hire's 30 seconds are up, then says so.
+          if (Date.now() - (pending.at || 0) < 30000) {
+            setShared("office.hireNames", [...(shared("office.hireNames") || []), { ...pending, name: null }]);
+          } else {
+            this.note = `Could not save the new agent's labels: ${pending.labels.join(", ")}.`;
+          }
+        });
+    }
+    return true;
+  }
+
   // Start a hire with tab.new, then give its pane the agent name, if one was
   // typed. tab.new does not say which pane it made, so the space's tabs are
   // noted first and the new one is found after. If it is not there yet, the
@@ -1230,11 +1859,11 @@ export default class Office extends View {
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
       setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
     }
-    if (!name || !space?.id || demoOn()) return;
-    const pending = { space: space.id, tabs, name, at: Date.now() };
+    const labels = this.hireLabels();
+    if ((!name && !labels.length) || !space?.id || demoOn()) return;
+    const pending = { space: space.id, tabs, name, labels, at: Date.now() };
     const pane = newHirePane(spaces(), panes(), pending);
-    if (pane) run("pane.rename", { pane, name });
-    else setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
+    if (!pane || !this.finishHire(pane, pending)) setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
   }
 
   // Floor copy, every tick: once a hired agent is up and idle, send it the
@@ -1292,20 +1921,251 @@ export default class Office extends View {
     const left = [];
     for (const pending of list) {
       const pane = newHirePane(spaces(), panes(), pending);
-      if (pane) run("pane.rename", { pane, name: pending.name });
-      else if (now - (pending.at || 0) < 30000) left.push(pending);
+      const done = !!pane && this.finishHire(pane, pending);
+      if (!done && now - (pending.at || 0) < 30000) left.push(pending);
     }
     setShared("office.hireNames", left);
   }
 
   // Herdr's own rename prompt for that person's pane: the name the floor,
   // the card and the pane header show. An empty name gives the cast name back.
+  // Alone in a tab nobody named (still "1", "2"…), or one the office named
+  // after this agent, renaming the agent names the tab too: the prompt renames the pane, and the floor's next tick gives
+  // the tab the same name (Herdr's prompt runs one command). A tab with a name
+  // of its own, say one shared by a group, keeps it.
   renameAgent(address, cx) {
     const person = this.personOf(address);
     if (person?.pane && !demoOn()) {
-      this.askName("Rename agent", person.name, { name: "pane.rename", args: { pane: person.pane } }, `Empty: ${person.castName} again.`);
+      const tab = spaces().flatMap((sp) => sp.tabs || []).find((t) => t.id === person.tab);
+      // A tab the office named after this agent before still follows it.
+      const alone = (person.tabPanes ?? 1) <= 1 && !!tab && (!tab.named || tab.name === person.name);
+      if (this.tabSync) this.tabSync.delete(person.pane);
+      if (alone && this.tabSync) {
+        const pane = panes().find((p) => p.pane === person.pane);
+        // Herdr's prompt does not say when it closes, so a cancelled rename is
+        // only forgotten when this short window ends.
+        this.tabSync.set(person.pane, { tab: person.tab, before: pane ? pane.name ?? null : null, until: Date.now() + 30000 });
+      }
+      this.askName("Rename agent", person.name, { name: "pane.rename", args: { pane: person.pane } },
+        alone ? `Names its tab too. Empty: ${person.castName} again.` : `Empty: ${person.castName} again.`);
     }
     if (cx) cx.notify();
+  }
+
+  // Floor copy, every tick: a rename that came through also names the tab.
+  syncTabNames() {
+    if (!this.tabSync || !this.tabSync.size) return;
+    const now = Date.now();
+    for (const [paneId, want] of this.tabSync) {
+      const pane = panes().find((p) => p.pane === paneId);
+      if (!pane || now > want.until) { this.tabSync.delete(paneId); continue; }
+      const name = pane.name ?? null;
+      if (name === want.before) continue;
+      run("tab.rename", { id: want.tab, name: name || "" });
+      this.tabSync.delete(paneId);
+    }
+  }
+
+  // Labels: what the card shows (a change still being saved wins), and
+  // saving them as the terminal's office.labels.
+  labelsOf(person) {
+    const pending = this.labelPending && this.labelPending.get(person.address);
+    return pending ? pending.list : person.labels || [];
+  }
+
+  setLabels(address, list, cx) {
+    if (!this.labelPending) this.labelPending = new Map();
+    this.labelPending.set(address, { list, at: Date.now() });
+    if (cx) cx.notify();
+    if (demoOn() || !cx) return;
+    // One write at a time per agent, in the order they were made: each sends
+    // the whole list, so an older one finishing last would bring back a label.
+    if (!this.labelChain) this.labelChain = new Map();
+    const before = this.labelChain.get(address) || null;
+    let finished = () => {};
+    const mine = new Promise((resolve) => { finished = resolve; });
+    this.labelChain.set(address, mine);
+    cx.spawn(async (cx2) => {
+      if (before) await before;
+      let ok = false;
+      try {
+        const r = await hc(["label", String(address), labelArg(list)]);
+        ok = !!r && r.code === 0;
+      } catch {
+        ok = false;
+      }
+      finished();
+      if (this.labelChain.get(address) === mine) this.labelChain.delete(address);
+      if (!ok) {
+        if (this.labelPending.get(address)?.list === list) this.labelPending.delete(address);
+        this.note = "Could not save that label.";
+      }
+      // terminals() carries the labels soon; drop the optimistic copy then.
+      else cx2.timer.after(4000, (cx3) => {
+        if (this.labelPending?.get(address)?.list === list) this.labelPending.delete(address);
+        cx3.notify();
+      });
+      cx2.notify();
+    });
+  }
+
+  openLabel(address, cx) {
+    this.labelFor = address;
+    this.labelError = null;
+    if (this.labelInput) {
+      this.labelInput.set_value("");
+      this.labelInput.focus();
+    }
+    if (cx) cx.notify();
+  }
+
+  // Enter in the card's label box. A label with a space or another character
+  // outside the rule is not added: the box stays open, with what was typed.
+  submitLabel(cx) {
+    const address = this.labelFor;
+    const person = address ? this.personOf(address) : null;
+    const text = this.labelInput ? this.labelInput.value() : "";
+    const { labels, bad } = parseLabels(text);
+    // Said beside the box (labelError), where the eye is, not at the card's foot.
+    if (bad.length) {
+      this.labelError = `Not added: ${bad.map((b) => `"${b}"`).join(", ")}. Labels use ${LABEL_RULE}.`;
+      if (cx) cx.notify();
+      return;
+    }
+    const have = person ? this.labelsOf(person) : [];
+    const next = addLabels(have, labels);
+    const fresh = labels.filter((l) => !have.some((h) => h.toLowerCase() === l.toLowerCase()));
+    const dropped = fresh.filter((l) => !next.some((n) => n.toLowerCase() === l.toLowerCase()));
+    if (dropped.length) {
+      this.labelError = `At most ${LABEL_MAX} labels: ${dropped.map((b) => `"${b}"`).join(", ")} not added. Remove one first.`;
+      if (cx) cx.notify();
+      return;
+    }
+    this.labelFor = null;
+    this.labelError = null;
+    if (person && labels.length) this.setLabels(address, next, cx);
+    else if (cx) cx.notify();
+  }
+
+  cancelLabel(cx) {
+    this.labelFor = null;
+    this.labelError = null;
+    if (cx) cx.notify();
+  }
+
+  // The card's helper count as a box: the number is typed instead of
+  // stepped (going to 40 is not 37 clicks). Enter, or leaving the box, sets
+  // it, clamped to 1 through the helper limit; anything not a number leaves
+  // the count as it was.
+  openMax(address, cx) {
+    if (!this.maxInput) return;
+    const now = String(this.permsOf(address).max);
+    this.maxFor = address;
+    this.maxInput.set_value(now);
+    this.maxInput.focus();
+    this.maxInput.set_selected_range({ start: 0, end: now.length });
+    if (cx) cx.notify();
+  }
+
+  submitMax(cx) {
+    const address = this.maxFor;
+    if (!address) return;
+    this.maxFor = null;
+    const n = clampMax(this.maxInput ? this.maxInput.value() : "");
+    if (n !== null && n !== this.permsOf(address).max) this.setPerm(address, { max: n }, cx);
+    else if (cx) cx.notify();
+  }
+
+  // Settings' Helper limit, New cards allow, Default Hire and Default Talk:
+  // the office's own small form (role "hirelimit"). Numbers go in LIMIT_DOC /
+  // START_MAX_DOC; the switches go in HIRE_DEFAULT_DOC / TALK_DEFAULT_DOC.
+  // which: "limit", "start", "hire" or "talk".
+  openHireLimit(which = "limit") {
+    this.closePicker();
+    if (demoOn()) return;
+    const w = which === "start" || which === "hire" || which === "talk" ? which : "limit";
+    openOverlay({ mod: "office", props: { role: "hirelimit", which: w }, kind: "dialog", width: 420, height: 250, frame: "none" });
+  }
+
+  startHireLimit(cx) {
+    this.limitNote = null;
+    const w = props()?.which;
+    this.limitWhich = w === "start" || w === "hire" || w === "talk" ? w : "limit";
+    if (this.limitWhich === "hire" || this.limitWhich === "talk") return;
+    const now = this.limitWhich === "start" ? startMax() : maxLimit();
+    this.limitInput = InputState.new({ value: String(now), placeholder: "" });
+    this.limitInput.on("submit", (_e, cx2) => this.saveHireLimit(cx2));
+    this.limitInput.on("change", (_e, cx2) => {
+      if (this.limitNote) {
+        this.limitNote = null;
+        cx2.notify();
+      }
+    });
+    const atEnd = () => {
+      this.limitInput.focus();
+      const n = String(this.limitInput.value() || "").length;
+      this.limitInput.set_selected_range({ start: 0, end: n });
+    };
+    atEnd();
+    cx.timer.after(600, atEnd);
+  }
+
+  saveHireLimit(cx) {
+    const typed = String(this.limitInput ? this.limitInput.value() : "").trim();
+    const n = Number(typed);
+    const top = this.limitWhich === "start" ? maxLimit() : null;
+    if (!/^[0-9]+$/.test(typed) || !Number.isInteger(n) || n < 1 || (top !== null && n > top)) {
+      this.limitNote = top !== null ? `A whole number from 1 to ${top} (the Helper limit).` : "A whole number from 1.";
+      if (cx) cx.notify();
+      return;
+    }
+    if (this.limitWhich === "start") setShared(START_MAX_DOC, cleanStart(n));
+    else setShared(LIMIT_DOC, cleanLimit(n));
+    this.closeHire();
+  }
+
+  // Default Hire / Default Talk: a choice, saved at once. Narrowing (Hire
+  // off, or Talk to a smaller circle) is like a lower Helper limit: extras
+  // it makes are flagged and not ended until the person's next card change.
+  savePermDefault(value, cx) {
+    if (this.limitWhich === "hire") {
+      const next = cleanHireDefault(value);
+      if (!HIRE.includes(value)) return;
+      if (HIRE.indexOf(next) < HIRE.indexOf(hireDefault())) disarmTree();
+      setShared(HIRE_DEFAULT_DOC, next);
+    } else if (this.limitWhich === "talk") {
+      const next = cleanTalkDefault(value);
+      if (!TALK.includes(value)) return;
+      if (TALK.indexOf(next) < TALK.indexOf(talkDefault())) disarmTree();
+      setShared(TALK_DEFAULT_DOC, next);
+    }
+    this.closeHire();
+    if (cx) cx.notify();
+  }
+
+  dropLabel(address, label, cx) {
+    const person = this.personOf(address);
+    if (person) this.setLabels(address, removeLabel(this.labelsOf(person), label), cx);
+  }
+
+  // Rail copy, on a timer (set_value is not for render): a chip changed the
+  // shared filter, so the box shows it too. Only a change of the shared value
+  // moves the box, so it never undoes what is being typed.
+  syncFilterInput(cx) {
+    if (!this.filterInput) return;
+    const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    if (query === this.filterSeen) return;
+    this.filterSeen = query;
+    if ((this.filterInput.value() || "") !== query) {
+      this.filterInput.set_value(query);
+      if (cx) cx.notify();
+    }
+  }
+
+  // A label chip (card or rail): show only agents with it, or stop.
+  toggleLabelFilter(label) {
+    const now = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    setShared("office.filter", toggleLabelTerm(now, label));
   }
 
   // The card's Look row: give this agent that look (and its cast name, unless
@@ -1330,22 +2190,49 @@ export default class Office extends View {
     return this.settled(address).extra;
   }
 
-  // The labels settled against the card's record. The demo floor, and a
-  // floor that has not seeded its record yet, take the labels at their word.
-  settled(address) {
-    const t = terminals().find((x) => x.address === address);
+  // Terminals that have a pane: each is a desk, the top of its own tree (a
+  // promoted helper too), whatever its parent link says.
+  deskSet() {
+    return new Set((panes() || []).map((p) => p && p.terminal).filter(Boolean));
+  }
+
+  // The switches in force for every live terminal (permissions.js
+  // effectiveAll), kept for a moment because the floor asks once per desk
+  // per draw. The demo floor, and a floor that has not seeded its record
+  // yet, take the labels at their word.
+  effective() {
+    const now = Date.now();
+    if (this.effMemo && now - this.effMemo.at < 400) return this.effMemo.map;
     const grants = demoOn() ? null : cardGrants();
-    if (!grants) {
+    const map = effectiveAll(terminals(), grants, { desks: this.deskSet() });
+    this.effMemo = { at: now, map };
+    return map;
+  }
+
+  // One terminal's switches settled against the card's record and, for a
+  // helper, against the tree above it. `nested` is true for a helper, whose
+  // card may only narrow (`ceiling`).
+  settled(address) {
+    const e = this.effective().get(address);
+    if (!e) {
+      const t = terminals().find((x) => x.address === address);
       const perms = readPerms(t && t.labels);
-      return { perms, said: perms, extra: [] };
+      return { perms, said: perms, extra: [], ceiling: null, from: null, nested: false };
     }
-    return settle(t && t.labels, cardRecord(grants, t));
+    return { perms: e.perms, said: e.said, extra: e.extra, ceiling: e.depth > 0 ? e.ceiling : null, from: e.from, root: e.root, nested: e.depth > 0 };
+  }
+
+  // The desk's budget for its card: how many agents are in use below it, at
+  // any depth, of how many it may have, and how many are over.
+  budgetOf(address) {
+    return treeBudget(terminals(), demoOn() ? null : cardGrants(), address, { desks: this.deskSet() });
   }
 
   // Note the person's choice on the card: an agent's permissions, or (with
   // perms null) that a helper is kept.
   recordGrant(address, perms, extra) {
     if (demoOn() || checking()) return;
+    armTree();
     const t = terminals().find((x) => x.address === address);
     // Before the floor's first seed, start from the labels as they are, so
     // the other agents keep what they had.
@@ -1357,24 +2244,51 @@ export default class Office extends View {
     saveGrants(grants);
   }
 
+  // A helper's card narrowed some of its switches: keep only those fields in
+  // its own record, so the rest keeps following the tree above it.
+  recordNarrow(address, limits) {
+    if (demoOn() || checking()) return;
+    armTree();
+    const t = terminals().find((x) => x.address === address);
+    const grants = { ...(cardGrants() || seedGrants(terminals())) };
+    grants[address] = recordLimits(t, cardRecord(grants, t), limits);
+    saveGrants(grants);
+  }
+
   // The card's Hire / Talk switches. Records the choice, writes the labels
   // where they differ from it, then (with sending on, and never into an
   // agent that is waiting on the person) tells the agent in one line what
   // changed from what its labels said.
   setPerm(address, change, cx) {
-    const { perms, said } = this.settled(address);
+    const { perms, said, ceiling, nested } = this.settled(address);
     const before = { ...perms, ...(this.permPending && this.permPending.get(address) || {}) };
-    const after = { ...before, ...change };
+    let after = { ...before, ...change };
     if (!this.permPending) this.permPending = new Map();
+    // A helper's card only narrows: never past what the tree above it allows.
+    if (nested && ceiling) after = clampPerms(after, ceiling);
     this.permPending.set(address, after);
-    this.recordGrant(address, after);
+    if (nested) {
+      const limits = {};
+      // A choice equal to what the tree gives is no narrowing at all: the field
+      // goes back to following the desk.
+      for (const k of Object.keys(change)) if (after[k] !== undefined) limits[k] = ceiling && after[k] === ceiling[k] ? null : after[k];
+      this.recordNarrow(address, limits);
+    } else {
+      // With the helper limit lowered, the count in force is cut to it; a
+      // change to another switch keeps the card's own number in its record,
+      // so raising the limit again gives it back.
+      const old = demoOn() ? null : cardRecord(cardGrants() || {}, terminals().find((x) => x.address === address));
+      const keep = change.max === undefined && old && Number.isInteger(old.max) && old.max > after.max ? { ...after, max: old.max } : after;
+      this.recordGrant(address, keep);
+    }
     if (cx) cx.notify();
     if (demoOn() || !cx) return;
     cx.spawn(async (cx2) => {
       const args = [];
-      if (after.hire !== said.hire) args.push(`${LABEL.hire}=${after.hire}`);
-      if (after.max !== said.max) args.push(`${LABEL.max}=${after.max}`);
-      if (after.talk !== said.talk) args.push(`${LABEL.talk}=${after.talk}`);
+      // A helper's labels are always the full effective set (labels follow the tree).
+      if (nested || after.hire !== said.hire) args.push(`${LABEL.hire}=${after.hire}`);
+      if (nested || after.max !== said.max) args.push(`${LABEL.max}=${after.max}`);
+      if (nested || after.talk !== said.talk) args.push(`${LABEL.talk}=${after.talk}`);
       let ok = true;
       if (args.length) {
         try {
@@ -1399,7 +2313,10 @@ export default class Office extends View {
         this.note = text ? "Saved. Sending is off, so the agent was not told." : "Saved.";
       }
       // terminals() now carries the labels; drop the optimistic copy.
-      setTimeout(() => { if (this.permPending) this.permPending.delete(address); }, 4000);
+      cx2.timer.after(4000, (cx3) => {
+        if (this.permPending) this.permPending.delete(address);
+        cx3.notify();
+      });
       cx2.notify();
     });
   }
@@ -1449,9 +2366,41 @@ export default class Office extends View {
       // Loaded from local storage: share it so the views stop re-reading it.
       setShared("office.grants", grants);
     }
-    this.violations = violations(list, grants || undefined);
-    if (shared("office.enforce") !== "end" || !this.violations.size) return;
-    const byLabels = violations(list);
+    // Allow pressed on a helper's window (askAllowHelper).
+    const ask = shared("office.helperAllow");
+    if (ask && typeof ask.address === "string") {
+      setShared("office.helperAllow", null);
+      if (Date.now() - (ask.at || 0) < 30000) {
+        this.allowHelper(ask.address, cx);
+        grants = cardGrants();
+      }
+    }
+    // A switch pressed on a helper's window (askHelperPerm).
+    const want = shared("office.helperPerm");
+    if (want && typeof want.address === "string" && want.n !== this.lastPermAsk) {
+      this.lastPermAsk = want.n;
+      if (Date.now() - (want.at || 0) < 30000 && want.change && typeof want.change === "object") {
+        this.setPerm(want.address, want.change, cx);
+        this.effMemo = null;
+      }
+    }
+    const desks = this.deskSet();
+    this.violations = violations(list, grants || undefined, { desks });
+    // Labels follow the tree: each helper's labels say what it may do now, so
+    // an agent reading hc get $HC_TERMINAL_ID sees the truth. A few per tick,
+    // and a failed write waits half a minute before it is tried again.
+    if (grants) {
+      this.syncHelperLabels(list, grants, desks, cx);
+      this.noticeTreeChanges(cx);
+    }
+    const limit = maxLimit();
+    if (this.lastLimit !== undefined && limit < this.lastLimit) disarmTree();
+    this.lastLimit = limit;
+    this.endPaused = shared("office.enforce") === "end" && this.violations.size > 0 && !treeArmed();
+    if (shared("office.enforce") !== "end" || !this.violations.size || this.endPaused) return;
+    // Ended only when the labels, taken at their word, agree it is a violation:
+    // an agent that labelled itself into a bigger budget is flagged, never ended.
+    const byLabels = violations(list, undefined, { desks });
     if (!this.ended) this.ended = new Set();
     for (const [address, reason] of this.violations) {
       if (this.ended.has(address) || !byLabels.has(address)) continue;
@@ -1460,6 +2409,42 @@ export default class Office extends View {
         try { await hc(["kill", String(address)]); } catch { /* already gone */ }
         try { await hc(["rm", String(address)]); } catch { /* already gone */ }
         this.note = `Ended a helper: ${reason}.`;
+        cx2.notify();
+      });
+    }
+  }
+
+  // A helper whose effective switches changed because the tree above it did
+  // gets one short line, under the same rule as a card change: only with
+  // sending on (Answer for me), and never into an agent waiting on the
+  // person. What was already in force at the first look is not announced, and
+  // a helper whose own card just changed was told by setPerm.
+  noticeTreeChanges(cx) {
+    this.effMemo = null;
+    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []));
+    this.lastEff = next;
+    if (shared("office.allowSend") !== true) return;
+    for (const { address, text } of list) {
+      const who = this.personOf(address);
+      if (!who || who.status === "blocked") continue;
+      cx.spawn(async () => { await deliver((a) => hc(a), address, text, true); });
+    }
+  }
+
+  syncHelperLabels(list, grants, desks, cx) {
+    if (!this.labelTry) this.labelTry = new Map();
+    const now = Date.now();
+    let started = 0;
+    for (const { address, args } of labelPlan(list, grants, { desks })) {
+      if (started >= 6) break;
+      const key = args.join(" ");
+      const last = this.labelTry.get(address);
+      if (last && last.key === key && now - last.at < 30000) continue;
+      if (this.permPending && this.permPending.has(address)) continue;
+      this.labelTry.set(address, { key, at: now });
+      started++;
+      cx.spawn(async (cx2) => {
+        try { await hc(["label", String(address), ...args]); } catch { /* tried again later */ }
         cx2.notify();
       });
     }
@@ -1476,13 +2461,6 @@ export default class Office extends View {
     });
   }
 
-  renameTab(address, cx) {
-    const person = this.personOf(address);
-    if (person?.tab && !demoOn()) {
-      this.askName("Rename tab", person.tabName, { name: "tab.rename", args: { id: person.tab } }, "Empty: called by its number again.");
-    }
-    if (cx) cx.notify();
-  }
 
   // A shell in the space's folder, no agent: the hire picks their own directory.
   pickTerminal() {
@@ -1491,8 +2469,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space);
     this.closeHire();
   }
 
@@ -1503,8 +2480,7 @@ export default class Office extends View {
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    if (space?.folder) args.folder = space.folder;
-    this.hire(args, space, true);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space, true);
     this.closeHire();
   }
 
@@ -1716,6 +2692,20 @@ export default class Office extends View {
     }
   }
 
+  // The display name the floor would show for a live desk or helper, or null
+  // when that terminal is gone. Used to keep thread names after `hc rm`.
+  liveThreadName(address) {
+    if (!address || address === "you") return null;
+    const known = agents().find((a) => a.address === address);
+    if (known) {
+      const casts = shared("office.cast") || this.casts || {};
+      return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
+    }
+    const term = terminals().find((t) => t && t.address === address);
+    if (!term) return null;
+    return { name: String(term.name || ""), helper: !!term.parent };
+  }
+
   // Reads the conversations from Herdr Core's shared documents (threads.js) and
   // shares them as office.threads for the Threads view. The core has no list of
   // documents, so this reads the index first, then every thread in it, one
@@ -1731,24 +2721,56 @@ export default class Office extends View {
       for (const line of String(r.stdout || "").split("\n")) {
         try {
           const msg = JSON.parse(line);
-          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], msg.result.value);
+          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], { value: msg.result.value, version: msg.result.version });
         } catch {
           /* not a reply line */
         }
       }
       return out;
     };
+    const put = async (name, value, version) => {
+      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
+      for (const row of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(row);
+          if (msg && msg.id === 1) return !msg.error;
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return false;
+    };
     cx.spawn(async (cx2) => {
       try {
-        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC));
+        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC)?.value);
         if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
         const docs = ids.length ? await ask(ids.map(threadDoc)) : new Map();
-        const threads = sortThreads(ids.map((id) => readThread(docs.get(threadDoc(id)))).filter(Boolean));
+        const writes = [];
+        const threads = sortThreads(ids.map((id) => {
+          const raw = docs.get(threadDoc(id));
+          const thread = readThread(raw?.value);
+          if (!thread) return null;
+          // Copy names the messages or a live terminal still know onto the
+          // thread, then write them back so they survive `hc rm`.
+          learnNames(thread, (a) => this.liveThreadName(a));
+          if (!demoOn() && Number.isInteger(raw?.version) && JSON.stringify(cleanNames(raw?.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
+            writes.push({ id, thread, version: raw.version });
+          }
+          return thread;
+        }).filter(Boolean));
         const next = JSON.stringify(threads);
         if (next !== this.threadsSeen) {
           this.threadsSeen = next;
           setShared("office.threads", threads);
           cx2.notify();
+        }
+        for (const w of writes) {
+          try {
+            await put(threadDoc(w.id), w.thread, w.version);
+          } catch {
+            /* conflict or a busy core: the next poll tries again */
+          }
         }
       } catch {
         /* the core is busy or gone; try again next time */
@@ -1761,10 +2783,21 @@ export default class Office extends View {
   // A window, not a dialog: only windows can be dragged and remember where they
   // were put. Opening the same key again replaces the open one in its place,
   // which is how a resize takes effect (Herdr has no resize option).
-  openThreads(size) {
+  openThreads(size, at) {
     const saved = shared("office.threadsSize");
     const { w, h } = size || clampThreads(saved?.w, saved?.h);
-    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key: "office-threads", width: w, height: h, frame: "none" });
+    // A keyed window that already has a place ignores `at` when reopened,
+    // even after closing it once it has been dragged. So a move (left or top
+    // resize) closes it and opens under a fresh key, which has no place yet.
+    // That key is shared and reused by every later open, so a plain resize or
+    // the rail's button replaces this window instead of opening a second one
+    // where the old key was left.
+    if (at) {
+      closeOverlay(props()?.overlay);
+      setShared("office.threadsKey", `office-threads-at-${Date.now()}`);
+    }
+    const key = shared("office.threadsKey") || "office-threads";
+    openOverlay({ mod: "office", props: { role: "threads" }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
   }
 
   // Called while drawing the chosen thread. The scroll handle can only reveal a
@@ -1965,15 +2998,22 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  startSizing(e, cx) {
-    this.sizing = { x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, to: { ...this.winSize } };
+  // Resizing the Threads window (or the Agent Graph's) from an edge or corner: `dir` holds the
+  // sides that move (t, b, l, r). Left and top move the window's top-left as
+  // well, so the opposite side stays put. The window's place comes from the
+  // root's box (moveSizing sees it on every pointer move).
+  startSizing(e, cx, dir = "br") {
+    const box = this.winBox || { x: e.position.x - (e.local_position?.x ?? 0), y: e.position.y - (e.local_position?.y ?? 0) };
+    this.sizing = { dir, x: e.position.x, y: e.position.y, w: this.winSize.w, h: this.winSize.h, ox: box.x, oy: box.y,
+      to: { w: this.winSize.w, h: this.winSize.h, x: box.x, y: box.y } };
     cx.notify();
   }
 
   moveSizing(e, cx) {
+    if (e?.bounds) this.winBox = { x: e.bounds.x, y: e.bounds.y };
     const s = this.sizing;
     if (!s) return;
-    s.to = clampThreads(s.w + e.position.x - s.x, s.h + e.position.y - s.y);
+    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : clampThreads);
     cx.notify();
   }
 
@@ -1981,9 +3021,20 @@ export default class Office extends View {
     const s = this.sizing;
     if (!s) return;
     this.sizing = null;
-    if (s.to.w === this.winSize.w && s.to.h === this.winSize.h) return;
-    setShared("office.threadsSize", s.to);
-    this.openThreads(s.to);
+    const { w, h, x, y } = s.to;
+    if (w === this.winSize.w && h === this.winSize.h) return;
+    const moved = x !== s.ox || y !== s.oy;
+    if (this.role === "graph") {
+      setShared("office.graphSize", { w, h });
+      openGraphWindow({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+      return;
+    }
+    setShared("office.threadsSize", { w, h });
+    this.openThreads({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+  }
+
+  closeThreadsDock() {
+    run("layout.hide", { id: "threads-dock" });
   }
 
   // The chosen thread is shared, so the docked tab and the floating window
@@ -2475,12 +3526,32 @@ export default class Office extends View {
     if (this.role === "rail") return drawRail(this);
     if (this.role === "pane") return drawPane(this);
     if (this.role === "hire") return drawHire(this);
+    if (this.role === "newspace") return drawNewSpace(this);
+    if (this.role === "spacesettings") return drawSpaceSettings(this);
+    if (this.role === "hirelimit") return drawHireLimit(this);
+    if (this.role === "settings") return drawSettings(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "desks") return drawDesks(this);
     if (this.role === "themes") return drawThemes(this);
+    if (this.role === "helper") return drawHelperView(this);
+    if (this.role === "graph") return drawGraph(this);
+    // The floor block's second view: the Agent Graph in the floor's place. The
+    // floor's own drawing (and its model) is skipped while it shows; its timer
+    // keeps publishing what the graph and the rails read.
+    if (viewNow() === "graph") {
+      setScale(K);
+      // A desk's card floats over the graph, exactly as it does over the floor.
+      let card = null;
+      if (this.selected) {
+        this.model = this.floorModel();
+        // Below the graph's bar, so Fit and the pop-out stay in reach.
+        card = cardOverlay(this.model, this, 40);
+      }
+      return drawGraph(this, { embedded: true, card });
+    }
     this.model = this.floorModel();
     return drawFloor(this.model, this);
   }

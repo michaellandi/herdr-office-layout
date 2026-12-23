@@ -157,7 +157,7 @@
 <div class="wrap">
 
   <header>
-    <div class="tag">A layout for the Herdr desktop app &middot; v1.1.0</div>
+    <div class="tag">A layout for the Herdr desktop app &middot; v1.4.0</div>
     <h1>Herdr Office</h1>
     <p class="pitch">Your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.</p>
     <div class="actions">
@@ -192,6 +192,10 @@
         <p>Helpers started with <code>hc run</code> stand by their parent's desk. Hire a terminal or an agent from the rail, with a per-card hire limit and a short brief on how this office works.</p>
       </div>
       <div class="cut feature">
+        <h3>Agent graphs</h3>
+        <p>Helpers of helpers stand for their whole tree on the floor. A desk's switches cover every agent below it, with one hire budget per tree. The header's Graph button swaps the floor for every agent on every machine, left to right: each desk a capsule with its helpers in columns beside it. Drag, scroll and zoom to move around, or press Fit.</p>
+      </div>
+      <div class="cut feature">
         <h3>The lounge</h3>
         <p>Idle and finished agents sit on the couch, nap, read, get a coffee and trade lines. Drag its edge to make it wider.</p>
       </div>
@@ -199,6 +203,14 @@
         <h3>Files and Changes</h3>
         <p>Herdr's own Files and Changes panels beside the office, following the focused terminal's folder. Move the split between all terminal, both and all office with the rail's arrows.</p>
       </div>
+    </div>
+  </section>
+
+  <section id="graph">
+    <h2>The agent graph</h2>
+    <div class="strip wide">
+      <figure class="cut"><img src="agent-graph/graph.png" loading="lazy" alt="The Graph view in the floor's place: three desks on two machines, each a capsule at the left with its helpers in columns to the right, joined by curves in each helper's status colour; two helpers are marked over budget and the helpers on the studio machine not allowed"><figcaption><b>Dark</b> &middot; desks at the left, helpers to the right</figcaption></figure>
+      <figure class="cut"><img src="agent-graph/graph-cyberpunk.png" loading="lazy" alt="The same Graph view in the Cyberpunk theme: square neon capsules with the over budget and not allowed tags"><figcaption><b>Cyberpunk</b> &middot; neon</figcaption></figure>
     </div>
   </section>
 
@@ -231,21 +243,17 @@
     <div class="cut" style="margin-top:14px">
 <pre>git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
-home="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$home/layouts" "$home/mods"
-cp layouts/office.json layouts/office.svg "$home/layouts/"
-cp -R mods/office mods/office-peek "$home/mods/"
-herdr-app check "$home/mods/office"
+scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'</pre>
     </div>
-    <p class="note">Switch back with Ctrl+Shift+L. Deleting the two layout files and two mod folders removes it; Herdr's own layouts and mods are untouched.</p>
+    <p class="note">The script links the checkout into <code>~/.config/herdr-app</code> and never overwrites anything (a real file in the way is moved to <code>.bak-&lt;date&gt;</code>). To update, run <code>git pull</code> and then <code>scripts/install.sh --reload</code>. Switch back with Ctrl+Shift+L. <code>scripts/install.sh --uninstall</code> removes the links; Herdr's own layouts and mods are untouched.</p>
   </section>
 
   <section id="links">
     <h2>More</h2>
     <div class="links">
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout"><b>GitHub repository</b><span>Source, issues and pull requests</span></a>
-      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.1.0"><b>Release v1.1.0</b><span>What is new in this version</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.4.0"><b>Release v1.4.0</b><span>What is new in this version</span></a>
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout#readme"><b>README</b><span>The short version, settings and privacy</span></a>
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/docs/details.md"><b>The details</b><span>Cards, Threads, permissions and more</span></a>
       <a class="cut" href="https://herdr.dev/layouts/michaellandi/herdr-office-layout/"><b>Herdr gallery</b><span>This layout on herdr.dev</span></a>

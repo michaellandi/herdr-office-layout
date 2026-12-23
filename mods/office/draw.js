@@ -41,16 +41,16 @@ function iconOf(program, size) {
 }
 
 // The look and the desks list, at the right of the header.
-function themeButton(view) {
-  const label = `◐ ${themeLabel(view.themeId())} ▾`;
+function themeButton(view, compact) {
+  const label = compact ? "◐ ▾" : `◐ ${themeLabel(view.themeId())} ▾`;
   return skinKey(h_flex().id("theme-switch").tooltip("Change the look").on_click((_e, cx) => view.openThemes(cx)), {},
     (sk) => [skinText(sk, label, "xs", 600)],
     (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
 // Settings, right of the look menu: the office's behaviour switches
-// (drawSettings). Icon only, the same skinned key as the look menu. Not on
-// the demo floor, which has no switches.
+// (drawSettings). Icon only, the same skinned key as the look menu. Also on
+// the demo floor: the real switches, which the demo never uses.
 function settingsButton(view) {
   const gear = "mods/office/gear.svg";
   return skinKey(h_flex().id("settings-switch").tooltip("Settings").on_click((_e, cx) => view.openSettings(cx)), {},
@@ -77,44 +77,56 @@ function schedulesButton(view) {
 // takes you, "<graph icon> Graph" in the Office view and "<desk icon> Office"
 // in the Graph view (graph.js, shared "office.view"). Same skinned key as the
 // theme button; no caret and no popup, there are only two views.
-function viewButton() {
+function viewButton(compact) {
   const toGraph = viewNow() === "office";
   const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
   const label = toGraph ? "Graph" : "Office";
   return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
-    (sk) => [svg(icon).size(12).text_color(sk.ink), skinText(sk, label, "xs", 600)],
+    (sk) => [svg(icon).size(12).text_color(sk.ink), ...(compact ? [] : [skinText(sk, label, "xs", 600)])],
     (el) => el.px(8).h(24).gap(5).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(svg(icon).size(12).text_color(C.soft))
-      .child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
+      .when(!compact, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.soft).child(label))));
 }
 
-function desksButton(view) {
-  const label = `${withShells(agents(), panes(), spaces()).length} desks ▾`;
-  return skinKey(h_flex().id("desks-switch").on_click(() => view.openDesks()), {},
+function desksButton(view, tight) {
+  const n = withShells(agents(), panes(), spaces()).length;
+  const label = tight ? `${n} ▾` : `${n} desks ▾`;
+  return skinKey(h_flex().id("desks-switch").tooltip(`${n} desks: jump to one`).on_click(() => view.openDesks()), {},
     (sk) => [skinText(sk, label, "xs", 600)],
     (el) => el.px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
 }
 
+// Left: the title, the space button and the desks list. Right: Graph /
+// Office, ◐, ⚙ and ⏰. In a narrow window (view.width, from the header's own
+// size) the right keys drop their words first (their tooltips keep them),
+// then the title goes and the space name and desks label get shorter, so the
+// right group never runs off the window.
 export function drawHeader(view) {
   const os = osWindow();
   const mac = os?.platform === "macos" && !os?.fullscreen;
+  const w = view.width || 1200;
+  const compact = w < 900;
+  const tight = w < 700;
   return h_flex().id("office-header").size_full().items_center().px(12).gap(10).bg(C.header).text_color(C.ink)
+    .on_size_change((size, cx) => view.resized(size, cx))
     .when(mac, (el) => el.pl(78))
-    .child(div().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE"))
-    .child(spaceButton(view))
-    .child(div().flex_1())
-    .child(viewButton())
-    .child(themeButton(view))
-    .when(shared("office.demo") !== true, (el) => el.child(settingsButton(view)).child(schedulesButton(view)))
-    .child(desksButton(view))
+    .child(h_flex().flex_1().min_w(0).gap(10).items_center().overflow_hidden()
+      .when(!tight, (el) => el.child(div().flex_none().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE")))
+      .child(spaceButton(view, tight ? 12 : 20))
+      .child(desksButton(view, tight)))
+    .child(h_flex().flex_none().gap(10).items_center()
+      .child(viewButton(compact))
+      .child(themeButton(view, compact))
+      .child(settingsButton(view))
+      .child(schedulesButton(view)))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
 // One button, the shown space, opening a list of every space.
-function spaceButton(view) {
+function spaceButton(view, max = 20) {
   const active = spaces().find((s) => s.active);
   const full = active?.name || "space";
-  const name = truncate(full, 20);
+  const name = truncate(full, max);
   const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
   // A long name is cut short, with the whole name on hover.
   return skinKey(h_flex().id("space-switch").flex_none().when(name !== full, (el) => el.tooltip(full)).on_click(() => view.openSpaces()), { on: true, px: 10 },
@@ -3135,10 +3147,10 @@ function schedulesList(view) {
   const rows = doc.list.map((s) => scheduleRow(view, s, desks, doc.paused, now));
   const empty = v_flex().p(14).gap(6)
     .child(div().text_size(ts("sm")).text_color(C.soft).child("No schedules yet."))
-    .child(div().text_size(ts("xs")).line_height(1.45).text_color(C.dim).child("A schedule types a prompt into a desk at set times, while Herdr is open. A busy desk gets it once it is idle."));
+    .child(div().text_size(ts("xs")).line_height(1.45).text_color(C.dim).child("A schedule types a prompt into a desk at set times, while the office is open. A busy desk gets it once it is idle."));
   return [
     h_flex().flex_none().gap(8).items_center()
-      .child(div().flex_1().text_size(ts("xs")).text_color(C.dim).child(doc.paused ? "Everything is paused: nothing is sent until you resume." : "Runs only while Herdr is open; missed runs are not caught up."))
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.dim).child(doc.paused ? "Everything is paused: nothing is sent until you resume." : "Runs only while the office is open; missed runs are not caught up."))
       .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Pause all"))
       .child(schedSwitch("sched-pause-all", doc.paused, doc.paused ? "Resume all schedules" : "Pause every schedule", (cx) => view.togglePauseAll(cx))),
     div().id("sched-list").flex_1().min_h(0).overflow_y_scrollbar()

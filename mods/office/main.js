@@ -1512,7 +1512,7 @@ export default class Office extends View {
   // (this computer only). Start folders are kept in START_DOC (startpath.js).
   openSpaceSettings(id) {
     this.closePicker();
-    if (demoOn()) return;
+    if (id && demoOn()) return;
     if (id && !spaces().some((sp) => sp.id === id)) return;
     openOverlay({
       mod: "office",
@@ -1718,7 +1718,6 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    if (demoOn()) return;
     const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
@@ -1925,19 +1924,25 @@ export default class Office extends View {
   // Every desk the office draws (agents and plain terminals with a pane), as
   // schedule.js reads them: address, when its terminal was made, the name the
   // floor shows, its machine, status and whether a shell is idle at its prompt.
+  // Always Herdr's own desks, never the demo floor's made-up ones: the panel
+  // also opens from the demo floor, and a schedule must not be saved against
+  // a desk that does not exist. On the demo floor the office's cast names are
+  // the demo's, so a desk nobody renamed is listed by its address there.
   scheduleDesks() {
-    const terms = new Map(terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
-    const paneOf = new Map(panes().filter((p) => p && p.terminal).map((p) => [p.terminal, p]));
-    const spaceOf = new Map(spaces().map((sp) => [sp.id, sp]));
-    const casts = (this.role === "floor" ? this.casts : shared("office.cast")) || {};
-    return withShells(agents(), panes(), spaces()).map((a) => {
+    const demo = demoOn();
+    const [liveAgents, livePanes, liveSpaces] = [herdrApi.agents(), herdrApi.panes(), herdrApi.spaces()];
+    const terms = new Map(herdrApi.terminals().filter((t) => t && t.address).map((t) => [t.address, t]));
+    const paneOf = new Map(livePanes.filter((p) => p && p.terminal).map((p) => [p.terminal, p]));
+    const spaceOf = new Map(liveSpaces.map((sp) => [sp.id, sp]));
+    const casts = demo ? null : (this.role === "floor" ? this.casts : shared("office.cast")) || {};
+    return withShells(liveAgents, livePanes, liveSpaces).map((a) => {
       const pane = paneOf.get(a.address);
       const t = terms.get(a.address);
       const created = Number(t?.created_ms);
       return {
         address: a.address,
         created: Number.isFinite(created) && created > 0 ? created : null,
-        name: personName(a, pane, castByIndex(casts[a.address])),
+        name: casts ? personName(a, pane, castByIndex(casts[a.address])) : personName(a, pane, { name: a.address }),
         machine: spaceOf.get(a.space)?.machine ?? null,
         space: spaceOf.get(a.space)?.name || a.space_name || "",
         status: a.status === "shell" ? "shell" : officeStatus(a.status),
@@ -1989,7 +1994,6 @@ export default class Office extends View {
   // The header's ⏰: the Schedules panel (drawSchedules), a dialog with the
   // list, and the form for a new or changed schedule.
   openSchedules() {
-    if (demoOn()) return;
     openOverlay({ mod: "office", props: { role: "schedules" }, kind: "dialog", width: 640, height: 560, frame: "none" });
   }
 

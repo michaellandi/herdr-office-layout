@@ -4,6 +4,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths } from "./startpath.js";
+import { MCP_DOC, mcpOn } from "./mcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -252,6 +253,9 @@ export function drawSettings(view) {
     .child(hireDefaultRow(view))
     .child(talkDefaultRow(view))
     .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
+    .child(line())
+    .child(head("Agents"))
+    .child(switchRow(view, "mcp", "Office MCP for new hires", "Claude hires get the Threads tools", mcpOn(shared(MCP_DOC))))
     .child(line())
     .child(head("Folders"))
     .child(defaultStartRow(view));

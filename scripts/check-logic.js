@@ -1005,6 +1005,36 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
 }
 
+// Office MCP for new hires (mcp.js): off by default; on, a local Claude hire gets the server for that launch
+// and every hire's brief names the thread_ tools.
+{
+  const { MCP_DOC, mcpOn, hireArgv, isClaude, serverEntry, getsServer } = await import("../mods/office/mcp.js");
+  const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/steering.js");
+  const { briefText } = await import("../mods/office/brief.js");
+  assert.equal(MCP_DOC, "office.mcpHires");
+  assert.ok(!mcpOn(undefined) && !mcpOn("true") && mcpOn(true), "only true is on");
+  const claude = { key: "claude", run: ["claude"] };
+  const kiro = { key: "kiro", run: ["kiro-cli", "chat"] };
+  const home = "/h/.config/herdr-app";
+  assert.deepEqual(hireArgv(claude, { on: false, appHome: home }), ["claude"], "off: unchanged");
+  assert.deepEqual(hireArgv(kiro, { on: true, appHome: home }), ["kiro-cli", "chat"], "Kiro has no per-launch option");
+  assert.deepEqual(hireArgv(claude, { on: true, appHome: home, remote: true }), ["claude"], "a remote space: the path is not there");
+  const on = hireArgv(claude, { on: true, appHome: home });
+  assert.equal(on.length, 3);
+  assert.ok(on[1].startsWith("--mcp-config=") && on[2] === "--allowedTools=mcp__herdr-office");
+  assert.deepEqual(JSON.parse(on[1].slice("--mcp-config=".length)), { mcpServers: { "herdr-office": { command: "sh", args: [`${home}/mods/office/office-say`, "mcp"] } } });
+  assert.deepEqual(serverEntry(home), { command: "sh", args: [`${home}/mods/office/office-say`, "mcp"] });
+  assert.ok(isClaude({ run: ["/usr/local/bin/claude"] }) && !isClaude({ key: "codex", run: ["codex"] }) && !isClaude(null));
+  assert.deepEqual(hireArgv(null, { on: true, appHome: home }), []);
+  assert.ok(getsServer(claude, on), "a Claude hire with the server: its instructions replace the typed brief");
+  assert.ok(!getsServer(claude, hireArgv(claude, { on: false, appHome: home })) && !getsServer(kiro, hireArgv(kiro, { on: true, appHome: home })), "everyone else still gets the typed brief");
+  const plain = briefText("/x/office-say.mjs");
+  const withMcp = briefText("/x/office-say.mjs", { mcp: true });
+  assert.ok(!plain.includes("thread_say") && withMcp.includes("thread_say"), "the line only while the switch is on");
+  assert.ok(withMcp.indexOf("thread_say") < withMcp.indexOf("Helpers"), "in the Threads section");
+  assert.ok(withMcp.includes(MCP_STEERING) && !THREADS_STEERING.includes(MCP_STEERING), "from steering.js, and not in the skill or help");
+}
+
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
 {
   const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");

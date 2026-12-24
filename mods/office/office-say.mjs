@@ -2,9 +2,10 @@
 // office-say: conversations between agents, in Herdr Core's shared documents.
 //
 //   office-say new "<topic>" --to <terminal> [--to ...]     start one; prints its id
-//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--wait] [--quiet]
+//   office-say say <id> <kind> "<text>" [--state done|failed|blocked] [--link url] [--all] [--wait] [--quiet] [--split]
 //                                                           (text "-" reads it from stdin: a heredoc for long
-//                                                           messages with line breaks)
+//                                                           messages with line breaks; over 4000 characters is
+//                                                           an error, or with --split numbered parts)
 //   office-say rename <id> "<new topic>" [--from you] [--quiet]
 //                                                           new topic (1-80 characters); a note in the thread
 //                                                           says so and is delivered to every member (like --all)
@@ -21,6 +22,7 @@
 //                                                           write it into each installed agent CLI's
 //                                                           skills folder (only when the person asks)
 //   office-say uninstall-skill [--for ...] [--dry-run]      remove what install-skill wrote
+//   office-say mcp                                          the Threads MCP server on stdio (office-mcp.mjs)
 //
 // Agents should run it through the launcher beside this file,
 // mods/office/office-say, which finds node and hc when they are not on PATH.
@@ -49,67 +51,20 @@
 // work (no office.briefed label, no passing check) carries the full steering
 // (steering.js) instead of the one reply line, and labels it office.briefed.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync, rmdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, threadState, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, makeMessage, makeThread, threadState, readThread, readIndex,
 } from "./threads.js";
-import { steeringText, skillMarkdown, skillPlan, healthLabel, needsSteering, SKILL_NAME, THREADS_LABEL, BRIEFED_LABEL } from "./steering.js";
+import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "./steering.js";
+import {
+  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, getDoc, update, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+} from "./office-core.mjs";
 
-const HC = process.env.HC_BIN || "hc";
-// How a recipient runs this script to reply: its full path, since it is not on
-// PATH; the launcher beside it when it is there, since that finds node itself.
-const SCRIPT = fileURLToPath(import.meta.url);
-const LAUNCHER = join(dirname(SCRIPT), "office-say");
-const SELF = existsSync(LAUNCHER) ? LAUNCHER : SCRIPT;
-
-function rpc(method, params) {
-  const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
-  if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
-  const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
-  if (!line) throw new Error(`no answer from ${HC} connect: ${String(r.stderr || "").trim()}`);
-  const msg = JSON.parse(line);
-  if (msg.error) {
-    const e = new Error(msg.error.message || "error");
-    e.kind = msg.error.data?.kind || msg.error.message;
-    throw e;
-  }
-  return msg.result;
-}
-
-const getDoc = (name) => rpc("doc.get", { name });
-
-// Missing office.talk: the Settings default (office.talkDefault), else family.
-const TALK_OK = ["off", "family", "space", "all"];
-function talkDefault() {
-  try {
-    const v = getDoc("office.talkDefault").value;
-    return TALK_OK.includes(v) ? v : "family";
-  } catch {
-    return "family";
-  }
-}
-function talkOf(label) {
-  return TALK_OK.includes(label) ? label : talkDefault();
-}
-
-// Read, change, write back if nobody else wrote in between; retry if they did.
-function update(name, change) {
-  for (let i = 0; i < 8; i += 1) {
-    const { value, version } = getDoc(name);
-    const next = change(value);
-    try {
-      rpc("doc.set", { name, value: next, version });
-      return next;
-    } catch (e) {
-      if (e.kind !== "conflict") throw e;
-    }
-  }
-  throw new Error(`${name}: too many people writing at once, try again`);
-}
+// The rpc, the reads and writes, names, Talk, mentions and delivery are in
+// office-core.mjs, shared with the MCP server (office-mcp.mjs): this file is the command.
 
 function args(argv) {
   const out = { _: [], to: [], link: [] };
@@ -122,6 +77,7 @@ function args(argv) {
     else if (a === "--quiet") out.quiet = true;
     else if (a === "--all") out.all = true;
     else if (a === "--wait") out.wait = true;
+    else if (a === "--split") out.split = true;
     else if (a === "--for") out.for = String(argv[++i] || "").split(",");
     else if (a === "--dry-run") out.dry = true;
     else out._.push(a);
@@ -140,155 +96,17 @@ function me(o) {
   throw new Error(NO_SENDER);
 }
 
-// A terminal's state and labels, or null if hc does not know it.
-function terminal(name) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
-  if (r.status !== 0) return null;
-  try {
-    const d = JSON.parse(r.stdout);
-    return { live: d.state === "live", address: d.address || name, labels: d.labels || {}, parent: d.parent || null };
-  } catch {
-    return null;
-  }
-}
-
-const isTerminal = (name) => !!terminal(name)?.live;
-const label = (t, kv) => spawnSync(HC, ["label", t, kv], { encoding: "utf8", timeout: 5000 });
-
-function deliver(thread, msg, o, found) {
-  if (o.quiet) return [];
-  // Only the person's messages need to know who the helpers are.
-  const helpers = new Set();
-  if (msg.from === "you" && !o.all) for (const m of thread.members) if (info(m)?.parent) helpers.add(m);
-  const sent = [];
-  const started = [];
-  for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
-    const t = terminal(to);
-    if (!t?.live) continue;
-    const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
-    const reply = `Reply with: ${SELF} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
-    // First contact: a terminal nobody has told about Threads (a helper started
-    // with hc run, an agent started outside the Hire dialog, one whose CLI
-    // reports no status so the hire brief never went) gets the whole steering.
-    const first = needsSteering(t.labels);
-    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(SELF)}` : "";
-    const text = `${head}: ${msg.text}\n${reply}${intro}`;
-    if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
-    if (o.wait) {
-      const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });
-      sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
-    } else {
-      // hc send can wait a minute on a half-typed draft: run it on its own and move on.
-      const child = spawn(HC, ["send", to, text], { detached: true, stdio: "ignore" });
-      child.on("error", () => {});
-      child.unref();
-      started.push(to);
-    }
-  }
-  if (started.length) sent.push(`delivering to ${started.join(", ")}`);
-  return sent;
-}
-
-function addToIndex(id) {
-  update(INDEX_DOC, (v) => ({ ids: [...readIndex(v).filter((x) => x !== id), id].slice(-200) }));
-}
-
-// Members are stored by address (t37), not name (theme-files), so one terminal
-// is one member however it was named; a name that is no live terminal stays.
-function resolve(name) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
-  if (r.status !== 0) return name;
-  try {
-    const d = JSON.parse(r.stdout);
-    return d.state === "live" && d.address ? d.address : name;
-  } catch {
-    return name;
-  }
-}
-
-// The parent hc reports for a terminal (on its own machine), or null: gone, none or unreadable.
-function parentOf(address) {
-  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
-  if (r.status !== 0) return null;
-  try {
-    return JSON.parse(r.stdout).parent || null;
-  } catch {
-    return null;
-  }
-}
-
-// A terminal's address, parent, space and talk label, or null if not live.
-// With `withRoot`, also its root: the topmost ancestor, read from the
-// office.root label the office wrote, else found by following parents with hc get
-// (up to 8 steps; a terminal with no parent is its own root; null when the
-// tree is deeper). Only the family rule needs it.
-function info(name, withRoot = false) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
-  if (r.status !== 0) return null;
-  try {
-    const d = JSON.parse(r.stdout);
-    if (d.state !== "live" || !d.address) return null;
-    const l = d.labels || {};
-    const out = { address: d.address, parent: d.parent || null, space: l["herdr.space"] || null, talk: talkOf(l["office.talk"]), name: typeof d.name === "string" ? d.name : "" };
-    // The office writes office.root on every terminal it tracks (a promoted helper is its own root,
-    // which only the office, seeing panes, can know); without it (another Herdr client, an older office) walk up.
-    // The label is the desk as this terminal's own core names it (a bare address on a remote machine):
-    // made to name it as seen from here, the same form findRoot gives.
-    if (withRoot) out.root = (l["office.root"] ? qualifyParent(d.address, l["office.root"]) : null) || findRoot(d.address, (a) => (a === d.address ? d.parent || null : parentOf(a)));
-    return out;
-  } catch {
-    return null;
-  }
-}
-
-// The display name to keep with something a terminal wrote or joined:
-// { name, helper } for a live terminal that has a name other than its address,
-// else {} (the person, a gone terminal, an unnamed one): nothing is invented.
-function who(address) {
-  if (!address || address === "you") return {};
-  const i = info(address);
-  return i && i.name && i.name !== i.address ? { name: i.name, helper: !!i.parent } : {};
-}
-
-// Remember every name this write can still see: names on messages, and live
-// members (who() is empty for a gone or unnamed terminal).
-function keepNames(thread) {
-  learnNames(thread);
-  for (const m of thread.members || []) {
-    const w = who(m);
-    if (w.name) rememberName(thread, m, w.name, w.helper);
-  }
-  return thread;
-}
-
-// Resolve each @mention; live ones are returned (with the flags for any the
-// sender may not mention), the rest are reported and left as text.
+// Resolve @mentions, printing each name that is no live terminal (it stays text).
 function mentions(text, from) {
-  const found = [];
-  const flags = [];
-  const sender = from === "you" ? { address: "you" } : info(from, true) || { address: from };
-  for (const name of parseMentions(text)) {
-    if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
-    const t = info(name, true);
-    if (!t) {
-      console.log(`no terminal @${name}`);
-      continue;
-    }
-    found.push(t.address);
-    if (!mentionAllowed(sender.talk, sender, t)) flags.push(`@${name}: outside office.talk=${TALK_OK.includes(sender.talk) ? sender.talk : "off"}`);
-  }
-  return { found, flags };
+  const r = resolveMentions(text, from);
+  for (const name of r.missing) console.log(`no terminal @${name}`);
+  return r;
 }
 
 function cmdNew(o) {
   const topic = o._[1];
   if (!topic) throw new Error('usage: office-say new "<topic>" --to <terminal>');
-  const id = newId();
-  const thread = makeThread({ id, topic, from: me(o), members: o.to.map(resolve) });
-  keepNames(thread);
-  rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
-  addToIndex(id);
-  console.log(id);
+  console.log(createThread({ topic, from: me(o), to: o.to }).id);
 }
 
 function cmdSay(o) {
@@ -298,69 +116,38 @@ function cmdSay(o) {
   // "-" as the text reads it from stdin, so long, multi-line messages can come from a heredoc.
   const text = words.length === 1 && words[0] === "-" ? readFileSync(0, "utf8").replace(/\r\n?/g, "\n").trim() : words.join(" ");
   if (!text) throw new Error("empty message");
-  const { found, flags } = mentions(text, me(o));
-  const w = who(me(o));
-  const msg = makeMessage({ from: me(o), kind, text, state: o.state, links: o.link, flags, ...w });
-  let thread = null;
-  update(threadDoc(id), (v) => {
-    // A deleted thread comes back on its next message, named after its id.
-    // A helper does not become its owner: its parent does (the person never has one).
-    thread = readThread(v) || makeThread({ id, topic: id, from: recreatedOwner(msg.from, msg.from === "you" ? null : (info(msg.from)?.parent || null)), members: [msg.from] });
-    // Older threads may name a member both ways; settle them on addresses.
-    thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
-    thread.messages.push(msg);
-    if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
-    for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
-    // Keep names for every member still live, and any name a message already
-    // carries, so they survive the terminal.
-    if (w.name) rememberName(thread, msg.from, w.name, w.helper);
-    return keepNames(thread);
+  const from = me(o);
+  // Too long is an error, never a quiet cut; --split sends numbered parts instead.
+  // A result's state and the links go with the last part, so the thread closes once.
+  const parts = o.split ? splitText(text) : [checkText(text, "shorten it, or add --split to send it in numbered parts")];
+  parts.forEach((part, i) => {
+    const last = i === parts.length - 1;
+    const resolved = mentions(part, from);
+    const { thread, msg, found } = postMessage({ id, kind: last ? kind : kind === "result" ? "status" : kind, text: part, state: last ? o.state : undefined, links: last ? o.link : [], from, resolved, create: true });
+    for (const line of deliver(thread, msg, o, found)) console.log(line);
   });
-  addToIndex(id);
-  for (const line of deliver(thread, msg, o, found)) console.log(line);
 }
 
 function cmdRename(o) {
   const [, id, ...words] = o._;
   if (!validId(id) || !words.length) throw new Error('usage: office-say rename <id> "<new topic>"');
-  const by = me(o);
-  let thread = null;
-  update(threadDoc(id), (v) => {
-    const t = readThread(v);
-    if (!t) throw new Error(`no thread ${id}`);
-    thread = renameThread(t, words.join(" "), by);
-    if (!thread) throw new Error("the new topic is empty");
-    if (!thread.members.includes(by)) thread.members.push(by);
-    return keepNames(thread);
-  });
-  // The index holds ids only, so the thread stays listed; add it back if it was missing.
-  update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
+  const { thread, msg } = renameTopic({ id, topic: words.join(" "), by: me(o) });
   console.log(`${id} is now "${thread.topic}"`);
-  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
+  for (const line of deliver(thread, msg, { ...o, all: true }, [])) console.log(line);
 }
 
 function cmdOwner(o) {
   const [, id, who] = o._;
   if (!validId(id) || !who) throw new Error("usage: office-say owner <id> <terminal>");
-  const owner = resolve(who);
-  const by = me(o);
-  let thread = null;
-  update(threadDoc(id), (v) => {
-    const t = readThread(v);
-    if (!t) throw new Error(`no thread ${id}`);
-    thread = setOwner(t, owner, by);
-    if (!thread.members.includes(by)) thread.members.push(by);
-    return keepNames(thread);
-  });
+  const { thread, msg, owner } = changeOwner({ id, owner: who, by: me(o) });
   console.log(`${id} is now owned by ${owner}`);
-  for (const line of deliver(thread, thread.messages[thread.messages.length - 1], { ...o, all: true }, [])) console.log(line);
+  for (const line of deliver(thread, msg, { ...o, all: true }, [])) console.log(line);
 }
 
 function cmdRm(o) {
   const id = o._[1];
   if (!validId(id)) throw new Error("usage: office-say rm <id>");
-  update(threadDoc(id), () => null);
-  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => x !== id) }));
+  removeThread(id);
   console.log(`removed ${id}`);
 }
 
@@ -513,15 +300,24 @@ function cmdUninstallSkill(o) {
   }
 }
 
+// The Threads MCP server on stdin and stdout (office-mcp.mjs), started through
+// this launcher so a client's config needs no node or hc path:
+//   {"command": "sh", "args": ["<app home>/mods/office/office-say", "mcp"]}
+async function cmdMcp() {
+  const { serve } = await import("./office-mcp.mjs");
+  serve();
+}
+
 const o = args(process.argv.slice(2));
 const commands = {
   new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear,
   check: cmdCheck, help: cmdHelp, skill: cmdSkill, "install-skill": cmdInstallSkill, "uninstall-skill": cmdUninstallSkill,
+  mcp: cmdMcp,
 };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|demo|demo-clear (see the top of office-say.mjs)");
+    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|mcp|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
   run(o);

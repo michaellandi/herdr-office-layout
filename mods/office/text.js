@@ -103,6 +103,10 @@ export function fnv(id) {
 // `npm test -- --run` reads `npm test----run` (#62). A no-break space is not
 // part of that ligature, so spaces that touch a hyphen are drawn as no-break
 // spaces. Only what is drawn changes; the command itself is kept as it is.
+// In Herdr 0.1.21 the "--" ligature still swallows the space before it, a
+// no-break one too, so a zero-width non-joiner also goes between two hyphens:
+// that breaks the ligature, and the space shows.
+export const ZWNJ = "\u200c";
 export function keepDashSpaces(str) {
-  return String(str ?? "").replace(/ (?=-)|(?<=-) /g, "\u00a0");
+  return String(str ?? "").replace(/ (?=-)|(?<=-) /g, "\u00a0").replace(/-(?=-)/g, `-${ZWNJ}`);
 }

@@ -3095,7 +3095,7 @@ export function drawUpdate(view) {
   const root = v_flex().id("office-update").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const mono = (lines, color = C.ink) => v_flex().id(`upd-${lines.length}-${String(lines[0] || "").length}`).p(8).gap(1).rounded(6).bg(C.input).border(1).border_color(C.line).overflow_y_scrollbar().max_h(150)
-    .children(lines.map((t) => div().font_family(MONO).text_size(ts("xs")).text_color(color).child(t || " ")));
+    .children(lines.map((t) => div().font_family(MONO).text_size(ts("xs")).text_color(color).child(keepDashSpaces(t) || " ")));
   const tail = (text) => String(text || "").split("\n").slice(-12);
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
     (sk) => [skinText(sk, text, "sm", 700)],

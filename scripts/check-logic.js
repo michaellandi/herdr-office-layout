@@ -2872,8 +2872,11 @@ console.log("exit ok");
 // ligature cannot swallow them; nothing else changes.
 {
   const NB = "\u00a0";
-  assert.equal(keepDashSpaces("Shell npm test -- --run login.spec.ts"), `Shell npm test${NB}--${NB}--run login.spec.ts`);
-  assert.equal(keepDashSpaces("git log --oneline -- src"), `git log${NB}--oneline${NB}--${NB}src`);
+  const DD = "-\u200c-";
+  assert.equal(keepDashSpaces("Shell npm test -- --run login.spec.ts"), `Shell npm test${NB}${DD}${NB}${DD}run login.spec.ts`);
+  assert.equal(keepDashSpaces("git log --oneline -- src"), `git log${NB}${DD}oneline${NB}${DD}${NB}src`);
+  assert.equal(keepDashSpaces("git pull --ff-only"), `git pull${NB}${DD}ff-only`, "the -- ligature is broken too");
+  assert.equal(keepDashSpaces("a---b"), "a-\u200c-\u200c-b");
   assert.equal(keepDashSpaces("npm test"), "npm test");
   assert.equal(keepDashSpaces("a - b"), `a${NB}-${NB}b`);
   assert.equal(keepDashSpaces(""), "");

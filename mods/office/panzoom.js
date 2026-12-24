@@ -112,11 +112,11 @@ export function movePan(drag, e, unit, size, box) {
 }
 
 // The views kept in the shared document office.graph.views carry the layout
-// they were made for: { v: 2, embedded: {z, x, y}, window: {z, x, y} }. Version
-// 2 is the left-to-right layout; a document without it (kept for the old
-// top-down one) has places that mean something else, so it reads as empty and
-// the first open fits the forest.
-export const VIEWS_VERSION = 2;
+// they were made for: { v: 3, embedded: {z, x, y}, window: {z, x, y} }. Version
+// 3 is the wrapped layout (2 was the one-column left-to-right tree, 1 the
+// top-down one); a document without it has places that mean something else,
+// so it reads as empty and the first open fits the forest.
+export const VIEWS_VERSION = 3;
 export const keptViews = (doc) => (doc && typeof doc === "object" && doc.v === VIEWS_VERSION ? doc : {});
 export const withKeptView = (doc, which, view) => ({ ...keptViews(doc), v: VIEWS_VERSION, [which]: view });
 

@@ -15,7 +15,7 @@ test("limits", () => {
   assert.equal(ZOOM_MAX, 2);
   assert.equal(KEEP, 80);
   assert.equal(FIT_PAD, 16);
-  assert.equal(VIEWS_VERSION, 2);
+  assert.equal(VIEWS_VERSION, 3);
 });
 
 test("clampZoom: inside the limits, and junk is 1", () => {
@@ -218,18 +218,18 @@ test("kept views: only a version-2 document is read", () => {
   assert.deepEqual(keptViews({ v: 1, embedded: { z: 1, x: 0, y: 0 } }), {});
   assert.deepEqual(keptViews({ v: "2" }), {});
   assert.deepEqual(keptViews([]), {});
-  const ok = { v: 2, embedded: { z: 1, x: 3, y: 4 } };
+  const ok = { v: 3, embedded: { z: 1, x: 3, y: 4 } };
   assert.equal(keptViews(ok), ok);
 });
 
 test("withKeptView: sets one view and keeps the other; an old document is dropped", () => {
   const a = withKeptView(null, "embedded", { z: 1, x: 1, y: 2 });
-  assert.deepEqual(a, { v: 2, embedded: { z: 1, x: 1, y: 2 } });
+  assert.deepEqual(a, { v: 3, embedded: { z: 1, x: 1, y: 2 } });
   const b = withKeptView(a, "window", { z: 0.5, x: 3, y: 4 });
-  assert.deepEqual(b, { v: 2, embedded: { z: 1, x: 1, y: 2 }, window: { z: 0.5, x: 3, y: 4 } });
+  assert.deepEqual(b, { v: 3, embedded: { z: 1, x: 1, y: 2 }, window: { z: 0.5, x: 3, y: 4 } });
   const c = withKeptView({ embedded: { z: 9, x: 9, y: 9 } }, "window", { z: 1, x: 0, y: 0 });
-  assert.deepEqual(c, { v: 2, window: { z: 1, x: 0, y: 0 } });
-  assert.deepEqual(a, { v: 2, embedded: { z: 1, x: 1, y: 2 } }, "the input is not changed");
+  assert.deepEqual(c, { v: 3, window: { z: 1, x: 0, y: 0 } });
+  assert.deepEqual(a, { v: 3, embedded: { z: 1, x: 1, y: 2 } }, "the input is not changed");
 });
 
 test("cleanView: a stored view made safe", () => {

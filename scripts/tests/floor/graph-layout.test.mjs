@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildForest, layoutForest, capNodes, budgetWords, talkEdges, colX, machineOf, MAX_NODES, GRAPH,
+  buildForest, layoutForest, capNodes, budgetWords, talkEdges, fixedCols, machineOf, MAX_NODES, GRAPH,
 } from "../../../mods/office/graph-layout.js";
 import { DEPTH_CAP } from "../../../mods/office/subtree.js";
 import { term as T, deskNode as D, overlapping } from "./fixtures.mjs";
@@ -58,13 +58,6 @@ test("machineOf: the machine part of an address", () => {
   assert.equal(machineOf("a/b/t3"), "a/b");
 });
 
-test("colX: the desk column is at 0, helper columns step by width and gap", () => {
-  assert.equal(colX(0), 0);
-  assert.equal(colX(1), GRAPH.deskW + GRAPH.gapX);
-  assert.equal(colX(2), GRAPH.deskW + GRAPH.gapX + GRAPH.helperW + GRAPH.gapX);
-  assert.equal(colX(3, { ...GRAPH, helperW: 100, gapX: 10 }), GRAPH.deskW + 10 + 2 * 110);
-});
-
 test("capNodes: a cut at the limit, with a count of what was left out", () => {
   const nodes = Array.from({ length: MAX_NODES + 7 }, (_, i) => ({ address: `n${i}` }));
   const r = capNodes(nodes);
@@ -107,7 +100,7 @@ test("a single desk: one node, no edges, machine and space labels, sized to its 
 test("an empty forest has no size and no boxes", () => {
   for (const f of [[], null, undefined]) {
     const g = layoutForest(f);
-    assert.deepEqual(g, { nodes: [], edges: [], labels: [], width: 0, height: 0 });
+    assert.deepEqual(g, { nodes: [], edges: [], labels: [], strips: [], rail: null, width: 0, height: 0 });
   }
   assert.deepEqual(buildForest(), []);
   assert.deepEqual(buildForest({}), []);
@@ -119,8 +112,14 @@ test("children stand in the order they started, then by address; a missing start
   const f = buildForest({ desks: [D("t1")], terminals });
   assert.deepEqual(f[0].spaces[0].roots[0].children.map((c) => c.address), ["hc", "ha", "hb", "hn", "hy", "hz"]);
   const g = layoutForest(f);
-  const ys = g.nodes.filter((n) => n.depth === 1).map((n) => [n.address, n.y]);
-  for (let i = 1; i < ys.length; i += 1) assert.ok(ys[i][1] > ys[i - 1][1], "top to bottom in that order");
+  // Six helpers: two columns, read row by row in that order.
+  const kids = g.nodes.filter((n) => n.depth === 1);
+  assert.deepEqual(kids.map((n) => n.address), ["hc", "ha", "hb", "hn", "hy", "hz"]);
+  kids.forEach((n, i) => {
+    assert.equal(n.x, kids[i % 2].x, `${n.address} column`);
+    assert.equal(n.y, kids[i - (i % 2)].y, `${n.address} row`);
+    if (i >= 2) assert.ok(n.y > kids[i - 2].y, `${n.address} below the one above`);
+  });
 });
 
 test("a helper with a finished (not live) terminal is not drawn; one with a pane of its own is a desk", () => {
@@ -259,40 +258,64 @@ test("spaces within a machine keep the desk order; a desk with no space id goes 
   assert.deepEqual(g.labels.filter((l) => l.kind === "space").map((l) => l.text), ["web", "api", ""]);
 });
 
-test("layout: a fan of helpers in one column, oldest at the top, the parent centred beside them", () => {
+test("layout: a fan of 12 helpers is a grid of 4 columns in start order, not one column", () => {
   const fan = Array.from({ length: 12 }, (_, i) => T(`h${i}`, "t1", 100 - i));
-  const g = graph({ desks: [D("t1")], terminals: fan });
+  const g = graph({ desks: [D("t1")], terminals: fan }, { width: 2400 });
   assert.deepEqual(overlapping(g.nodes), []);
-  const kids = g.nodes.filter((n) => n.depth === 1).sort((a, b) => a.y - b.y);
-  assert.deepEqual(kids.map((n) => n.address), Array.from({ length: 12 }, (_, i) => `h${11 - i}`));
-  assert.equal(new Set(kids.map((n) => n.x)).size, 1);
-  assert.equal(kids[0].x, GRAPH.pad + colX(1));
-  const t1 = at(g).t1;
-  assert.ok(Math.abs(mid(t1) - (mid(kids[0]) + mid(kids[kids.length - 1])) / 2) < 0.01);
-  for (let i = 1; i < kids.length; i += 1) assert.equal(kids[i].y - kids[i - 1].y, GRAPH.helperH + GRAPH.gapY, "even gaps");
+  const kids = g.nodes.filter((n) => n.depth === 1);
+  assert.equal(new Set(kids.map((n) => n.x)).size, 4);
+  // Child i is in column i % 4, and reading the grid row by row is start order (h11 started first).
+  const order = Array.from({ length: 12 }, (_, i) => `h${11 - i}`);
+  assert.deepEqual(kids.map((n) => n.address), order);
+  const xs = [...new Set(kids.map((n) => n.x))].sort((p, q) => p - q);
+  kids.forEach((n, i) => assert.equal(n.x, xs[i % 4], n.address));
+  assert.ok(g.height < 12 * (GRAPH.helperH + GRAPH.gapY), "shorter than one column");
 });
 
-test("layout: a desk is wider and taller than a helper; columns do not overlap in x", () => {
+test("fixedCols: one column up to 3, then 2, 3 and 4 as a fan-out grows", () => {
+  const got = [0, 1, 3, 4, 6, 7, 10, 11, 40].map(fixedCols);
+  assert.deepEqual(got, [1, 1, 1, 2, 2, 3, 3, 4, 4]);
+});
+
+test("layout: a desk is wider and taller than a helper; helpers of helpers hang below their parent, indented", () => {
   const g = graph({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "a", 2), T("c", "b", 3)] });
   const n = at(g);
   assert.ok(n.t1.w > n.a.w && n.t1.pillH > n.a.pillH);
   assert.equal(n.t1.w, GRAPH.deskW);
   assert.equal(n.a.w, GRAPH.helperW);
-  assert.ok(n.t1.x + n.t1.w + GRAPH.gapX === n.a.x);
-  assert.ok(n.a.x + n.a.w + GRAPH.gapX === n.b.x);
-  assert.ok(n.b.x + n.b.w + GRAPH.gapX === n.c.x);
-  assert.equal(g.width, Math.ceil(n.c.x + n.c.w + GRAPH.pad));
+  assert.equal(n.a.x, n.t1.x + n.t1.w + GRAPH.gapX);
+  assert.equal(n.b.x, n.a.x + GRAPH.indent);
+  assert.equal(n.c.x, n.b.x + GRAPH.indent);
+  assert.ok(n.b.y >= n.a.y + n.a.h + GRAPH.gapY && n.c.y >= n.b.y + n.b.h + GRAPH.gapY);
 });
 
-test("layout: edges leave the parent's right side and arrive at the child's left side", () => {
-  const g = graph({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4)] });
+test("layout: edges are a comb: one neutral bus, a stub into every helper, straight segments only", () => {
+  const fan = Array.from({ length: 5 }, (_, i) => T(`h${i}`, "t1", i));
+  const g = graph({ desks: [D("t1")], terminals: [...fan, T("s", "h0", 9)] });
   const n = at(g);
-  assert.equal(g.edges.length, 4);
-  for (const e of g.edges) {
-    assert.equal(e.kind, "tree");
+  const stubs = g.edges.filter((e) => e.kind === "tree");
+  assert.deepEqual(stubs.map((e) => e.to).sort(), ["h0", "h1", "h2", "h3", "h4", "s"]);
+  for (const e of stubs) {
     assert.equal(e.path.length, 2);
-    assert.deepEqual(e.path[0], [n[e.from].x + n[e.from].w, mid(n[e.from])]);
-    assert.deepEqual(e.path[1], [n[e.to].x, mid(n[e.to])]);
+    assert.equal(e.path[0][1], e.path[1][1], "a stub is level");
+    assert.equal(e.path[1][0], n[e.to].x, "it ends at the child's left side");
+    assert.equal(e.path[1][1], n[e.to].y + n[e.to].pillH / 2);
+    assert.ok(e.path[0][0] < e.path[1][0]);
+  }
+  const bus = g.edges.filter((e) => e.kind === "bus");
+  assert.ok(bus.length >= 3);
+  for (const e of bus) assert.ok(e.path[0][0] === e.path[1][0] || e.path[0][1] === e.path[1][1], "level or upright");
+  // The first bus leaves the desk's right side at its middle.
+  assert.ok(bus.some((e) => e.path[0][0] === n.t1.x + n.t1.w && e.path[0][1] === n.t1.y + n.t1.pillH / 2));
+  // No segment runs through a box.
+  for (const e of g.edges) {
+    const [[x0, y0], [x1, y1]] = e.path;
+    for (const b of g.nodes) {
+      if (b.address === e.to && e.kind === "tree") continue;
+      const inX = Math.max(x0, x1) > b.x && Math.min(x0, x1) < b.x + b.w;
+      const inY = Math.max(y0, y1) > b.y && Math.min(y0, y1) < b.y + b.pillH;
+      assert.ok(!(inX && inY), `${e.kind} to ${e.to} runs through ${b.address}`);
+    }
   }
 });
 
@@ -312,7 +335,7 @@ test("layout: every node reports its root, depth, desk flag, and the info it was
   assert.equal(n.a.orphan, false);
 });
 
-test("layout: with a row for labels, boxes grow, capsules keep their size and centres, and nothing overlaps", () => {
+test("layout: with a row for labels, boxes grow, capsules keep their size, and nothing overlaps", () => {
   const terminals = [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4)];
   const plain = graph({ desks: [D("t1")], terminals });
   const lab = graph({ desks: [D("t1")], terminals }, { sizes: { labelH: 18 } });
@@ -320,8 +343,6 @@ test("layout: with a row for labels, boxes grow, capsules keep their size and ce
   assert.deepEqual(overlapping(lab.nodes), []);
   assert.ok(lab.height > plain.height);
   for (const n of lab.nodes) assert.equal(n.pillH, plain.nodes.find((p) => p.address === n.address).pillH);
-  const m = at(lab);
-  assert.ok(Math.abs(mid(m.a) - (mid(m.a1) + mid(m.a2)) / 2) < 0.01);
 });
 
 test("layout: GRAPH itself is never changed by passing sizes", () => {
@@ -338,14 +359,28 @@ test("layout: sizes change the boxes", () => {
   assert.equal(n.a.x - (n.t1.x + n.t1.w), 10);
 });
 
-test("layout: trees of one space stack with a gap, spaces and machines stack below that", () => {
-  const f = buildForest({ desks: [D("t1", "harbor"), D("t2", "harbor"), D("t3", "web"), D("studio/t1", "lab", "studio")], machines: [null, "studio"] });
-  const g = layoutForest(f);
-  const n = at(g);
-  assert.equal(n.t2.y - (n.t1.y + n.t1.h), GRAPH.treeGap);
-  assert.ok(n.t3.y > n.t2.y + n.t2.h);
-  assert.ok(n["studio/t1"].y > n.t3.y + n.t3.h);
-  assert.deepEqual(overlapping(g.nodes), []);
+test("layout: desks of one space sit side by side when the width allows, and stack when it does not", () => {
+  const f = buildForest({ desks: [D("t1", "harbor"), D("t2", "harbor"), D("t3", "web")] });
+  const wide = at(layoutForest(f, { width: 3000 }));
+  assert.equal(wide.t2.y, wide.t1.y);
+  assert.equal(wide.t2.x, wide.t1.x + GRAPH.deskW + GRAPH.flowGapX);
+  const narrow = layoutForest(f, { width: 200 });
+  const n = at(narrow);
+  assert.equal(n.t2.y - (n.t1.y + n.t1.h), GRAPH.flowGapY);
+  assert.deepEqual(overlapping(narrow.nodes), []);
+});
+
+test("layout: machines sit side by side in a wide strip and one under the other in a narrow one", () => {
+  const f = buildForest({ desks: [D("t1", "harbor"), D("studio/t1", "lab", "studio")], terminals: [T("h", "t1", 1)], machines: [null, "studio"] });
+  const wide = layoutForest(f, { width: 3000 });
+  const a = at(wide);
+  assert.equal(a["studio/t1"].y, a.t1.y);
+  assert.ok(a["studio/t1"].x > a.h.x + a.h.w);
+  const narrow = layoutForest(f, { width: 300 });
+  const b = at(narrow);
+  assert.ok(b["studio/t1"].y > b.h.y + b.h.h);
+  assert.ok(wide.width > narrow.width && wide.height < narrow.height);
+  assert.deepEqual(overlapping(narrow.nodes), []);
 });
 
 test("layout: labels name machines and spaces, with the default and a custom namer", () => {
@@ -373,22 +408,9 @@ test("layout: a very wide machine name widens the band", () => {
   assert.ok(g.width > GRAPH.pad * 2 + 80 * 8);
 });
 
-test("layout: side-by-side puts the second machine to the right at the same height", () => {
-  const f = buildForest({ desks: [D("t1", "harbor"), D("studio/t1", "lab", "studio")], terminals: [T("h", "t1", 1)], machines: [null, "studio"] });
-  const stacked = layoutForest(f);
-  const across = layoutForest(f, { across: true });
-  assert.deepEqual(overlapping(across.nodes), []);
-  const a = at(across);
-  assert.equal(a["studio/t1"].y, a.t1.y);
-  assert.ok(a["studio/t1"].x > a.h.x + a.h.w);
-  assert.ok(across.width > stacked.width);
-  assert.ok(across.height < stacked.height);
-  assert.equal(layoutForest(f, { across: "yes" }).width, stacked.width, "only true means across");
-});
-
 test("layout: no label sits over a node", () => {
   const f = buildForest({ desks: [D("t1", "harbor"), D("t2", "web"), D("studio/t1", "lab", "studio")], terminals: [T("a", "t1", 1), T("b", "t2", 2)], machines: [null, "studio"] });
-  for (const opts of [{}, { across: true }]) {
+  for (const opts of [{}, { width: 3000 }, { width: 300 }]) {
     const g = layoutForest(f, opts);
     for (const l of g.labels) for (const n of g.nodes) assert.ok(l.x + l.w <= n.x || n.x + n.w <= l.x || l.y + 20 <= n.y || n.y + n.h <= l.y, `${l.text} over ${n.address}`);
   }
@@ -400,10 +422,20 @@ test("layout: a space with no trees is skipped without a label", () => {
   assert.deepEqual(g.labels.filter((l) => l.kind === "space").map((l) => l.text), ["s"]);
 });
 
-test("layout: random forests never overlap, show each terminal once, keep edges rightward and children in order", () => {
+test("layout: the strip in a width is never wider than the width, except for one tree wider than it", () => {
+  const fan = Array.from({ length: 11 }, (_, i) => T(`h${i}`, "t1", i));
+  const f = buildForest({ desks: [D("t1"), D("t2"), D("t3")], terminals: fan });
+  const g = layoutForest(f, { width: 2000 });
+  assert.ok(g.width <= 2000);
+  const tiny = layoutForest(f, { width: 100 });
+  assert.ok(tiny.width > 100, "a tree wider than the window still fits whole");
+  assert.deepEqual(overlapping(tiny.nodes), []);
+});
+
+test("layout: random forests never overlap, show each terminal once, and keep every edge a straight stub or bus", () => {
   for (let seed = 1; seed <= 150; seed += 1) {
     const args = randomForest(seed);
-    for (const opts of [{}, { across: true }, { sizes: { labelH: 14 } }]) {
+    for (const opts of [{}, { width: 400 }, { width: 3000 }, { sizes: { labelH: 14 } }]) {
       const f = buildForest(args);
       const g = layoutForest(f, opts);
       assert.deepEqual(overlapping(g.nodes), [], `seed ${seed}`);
@@ -411,30 +443,59 @@ test("layout: random forests never overlap, show each terminal once, keep edges 
       assert.equal(new Set(addrs).size, addrs.length, `seed ${seed}: each once`);
       const expected = new Set([...args.desks.map((d) => d.address), ...args.terminals.map((t) => t.address)]);
       for (const a of addrs) assert.ok(expected.has(a));
-      assert.equal(g.edges.length, g.nodes.filter((n) => n.depth > 0).length, `seed ${seed}: one edge per helper`);
-      const n = at(g);
-      for (const e of g.edges) assert.ok(e.path[1][0] > e.path[0][0], `seed ${seed}: edges go right`);
+      assert.equal(g.edges.filter((e) => e.kind === "tree").length, g.nodes.filter((n) => n.depth > 0).length, `seed ${seed}: one stub per helper`);
+      for (const e of g.edges) assert.ok(e.path.length === 2 && (e.path[0][0] === e.path[1][0] || e.path[0][1] === e.path[1][1]), `seed ${seed}: straight`);
+      for (const e of g.edges.filter((x) => x.kind === "tree")) assert.ok(e.path[1][0] > e.path[0][0], `seed ${seed}: stubs go right`);
       for (const node of g.nodes) {
         assert.ok(node.x >= GRAPH.pad && node.y >= GRAPH.pad, `seed ${seed}: inside the margin`);
         assert.ok(node.x + node.w + GRAPH.pad <= g.width + 1 && node.y + node.h + GRAPH.pad <= g.height + 1, `seed ${seed}: inside the size`);
       }
-      void n;
+      for (const st of g.strips) assert.ok(st.y + st.h + GRAPH.pad <= g.height + 1 && st.x + st.w + GRAPH.pad <= g.width + 1, `seed ${seed}: strip inside`);
     }
   }
 });
 
 test("layout: the same forest laid out twice is identical (no hidden state)", () => {
   const args = randomForest(42);
-  const a = layoutForest(buildForest(args));
-  const b = layoutForest(buildForest(args));
+  const a = layoutForest(buildForest(args), { width: 1500 });
+  const b = layoutForest(buildForest(args), { width: 1500 });
   assert.equal(JSON.stringify(a), JSON.stringify(b));
 });
 
 test("layout: a thousand helpers lay out without trouble", () => {
   const terminals = Array.from({ length: 1000 }, (_, i) => T(`h${i}`, i < 10 ? "t1" : `h${i % 10}`, i));
-  const g = graph({ desks: [D("t1")], terminals });
+  const g = graph({ desks: [D("t1")], terminals }, { width: 2000 });
   assert.equal(g.nodes.length, 1001);
   assert.deepEqual(overlapping(g.nodes.slice(0, 300)), []);
+});
+
+test("strips: a desk with anyone under it, folded or not, gets one sized by how many, under its capsule, not over the grid", () => {
+  const terminals = [T("a", "t1", 1), T("b", "t1", 2), T("a1", "a", 3), T("a2", "a", 4)];
+  const open = graph({ desks: [D("t1"), D("t2")], terminals });
+  assert.equal(open.strips.length, 1, "t2 has nobody under it: no strip");
+  const s = open.strips[0];
+  assert.equal(s.desk, "t1");
+  assert.deepEqual(s.addresses, ["a", "a1", "a2", "b"], "tree order");
+  const t1 = at(open).t1;
+  assert.equal(s.x, t1.x);
+  assert.ok(s.y >= t1.y + t1.h, "under the capsule");
+  assert.ok(s.x + s.w <= at(open).a.x - GRAPH.drop, "left of the grid's drop line");
+  // Folded: the same strip, the same slots.
+  const folded = graph({ desks: [D("t1"), D("t2")], terminals, collapsed: new Set(["t1"]) });
+  assert.deepEqual(folded.strips[0].addresses, s.addresses);
+  assert.equal(folded.nodes.filter((n) => n.depth > 0).length, 0);
+  // The dots drawn per desk are capped; the strip's height follows the count.
+  const many = graph({ desks: [D("t1")], terminals: Array.from({ length: 200 }, (_, i) => T(`h${i}`, "t1", i)) });
+  assert.equal(many.strips[0].addresses.length, GRAPH.stripDots);
+});
+
+test("rail: a fixed-height row above everything, one per layout, none for an empty forest", () => {
+  const g = graph({ desks: [D("t1"), D("t2", "web")], terminals: [T("a", "t1", 1)] });
+  assert.equal(g.rail.h, GRAPH.railH);
+  assert.equal(g.rail.y, GRAPH.pad);
+  assert.ok(g.nodes.concat(g.labels).every((n) => n.y >= g.rail.y + g.rail.h));
+  assert.ok(g.rail.x + g.rail.w + GRAPH.pad <= g.width);
+  assert.equal(layoutForest([]).rail, null);
 });
 
 test("talkEdges: routes between placed nodes through the gutter on the right", () => {
@@ -469,4 +530,26 @@ test("budgetWords: the one wording for a desk's helper budget", () => {
   assert.equal(budgetWords({ hire: "off", used: 1 }), "hiring off · 1 helper");
   assert.equal(budgetWords({ hire: "off", used: 4 }), "hiring off · 4 helpers");
   assert.equal(budgetWords({ hire: "helpers", used: 1, max: 1, over: "no" }), "1 of 1 helper", "a bad over list counts as none");
+});
+
+test("layout: without a width, the strip's shape follows opts.aspect (a bad aspect falls back to the default)", () => {
+  const fan = Array.from({ length: 11 }, (_, i) => T(`h${i}`, "t1", i));
+  const f = buildForest({ desks: [D("t1", "a"), D("t2", "b"), D("t3", "c")], terminals: fan });
+  const wide = layoutForest(f, { aspect: 4 });
+  const tall = layoutForest(f, { aspect: 0.5 });
+  assert.ok(wide.width / wide.height > tall.width / tall.height);
+  for (const bad of [0, -1, NaN, "x"]) assert.equal(JSON.stringify(layoutForest(f, { aspect: bad })), JSON.stringify(layoutForest(f)));
+});
+
+test("layout: a machine whose spaces all have no trees is left out", () => {
+  const f = [{ machine: null, spaces: [{ id: "e", name: "e", roots: [] }] }, ...buildForest({ desks: [D("studio/t1", "lab", "studio")] })];
+  const g = layoutForest(f);
+  assert.deepEqual(g.labels.filter((l) => l.kind === "machine").map((l) => l.text), ["studio"]);
+});
+
+test("buildForest: a terminal listed twice below the depth cap is counted once", () => {
+  const f = buildForest({ desks: [D("t1")], terminals: [T("a", "t1", 1), T("b", "a", 2), T("c", "b", 3), T("c", "b", 3)], cap: 1 });
+  const a = f[0].spaces[0].roots[0].children[0];
+  assert.equal(a.address, "a");
+  assert.equal(a.hidden, 2, "b and c, each once");
 });

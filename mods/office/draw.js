@@ -5,7 +5,7 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
-import { KIRO_DOC, kiroHireWarning, kiroStatusText, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
+import { KIRO_DOC, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -256,8 +256,7 @@ export function drawSettings(view) {
     .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
     .child(line())
     .child(head("Agents"))
-    .child(switchRow(view, "mcp", "Office MCP for new hires", "Claude hires get the Threads tools", mcpOn(shared(MCP_DOC))))
-    .child(kiroToolsRow(view))
+    .child(mcpRow(view))
     .child(line())
     .child(head("Folders"))
     .child(defaultStartRow(view));
@@ -320,17 +319,28 @@ function defaultStartRow(view) {
     .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
 }
 
-// Settings, Agents: whether Kiro gets the office tools (kiromcp.js), with
-// Set up or Remove. kiro-cli is asked when Settings opens.
-function kiroToolsRow(view) {
-  const status = shared(KIRO_DOC);
-  const s = status && status.state;
-  const key = s === "ok" ? ["remove", "Remove", C.bad] : s === "missing" ? ["add", "Set up", C.accent] : null;
-  return stop(h_flex().id("kiro-tools").px(10).py(5).gap(8).items_center().rounded(6)
+// Settings, Agents: Office MCP for new hires. When Kiro is installed and set
+// up, its status sits quietly in the subtitle with a plain Remove link;
+// otherwise nothing about Kiro shows here (the Hire screen is the one place
+// that nudges). kiro-cli is asked when Settings opens (kiromcp.js).
+function mcpRow(view) {
+  const on = mcpOn(shared(MCP_DOC));
+  const kiro = kiroSettingsNote(shared(KIRO_DOC), view.catalog || shared("office.catalog"));
+  return stop(h_flex().id("switch-mcp").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click((_e, cx) => view.setSwitch("mcp", cx))
     .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Kiro office tools"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().tooltip(kiroStatusText(status)).child(kiroStatusText(status))))
-    .when(!!key, (el) => el.child(smallKey(`kiro-tools-${key[0]}`, key[1], key[2], () => view.openKiroTools(key[0])))));
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Office MCP for new hires"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("New hires get the office tools"))
+      // The popup is too narrow for both on one line: Kiro's status goes under it.
+      .when(!!kiro, (el) => el.child(h_flex().gap(4).items_center().text_size(ts("xs")).text_color(C.dim)
+        .child(div().child(`${kiro} \u00b7`))
+        .child(div().id("kiro-tools-remove").cursor_pointer().text_color(C.dim).hover((s) => s.text_color(C.ink))
+          .tooltip("Take the office tools out of Kiro's global MCP config")
+          .on_click((_e, cx) => { cx.stop_propagation(); view.openKiroTools("remove"); })
+          .child("Remove")))))
+    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
+      .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
 }
 
 // A labelled on/off row in Settings; the choice is kept in shared documents (settings.js).

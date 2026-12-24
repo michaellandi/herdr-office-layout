@@ -52,7 +52,15 @@ export function kiroHireWarning({ mcpOn, catalog, remote, status }) {
   return "Kiro won't get the office tools: not set up.";
 }
 
-// The Settings row's status words.
+// What Settings shows about Kiro, in the Office MCP row's subtitle: "Kiro set
+// up" when Kiro is installed and the entry is there, else null (nothing at
+// all; the Hire screen's warning is the one nudge).
+export function kiroSettingsNote(status, catalog) {
+  const kiro = (Array.isArray(catalog) ? catalog : []).some((a) => a && a.key === KIRO_KEY && a.installed);
+  return kiro && status && status.state === "ok" ? "Kiro set up" : null;
+}
+
+// The status in words (for a tooltip or a check).
 export function kiroStatusText(status) {
   const s = status && status.state;
   if (s === "ok") return "Set up: every kiro-cli session gets the office tools";

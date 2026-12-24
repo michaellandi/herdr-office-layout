@@ -144,9 +144,9 @@ test("pinchZoom: delta 0.1 is ten percent larger", () => {
 test("fitView: the whole forest in view, as large as fits up to 100%", () => {
   const small = fitView({ w: 400, h: 200 }, BOX);
   assert.equal(small.z, 1, "never enlarged past 100%");
-  const big = fitView({ w: 4000, h: 1000 }, BOX);
+  const big = fitView({ w: 2000, h: 600 }, BOX);
   assert.ok(big.z < 1);
-  near(big.z, (BOX.w - 2 * FIT_PAD) / 4000, 0.001);
+  near(big.z, (BOX.w - 2 * FIT_PAD) / 2000, 0.001);
   const tall = fitView({ w: 400, h: 1500 }, BOX);
   near(tall.z, (BOX.h - 2 * FIT_PAD) / 1500, 0.001);
 });

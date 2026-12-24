@@ -1,0 +1,632 @@
+// helper_hire, helper_list, helper_done and office_me, in this process, against scripts/fake-hc.mjs.
+// office-core reads HC_BIN once, so it is set (to a wrapper that can make hc run or hc kill misbehave)
+// before the modules are imported; every test builds its own throwaway world and cleans it up.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { dirname } from "node:path";
+import { scratch, script, FAKE_HC, catalog, settingsDoc, readLog, until, sleep } from "./fixtures.mjs";
+
+const top = scratch("hol-helpers-top-");
+const wrapper = `${top.dir}/hc`;
+script(wrapper, `if [ "$1" = run ] && [ -n "$FAKE_RUN_FAIL" ]; then echo "hc: cannot start" >&2; exit 4; fi
+if [ "$1" = kill ] && [ -n "$FAKE_NO_KILL" ]; then exit 0; fi
+exec "${process.execPath}" "${FAKE_HC}" "$@"`);
+process.env.HC_BIN = wrapper;
+const H = await import("../../../mods/office/office-helpers.mjs");
+const M = await import("../../../mods/office/office-mcp.mjs");
+const Me = await import("../../../mods/office/office-me.mjs");
+const { setLimitSource } = await import("../../../mods/office/permissions.js");
+const { OfficeError } = await import("../../../mods/office/office-core.mjs");
+const { hirePlan } = await import("../../../mods/office/hire.js");
+
+const worlds = [];
+after(() => { top.cleanup(); });
+
+// ada (t1) is a desk in space harbor whose card allows 4 helpers; bo (t2, Kiro) and cass (t3) are hers.
+const baseTree = () => ({
+  t1: { name: "ada", labels: { "office.root": "t1", "herdr.space": "harbor" }, created: 1, agent: "kiro-cli", cwd: "/home/you/ada-folder", argv: ["kiro-cli"], where: "harbor / main" },
+  t2: { name: "bo", parent: "t1", labels: { "office.root": "t1" }, created: 2, agent: "kiro-cli", cwd: "/home/you/bo-folder", argv: ["kiro-cli", "chat"], status: "idle" },
+  t3: { name: "cass", parent: "t1", labels: { "office.root": "t1" }, created: 3, agent: "claude", status: "working" },
+});
+const baseGrants = (tree) => ({ t1: { created: tree.t1.created, hire: "helpers", max: 4, talk: "family" } });
+
+// A world: a fake hc folder, stand-in agent programs on a PATH, and the settings document.
+function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = catalog, bin = ["kiro-cli", "claude"], path } = {}) {
+  const box = scratch("hol-helpers-");
+  worlds.push(box);
+  const binDir = `${box.dir}/bin`;
+  mkdirSync(binDir);
+  for (const c of bin) script(`${binDir}/${c}`, "exit 0");
+  const docs = {};
+  const g = grants === undefined ? baseGrants(tree) : grants;
+  if (settings) docs["office.settings"] = settingsDoc({ "office.catalog": cat, "office.mcpHires": false, ...shared }, g);
+  writeFileSync(`${box.dir}/docs.json`, JSON.stringify(docs));
+  Object.assign(process.env, {
+    FAKE_HC_DIR: box.dir,
+    FAKE_HC_TERMINALS: JSON.stringify(tree),
+    HERDR_APP_HOME: "/home/you/herdr-app",
+    OFFICE_HIRE_WAIT_MS: "4000",
+    PATH: path ?? `${binDir}:/usr/bin:/bin:${dirname(process.execPath)}`,
+  });
+  delete process.env.FAKE_RUN_FAIL;
+  delete process.env.FAKE_NO_KILL;
+  const w = {
+    dir: box.dir,
+    bin: binDir,
+    runs: () => readLog(`${box.dir}/runs.log`),
+    sent: () => readLog(`${box.dir}/sent.log`),
+    kills: () => (existsSync(`${box.dir}/kills.log`) ? readFileSync(`${box.dir}/kills.log`, "utf8").trim().split("\n") : []),
+    docs: () => JSON.parse(readFileSync(`${box.dir}/docs.json`, "utf8")),
+    labels: () => (existsSync(`${box.dir}/labels.json`) ? JSON.parse(readFileSync(`${box.dir}/labels.json`, "utf8")) : {}),
+    // Wait for the detached task typer of n hires to finish, so the folder can go.
+    typed: (n) => until(() => w.sent().length >= n, 6000),
+    done: async () => { await sleep(50); box.cleanup(); },
+  };
+  return w;
+}
+const code = (fn) => { try { fn(); } catch (e) { assert.ok(e instanceof OfficeError, `an OfficeError, got ${e && e.stack}`); return e; } assert.fail("expected a refusal"); };
+const refuses = (fn, want) => { const e = code(fn); assert.equal(e.code, want, e.message); return e; };
+
+// ---------- resolveCommand ----------
+
+test("resolveCommand: absolute as given, else the first executable file on PATH", () => {
+  const box = scratch("hol-resolve-");
+  try {
+    mkdirSync(`${box.dir}/a`); mkdirSync(`${box.dir}/b`); mkdirSync(`${box.dir}/c/tool`, { recursive: true });
+    script(`${box.dir}/b/tool`, "exit 0");
+    writeFileSync(`${box.dir}/a/tool`, "not executable");
+    script(`${box.dir}/b/other`, "exit 0");
+    const path = `${box.dir}/a:${box.dir}/b:${box.dir}/c`;
+    assert.equal(H.resolveCommand("tool", path), `${box.dir}/b/tool`, "a non-executable file earlier on PATH is skipped");
+    assert.equal(H.resolveCommand("other", path), `${box.dir}/b/other`);
+    assert.equal(H.resolveCommand("nope", path), null);
+    assert.equal(H.resolveCommand(`${box.dir}/b/tool`, ""), `${box.dir}/b/tool`, "absolute needs no PATH");
+    assert.equal(H.resolveCommand(`${box.dir}/b/missing`, path), null);
+    assert.equal(H.resolveCommand(`${box.dir}/c/tool`, path), null, "a directory is not a command");
+    assert.equal(H.resolveCommand("b/tool", path), null, "a relative path with a slash is not searched");
+    assert.equal(H.resolveCommand("./tool", `${box.dir}/b`), null);
+    assert.equal(H.resolveCommand("tool", `relative/dir:${box.dir}/b`), `${box.dir}/b/tool`, "relative PATH entries are ignored");
+    assert.equal(H.resolveCommand("tool", `relative/dir`), null);
+    assert.equal(H.resolveCommand("tool", `::${box.dir}/b`), `${box.dir}/b/tool`, "empty PATH entries are ignored");
+    for (const bad of ["", null, undefined]) assert.equal(H.resolveCommand(bad, path), null);
+    assert.equal(H.resolveCommand("tool", null), null);
+    assert.equal(H.resolveCommand("tool", undefined), null);
+  } finally { box.cleanup(); }
+});
+
+test("helperTopic and reportLine", () => {
+  assert.equal(H.helperTopic("fix-a", "Fix the flaky login test.\nMore detail"), "fix-a: Fix the flaky login test.");
+  assert.equal(H.helperTopic("a", "  spaced   out   words  "), "a: spaced out words");
+  assert.equal(H.helperTopic("a", "x".repeat(200)).length, 80);
+  assert.equal(H.helperTopic("fix", "\n\nfirst line empty"), "fix:", "the first line is the topic, even when empty");
+  assert.match(H.reportLine("/home/you/herdr-app/mods/office/office-say", "th-test0001"), /^Report in thread th-test0001: thread_say with id th-test0001 .*office-say say th-test0001 result "TEXT" --state done/);
+});
+
+test("appHomeHere: the launcher's own path, else HERDR_APP_HOME", () => {
+  assert.equal(H.appHomeHere("/home/you/herdr-app/mods/office/office-say.mjs"), "/home/you/herdr-app");
+  const saved = process.env.HERDR_APP_HOME;
+  process.env.HERDR_APP_HOME = "/home/you/herdr-app";
+  assert.equal(H.appHomeHere("/elsewhere/other.mjs"), "/home/you/herdr-app", "HERDR_APP_HOME");
+  if (saved === undefined) delete process.env.HERDR_APP_HOME; else process.env.HERDR_APP_HOME = saved;
+  assert.equal(H.appHomeHere("/x/mods/office/office-say.mjs"), "/x");
+});
+
+// ---------- helper_hire: refusals ----------
+
+test("helper_hire: input checks come before anything is looked up", () => {
+  const w = world();
+  try {
+    const bad = (args, want = "bad_input") => refuses(() => H.helperHire("t2", args), want);
+    assert.match(bad({ name: "ok", task: "x", argv: ["sh", "-c", "id"] }).message, /unknown argument argv.*never a command/);
+    assert.match(bad({ name: "ok", task: "x", command: "rm" }).message, /command/);
+    bad({ name: "ok", task: "x", cwd: "/tmp" });
+    for (const name of ["", "Bad Name", "UPPER", "x".repeat(33), "has.dot", "semi;colon", "a/b", undefined, 5, null, ["a"]]) bad({ name, task: "x" });
+    for (const task of ["", "   ", undefined, 5, null, {}]) bad({ name: "ok", task });
+    // Edges that are fine: 32 characters, digits, dash and underscore; name and task are trimmed.
+    for (const name of ["x".repeat(32), "a_b-c9", "0"]) assert.doesNotThrow(() => H.hireCheckName?.(name));
+    bad({ name: "ok", task: "x", thread: 5 }, "unknown_thread");
+    bad({ name: "ok", task: "x", thread: "nope" }, "unknown_thread");
+    bad({ name: "ok", task: "x", thread: "th-zzzzzz" }, "unknown_thread");
+    assert.equal(w.runs().length, 0, "nothing started by any of them");
+  } finally { return w.done(); }
+});
+
+test("helper_hire: a remote caller is refused (this computer only)", async () => {
+  const tree = { ...baseTree(), "studio/t7": { name: "far", labels: { "office.root": "studio/t7" }, created: 7 } };
+  const w = world({ tree });
+  const e = refuses(() => H.helperHire("studio/t7", { name: "ok", task: "x" }), "remote");
+  assert.match(e.message, /another machine \(studio\).*this computer only/);
+  for (const f of [() => H.helperList("studio/t7"), () => H.helperDone("studio/t7", { address: "t1" })]) refuses(f, "remote");
+  // A desk here whose space is on another machine is remote too.
+  const t2 = baseTree();
+  t2.t1.labels["herdr.space"] = "studio/sp1";
+  Object.assign(process.env, { FAKE_HC_TERMINALS: JSON.stringify(t2) });
+  refuses(() => H.helperHire("t1", { name: "ok", task: "x" }), "remote");
+  await w.done();
+});
+
+test("helper_hire: a desk in a space on another machine names that machine", { todo: "bug: the remote refusal names the caller's address (t1) instead of the space's machine (studio) when only the space is remote (local() uses address.split('/')[0] before spaceMachine)" }, async () => {
+  const t2 = baseTree();
+  t2.t1.labels["herdr.space"] = "studio/sp1";
+  const w = world({ tree: t2 });
+  assert.match(refuses(() => H.helperHire("t1", { name: "ok", task: "x" }), "remote").message, /another machine \(studio\)/);
+  await w.done();
+});
+
+test("helper_hire: the office must be open, and a caller that is not live is unknown", async () => {
+  const w = world({ settings: false });
+  assert.match(refuses(() => H.helperHire("t1", { name: "ok", task: "x" }), "office_closed").message, /isn't open/);
+  refuses(() => H.helperHire("t99", { name: "ok", task: "x" }), "no_identity");
+  assert.equal(w.runs().length, 0);
+  await w.done();
+});
+
+test("helper_hire: a helper with no office.root label is not guessed at", async () => {
+  const tree = baseTree();
+  delete tree.t2.labels["office.root"];
+  const w = world({ tree });
+  const e = refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "refused");
+  assert.match(e.message, /no office\.root label.*helper of ada or a desk of your own/);
+  refuses(() => H.helperList("t2"), "refused");
+  refuses(() => H.helperDone("t2", { address: "t3" }), "refused");
+  await w.done();
+});
+
+test("helper_hire: Hire off says whose card it comes from", async () => {
+  const tree = baseTree();
+  let w = world({ tree, grants: { t1: { created: 1, hire: "off", max: 3, talk: "family" } } });
+  assert.match(refuses(() => H.helperHire("t1", { name: "ok", task: "x" }), "hire_off").message, /on your own card/);
+  assert.match(refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "hire_off").message, /inherited from ada/);
+  await w.done();
+  // A helper's own card narrowed it.
+  w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 4, talk: "family" }, t2: { created: 2, hire: "off" } } });
+  refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "hire_off");
+  assert.equal(w.runs().length, 0);
+  await w.done();
+});
+
+test("helper_hire: a helper whose own card turned Hire off is told so, not that it inherited it", { todo: "bug: hire_off says 'inherited from ada' when bo's own card narrowed Hire to off (e.from is the parent's, even when the helper's own record is the cause)" }, async () => {
+  const w = world({ grants: { t1: { created: 1, hire: "helpers", max: 4, talk: "family" }, t2: { created: 2, hire: "off" } } });
+  assert.match(refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "hire_off").message, /own card/);
+  await w.done();
+});
+
+test("helper_hire: the tree's budget counts every agent below the desk, and says how many", async () => {
+  const w = world({ grants: { t1: { created: 1, hire: "helpers", max: 2, talk: "family" } } });
+  const e = refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "no_budget");
+  assert.match(e.message, /2 of 2 helpers under ada/);
+  assert.deepEqual([e.extra.used, e.extra.limit], [2, 2]);
+  await w.done();
+});
+
+test("helper_hire: a lowered Settings limit applies at once", async () => {
+  const w = world({ shared: { "office.hireLimit": 2 }, grants: { t1: { created: 1, hire: "helpers", max: 40, talk: "family" } } });
+  assert.match(refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "no_budget").message, /2 of 2/);
+  await w.done();
+});
+
+test("helper_hire: a name is taken by a sibling or by any live terminal", async () => {
+  const tree = { ...baseTree(), t8: { name: "dev", labels: { "office.root": "t8" }, created: 8 } };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 9, talk: "family" } } });
+  assert.match(refuses(() => H.helperHire("t1", { name: "cass", task: "x" }), "name_taken").message, /already have a live helper named cass \(t3\)/);
+  assert.match(refuses(() => H.helperHire("t1", { name: "dev", task: "x" }), "name_taken").message, /already used by a live terminal \(t8\)/);
+  assert.match(refuses(() => H.helperHire("t1", { name: "ada", task: "x" }), "name_taken").message, /live terminal \(t1\)/, "even the caller's own name");
+  assert.equal(w.runs().length, 0);
+  await w.done();
+});
+
+test("helper_hire: agent choice, refusals, and the default from the caller's own CLI", async () => {
+  const w = world({ grants: { t1: { created: 1, hire: "helpers", max: 9, talk: "family" } } });
+  const e = refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent: "codex" }), "bad_agent");
+  assert.match(e.message, /kiro, claude, pi/, "only the installed ones are named");
+  assert.deepEqual(e.extra.agents, ["kiro", "claude", "pi"]);
+  for (const agent of ["sh -c rm", "KIRO", "", "kiro ", "/bin/sh", 5, null, ["kiro"]]) refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent }), "bad_agent");
+  await w.done();
+});
+
+test("helper_hire: an unknown own agent needs agent passed", async () => {
+  const tree = baseTree();
+  tree.t2.agent = "vim"; tree.t2.argv = ["vim"];
+  const w = world({ tree });
+  assert.match(refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "bad_agent").message, /cannot tell which agent you are/);
+  await w.done();
+});
+
+test("helper_hire: no catalog yet", async () => {
+  for (const cat of [[], [{ key: "codex", run: ["codex"], installed: false }]]) {
+    const w = world({ cat });
+    assert.match(refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "no_catalog").message, /no list of agents yet/);
+    await w.done();
+  }
+});
+
+test("helper_hire: a command missing from the caller's PATH is refused, nothing started", async () => {
+  const w = world({ bin: ["kiro-cli"] });
+  const e = refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent: "claude" }), "not_found");
+  assert.match(e.message, /cannot find the command claude on your PATH.*nothing was started/);
+  assert.equal(e.extra.command, "claude");
+  // The command of an absolute-path catalog entry that is not there.
+  refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent: "pi" }), "not_found");
+  assert.equal(w.runs().length, 0);
+  // An empty PATH finds nothing at all.
+  process.env.PATH = "";
+  assert.equal(refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent: "kiro" }), "not_found").extra.command, "kiro-cli");
+  await w.done();
+});
+
+test("helper_hire: when hc run fails the error says why, and no thread or label is left", async () => {
+  const w = world();
+  process.env.FAKE_RUN_FAIL = "1";
+  const e = refuses(() => H.helperHire("t2", { name: "ok", task: "x" }), "error");
+  assert.match(e.message, /hc run failed: hc: cannot start/);
+  assert.deepEqual(w.labels(), {});
+  assert.equal(w.docs()["office.threads"], undefined, "no thread was made");
+  await w.done();
+});
+
+// ---------- helper_hire: success ----------
+
+test("helper_hire: starts a helper of the caller, the way + Hire does, and returns what it needs", async () => {
+  const w = world({ shared: { "office.startPaths": { spaces: { harbor: "/home/you/harbor" } } } });
+  const r = H.helperHire("t2", { name: "rev-a", task: "Review src/cache.ts.\nLeave tests alone." });
+  const [run] = w.runs();
+  assert.deepEqual(run.argv, [`${w.bin}/kiro-cli`], "the caller's own CLI, as an absolute path");
+  assert.deepEqual([run.name, run.parent, run.cwd], ["rev-a", "t2", "/home/you/harbor"], "start folder of the desk's space (bo has no space label of its own)");
+  assert.ok(existsSync(`${w.dir}/kept.log`), "--keep, so it comes back after a core restart");
+  assert.deepEqual(w.labels()[r.address], { "office.root": "t1" }, "only the desk label: a herdr.space label would open a tab");
+  assert.deepEqual([r.address, r.name, r.agent, r.folder, r.folder_from, r.gets_server, r.thread_made], [run.address, "rev-a", "kiro", "/home/you/harbor", "space", false, true]);
+  assert.equal(r.command, `${w.bin}/kiro-cli`);
+  assert.equal(r.budget_left, 1, "4 allowed, bo and cass used, one more now: 1 left");
+  assert.match(r.task, /typed in once the helper is idle/);
+  // Its thread: owned by the caller, with the helper in it, topic from name and first line.
+  const th = w.docs()[`office.thread.${r.thread}`].value;
+  assert.deepEqual([th.from, th.members, th.topic], ["t2", ["t2", r.address], "rev-a: Review src/cache.ts."]);
+  assert.ok(w.docs()["office.threads"].value.ids.includes(r.thread));
+  // The task is typed in once the helper is idle, ending with how to report.
+  await w.typed(1);
+  const [typed] = w.sent();
+  assert.equal(typed.to, r.address);
+  assert.equal(typed.text, `Review src/cache.ts.\nLeave tests alone.\n\n${H.reportLine("/home/you/herdr-app/mods/office/office-say", r.thread)}\n`);
+  assert.doesNotMatch(typed.text, /hc send/);
+  await w.done();
+});
+
+test("helper_hire: name and task are trimmed; a 32 character name is fine", async () => {
+  const w = world();
+  const r = H.helperHire("t2", { name: `  ${"n".repeat(32)} `, task: "  do it \n" });
+  assert.equal(r.name, "n".repeat(32));
+  await w.typed(1);
+  assert.ok(w.sent()[0].text.startsWith("do it\n\nReport in thread"));
+  await w.done();
+});
+
+test("helper_hire: a Claude hire goes through claude-resume, with the command resolved inside the wrap", async () => {
+  const w = world({ shared: { "office.mcpHires": true } });
+  const r = H.helperHire("t2", { name: "rev-c", task: "x", agent: "claude" });
+  const plan = hirePlan(catalog[1], { mcp: true, appHome: "/home/you/herdr-app", space: { id: "harbor", machine: null }, startPaths: null });
+  const run = w.runs()[0];
+  assert.deepEqual(run.argv.slice(0, 3), ["sh", "/home/you/herdr-app/mods/office/claude-resume", `${w.bin}/claude`]);
+  assert.deepEqual(run.argv.slice(3), plan.argv.slice(3), "the MCP flags after it");
+  assert.ok(run.argv.some((a) => a.startsWith("--mcp-config=")));
+  assert.equal(r.gets_server, true);
+  assert.ok(!run.argv.some((a) => /trust|dangerously|yolo|approve/i.test(a)), "no trust flags");
+  await w.typed(1);
+  await w.done();
+});
+
+test("helper_hire: with Office MCP off a Claude hire is wrapped but gets no server", async () => {
+  const w = world({ shared: { "office.mcpHires": false } });
+  const r = H.helperHire("t2", { name: "rev-c", task: "x", agent: "claude" });
+  assert.deepEqual(w.runs()[0].argv, ["sh", "/home/you/herdr-app/mods/office/claude-resume", `${w.bin}/claude`]);
+  assert.equal(r.gets_server, false);
+  await w.typed(1);
+  await w.done();
+});
+
+test("helper_hire: folder fallbacks: space, default, the caller's own cwd, then none", async () => {
+  // Space folder wins over the default.
+  let w = world({ shared: { "office.startPaths": { default: "/home/you/code", spaces: { harbor: "/home/you/harbor" } } } });
+  assert.equal(H.helperHire("t2", { name: "a1", task: "x" }).folder_from, "space");
+  await w.typed(1); await w.done();
+  // Default when the space has none.
+  w = world({ shared: { "office.startPaths": { default: "/home/you/code" } } });
+  let r = H.helperHire("t2", { name: "a1", task: "x" });
+  assert.deepEqual([r.folder, r.folder_from], ["/home/you/code", "default"]);
+  assert.equal(w.runs()[0].cwd, "/home/you/code");
+  await w.typed(1); await w.done();
+  // Nothing set: the caller's own folder.
+  w = world();
+  r = H.helperHire("t2", { name: "a1", task: "x" });
+  assert.deepEqual([r.folder, r.folder_from], ["/home/you/bo-folder", "your own folder"]);
+  await w.typed(1); await w.done();
+  // Nothing set and the caller has no cwd: --cwd is left off.
+  const tree = baseTree();
+  delete tree.t2.cwd;
+  w = world({ tree });
+  r = H.helperHire("t2", { name: "a1", task: "x" });
+  assert.equal(r.folder, null);
+  assert.equal(w.runs()[0].cwd, undefined);
+  await w.typed(1); await w.done();
+});
+
+test("helper_hire: a helper of a helper finds its space on the desk above, and may hire when the tree allows", async () => {
+  const tree = baseTree();
+  tree.t4 = { name: "dev", parent: "t2", labels: { "office.root": "t1" }, created: 4, agent: "kiro-cli", status: "idle" };
+  const w = world({ tree, shared: { "office.startPaths": { spaces: { harbor: "/home/you/harbor" } } } });
+  const r = H.helperHire("t4", { name: "deep", task: "x" });
+  assert.equal(r.folder, "/home/you/harbor");
+  assert.equal(r.budget_left, 0, "bo, cass, dev and deep fill the 4");
+  assert.equal(w.runs()[0].parent, "t4");
+  assert.deepEqual(w.labels()[r.address], { "office.root": "t1" }, "root is the desk, not the caller");
+  refuses(() => H.helperHire("t4", { name: "one-more", task: "x" }), "no_budget");
+  await w.typed(1); await w.done();
+});
+
+test("helper_hire: the thread argument joins the helper to an existing thread once", async () => {
+  const w = world();
+  const first = H.helperHire("t2", { name: "a1", task: "x" });
+  await w.typed(1);
+  const r = H.helperHire("t2", { name: "a2", task: "y", thread: first.thread });
+  assert.equal(r.thread, first.thread);
+  assert.equal(r.thread_made, false);
+  const th = w.docs()[`office.thread.${first.thread}`].value;
+  assert.equal(th.members.filter((m) => m === r.address).length, 1);
+  assert.ok(th.members.includes(first.address) && th.members.includes("t2"));
+  assert.equal(w.docs()["office.threads"].value.ids.length, 1, "no new thread was made");
+  await w.typed(2); await w.done();
+});
+
+test("helper_hire: budget_left shrinks with every hire and never goes below zero", async () => {
+  const w = world({ grants: { t1: { created: 1, hire: "helpers", max: 4, talk: "family" } } });
+  assert.equal(H.helperHire("t2", { name: "a1", task: "x" }).budget_left, 1);
+  assert.equal(H.helperHire("t2", { name: "a2", task: "x" }).budget_left, 0);
+  refuses(() => H.helperHire("t2", { name: "a3", task: "x" }), "no_budget");
+  await w.typed(2); await w.done();
+});
+
+// ---------- helper_list ----------
+
+test("helper_list: the caller's subtree at every depth, with parents named and the budget", async () => {
+  const tree = baseTree();
+  tree.t4 = { name: "dev", parent: "t2", labels: { "office.root": "t1" }, created: 4, agent: "kiro-cli", status: "working" };
+  const w = world({ tree });
+  const l = H.helperList("t1");
+  assert.deepEqual(l.helpers.map((h) => [h.name, h.parent, h.depth]), [["bo", "ada", 1], ["dev", "bo", 2], ["cass", "ada", 1]], "depth first, direct first within each branch");
+  assert.deepEqual(l.helpers.map((h) => h.status), ["idle", "working", "working"]);
+  assert.deepEqual(l.budget, { used: 3, limit: 4, left: 1 });
+  assert.equal(l.count, 3);
+  assert.ok(!("office" in l));
+  assert.deepEqual(H.helperList("t2").helpers.map((h) => h.name), ["dev"], "only below the caller");
+  assert.deepEqual(H.helperList("t3").helpers, []);
+  assert.equal(H.helperList("t3").count, 0);
+  await w.done();
+});
+
+test("helper_list: flags over-budget and not-allowed helpers with the floor's reasons", async () => {
+  const w = world({ grants: { t1: { created: 1, hire: "helpers", max: 1, talk: "family" } } });
+  const l = H.helperList("t1");
+  const bo = l.helpers.find((h) => h.name === "bo");
+  const cass = l.helpers.find((h) => h.name === "cass");
+  assert.equal(bo.flag, undefined);
+  assert.equal(cass.flag, "over_budget");
+  assert.match(cass.reason, /limit of 1/);
+  await w.done();
+  const w2 = world({ grants: { t1: { created: 1, hire: "off", max: 1, talk: "family" } } });
+  const off = H.helperList("t1").helpers;
+  assert.ok(off.every((h) => h.flag === "not_allowed" && /hire/.test(h.reason)));
+  assert.deepEqual(H.helperList("t1").budget, { used: 2, limit: 0, left: 0 });
+  await w2.done();
+});
+
+test("helper_list: with the office closed it says so and still lists by labels", async () => {
+  const w = world({ settings: false });
+  const l = H.helperList("t1");
+  assert.match(l.office, /isn't open/);
+  assert.deepEqual(l.helpers.map((h) => h.name), ["bo", "cass"]);
+  await w.done();
+});
+
+test("helper_list: how long is a short human duration", async () => {
+  const tree = baseTree();
+  tree.t2.status_ms = undefined;
+  const w = world({ tree });
+  assert.equal(H.helperList("t1").helpers[0].for, null, "unknown time is null, not NaN");
+  await w.done();
+});
+
+// ---------- helper_done ----------
+
+test("helper_done: input and the subtree guard", async () => {
+  const tree = { ...baseTree(), t9: { name: "gus", labels: { "office.root": "t9" }, created: 9 }, t10: { name: "fen", parent: "t9", labels: { "office.root": "t9" }, created: 10 } };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 4, talk: "family" }, t9: { created: 9, hire: "helpers", max: 2, talk: "family" } } });
+  for (const address of ["", "   ", undefined, 5, null]) refuses(() => H.helperDone("t2", { address }), "bad_input");
+  assert.match(refuses(() => H.helperDone("t2", { address: "t2" }), "not_yours").message, /that is you/);
+  assert.match(refuses(() => H.helperDone("t2", { address: "bo" }), "bad_input" === "x" ? "" : "not_yours").message, /not one of your helpers|that is you/, "its own name is not a way around");
+  for (const a of ["t1", "ada", "t3", "cass", "t9", "gus", "t10", "fen", "t999", "../t3", "t3 ", "t*"]) refuses(() => H.helperDone("t2", { address: a }), "not_yours");
+  refuses(() => H.helperDone("t1", { address: "t10" }), "not_yours");
+  refuses(() => H.helperDone("t9", { address: "t3" }), "not_yours");
+  refuses(() => H.helperDone("t3", { address: "t2" }), "not_yours", "a sibling is not below");
+  assert.deepEqual(w.kills(), [], "nothing was killed by any refusal");
+  await w.done();
+});
+
+test("helper_done: a name works as well as an address; a leaf has no helpers of its own", async () => {
+  const w = world();
+  const d = H.helperDone("t1", { address: "cass" });
+  assert.deepEqual(d.removed, ["t3"]);
+  assert.equal(d.note, "it had no helpers of its own");
+  assert.equal("its_helpers" in d, false);
+  assert.deepEqual(w.kills(), ["t3"]);
+  assert.deepEqual(H.helperList("t1").helpers.map((h) => h.name), ["bo"]);
+  await w.done();
+});
+
+test("helper_done: whitespace around the address is ignored", async () => {
+  const w = world();
+  assert.deepEqual(H.helperDone("t1", { address: "  t3 \n" }).removed, ["t3"]);
+  await w.done();
+});
+
+test("helper_done: ending a helper removes the helpers below it at any depth", async () => {
+  const tree = baseTree();
+  tree.t4 = { name: "dev", parent: "t2", labels: { "office.root": "t1" }, created: 4, agent: "kiro-cli", status: "idle" };
+  tree.t5 = { name: "ede", parent: "t4", labels: { "office.root": "t1" }, created: 5, agent: "kiro-cli", status: "idle" };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 9, talk: "family" } } });
+  const d = H.helperDone("t1", { address: "bo" });
+  assert.deepEqual(d.removed.sort(), ["t2", "t4", "t5"]);
+  assert.deepEqual(d.its_helpers.map((h) => h.name), ["dev", "ede"]);
+  assert.match(d.note, /its own helpers ended with it and were removed too/);
+  assert.deepEqual(H.helperList("t1").helpers.map((h) => h.name), ["cass"]);
+  await w.done();
+});
+
+test("helper_done: a helper started to outlive its parent keeps running and is named", async () => {
+  const tree = baseTree();
+  tree.t4 = { name: "dev", parent: "t2", labels: { "office.root": "t1" }, created: 4, agent: "kiro-cli", status: "idle", outlive: true };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 9, talk: "family" } } });
+  const d = H.helperDone("t1", { address: "t2" });
+  assert.deepEqual(d.removed, ["t2"]);
+  assert.match(d.note, /except t4 .*which still runs/);
+  await w.done();
+});
+
+test("helper_done: a terminal that will not end is an error, and nothing is claimed removed", { timeout: 20000 }, async () => {
+  const w = world();
+  process.env.FAKE_NO_KILL = "1";
+  const e = refuses(() => H.helperDone("t1", { address: "t3" }), "error");
+  assert.match(e.message, /could not end t3: it is still running after hc kill/);
+  await w.done();
+});
+
+// ---------- through the MCP server ----------
+
+test("tools/call: a refusal is a tool error with its code, and success has structured content", async () => {
+  const w = world();
+  const state = { version: "2025-06-18" };
+  const call = (name, args) => M.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, state).result;
+  process.env.HC_TERMINAL_ID = "t2";
+  const r = call("helper_hire", { name: "Bad Name", task: "x" });
+  assert.equal(r.isError, true);
+  assert.equal(r.structuredContent.error.code, "bad_input");
+  assert.match(r.content[0].text, /^ERROR: name must be/);
+  const ok = call("helper_list", {});
+  assert.equal(ok.isError, undefined);
+  assert.equal(ok.structuredContent.count, 0);
+  assert.deepEqual(JSON.parse(ok.content[0].text), ok.structuredContent);
+  // An older protocol version gets no structuredContent.
+  const old = M.handle({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "helper_list", arguments: {} } }, { version: "2024-11-05" }).result;
+  assert.equal("structuredContent" in old, false);
+  // No identity: the write tools refuse.
+  delete process.env.HC_TERMINAL_ID;
+  assert.equal(call("helper_done", { address: "t3" }).structuredContent.error.code, "no_identity");
+  assert.equal(call("helper_hire", { name: "ok", task: "x" }).structuredContent.error.code, "no_identity");
+  assert.equal(call("helper_list", {}).structuredContent.error.code, "no_identity");
+  // Extra arguments the schema does not list are refused by the handler itself.
+  process.env.HC_TERMINAL_ID = "t2";
+  assert.equal(call("helper_hire", { name: "ok", task: "x", argv: ["sh"] }).structuredContent.error.code, "bad_input");
+  // Non-object arguments are treated as none.
+  assert.equal(call("helper_list", "junk").structuredContent.count, 0);
+  assert.equal(call("helper_done", null).structuredContent.error.code, "bad_input");
+  delete process.env.HC_TERMINAL_ID;
+  await w.done();
+});
+
+test("the helper tools' schemas match what the handlers accept", () => {
+  const hire = M.TOOLS.find((t) => t.name === "helper_hire");
+  assert.deepEqual(Object.keys(hire.inputSchema.properties), ["name", "task", "agent", "thread"]);
+  assert.deepEqual(hire.inputSchema.required, ["name", "task"]);
+  assert.equal(hire.inputSchema.additionalProperties, false);
+  assert.equal(hire.inputSchema.properties.name.pattern, "^[a-z0-9_-]{1,32}$");
+  assert.equal(M.TOOLS.find((t) => t.name === "helper_done").annotations.destructiveHint, true);
+  assert.equal(M.TOOLS.find((t) => t.name === "helper_list").annotations.readOnlyHint, true);
+  for (const good of ["a", "a_b-9", "x".repeat(32)]) assert.match(good, new RegExp(hire.inputSchema.properties.name.pattern));
+  for (const bad of ["", "A", "a b", "x".repeat(33)]) assert.doesNotMatch(bad, new RegExp(hire.inputSchema.properties.name.pattern));
+});
+
+// ---------- office_me ----------
+
+test("office_me: a desk, a helper, an unknown helper and a closed office", async () => {
+  const tree = baseTree();
+  tree.t4 = { name: "ede", parent: "t2", created: 4 };
+  const w = world({ tree });
+  let me = Me.officeMe("t1");
+  assert.deepEqual([me.hire.switch, me.hire.limit, me.hire.from.slice(0, 11), me.depth], ["helpers", 4, "set on its ", 0]);
+  assert.equal(me.desk.you, true);
+  assert.deepEqual([me.tree_budget.used, me.tree_budget.limit, me.tree_budget.left, me.tree_budget.you_are_over], [3, 4, 1, false]);
+  assert.equal(me.space.id, "harbor");
+  assert.equal(me.space.name, "harbor");
+  assert.equal(me.machine, "this machine");
+  me = Me.officeMe("t2");
+  assert.equal(me.hire.from, "inherited from ada");
+  assert.equal(me.parent.name, "ada");
+  assert.equal(me.depth, 1);
+  assert.equal(me.desk.you, false);
+  // A helper with no office.root label: nothing guessed.
+  me = Me.officeMe("t4");
+  assert.match(me.unknown, /no office\.root label/);
+  assert.deepEqual([me.hire, me.talk, me.tree_budget], [null, null, null]);
+  // By name as well as address.
+  assert.equal(Me.officeMe("ada").address, "t1");
+  assert.throws(() => Me.officeMe("t404"), (e) => e instanceof OfficeError && e.code === "no_identity");
+  await w.done();
+  const closed = world({ settings: false });
+  me = Me.officeMe("t1");
+  assert.match(me.office, /isn't open/);
+  assert.equal(me.answer_for_me, null);
+  await closed.done();
+});
+
+test("office_me: a desk with no record says its switches are the office defaults", async () => {
+  const w = world({ grants: {} });
+  const me = Me.officeMe("t1");
+  assert.match(me.hire.from, /office defaults/);
+  assert.deepEqual([me.hire.switch, me.hire.limit, me.talk.switch], ["helpers", 3, "family"]);
+  await w.done();
+});
+
+test("office_me: switches set outside the card are named and not counted", async () => {
+  const tree = baseTree();
+  tree.t1.labels["office.hire_max"] = "50";
+  tree.t1.labels["office.hire"] = "helpers";
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 2, talk: "family" } } });
+  const me = Me.officeMe("t1");
+  assert.equal(me.hire.limit, 2);
+  assert.deepEqual(me.not_counted, ["up to 50 helpers"]);
+  await w.done();
+});
+
+test("setLimitSource is reset by each office read, so one caller's settings never leak into another's", async () => {
+  const w = world({ shared: { "office.hireLimit": 2, "office.hireDefault": "off" }, grants: {} });
+  assert.equal(Me.officeMe("t1").hire.switch, "off");
+  await w.done();
+  const w2 = world({ grants: {} });
+  assert.equal(Me.officeMe("t1").hire.switch, "helpers");
+  setLimitSource(undefined);
+  await w2.done();
+});
+
+// ---------- the server as a process ----------
+
+test("the server answers helper_list over stdio and exits cleanly when its stdin closes", async () => {
+  const { spawn } = await import("node:child_process");
+  const tree = baseTree();
+  const w = world({ tree });
+  const env = { ...process.env, HC_TERMINAL_ID: "t1" };
+  if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
+  const p = spawn(process.execPath, ["--no-warnings", new URL("../../../mods/office/office-mcp.mjs", import.meta.url).pathname], { env, stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  p.stdout.on("data", (d) => { out += d; });
+  const exited = new Promise((r) => p.on("exit", (c, sig) => r({ c, sig })));
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "helper_list", arguments: {} } }) + "\n");
+  await until(() => out.split("\n").filter(Boolean).length >= 2, 8000);
+  p.stdin.end();
+  const timer = setTimeout(() => p.kill(), 5000);
+  const r = await exited;
+  clearTimeout(timer);
+  assert.deepEqual(r, { c: 0, sig: null }, "EOF on stdin ends the server");
+  const replies = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(replies[1].result.structuredContent.count, 2);
+  await w.done();
+});

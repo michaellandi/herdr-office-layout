@@ -74,6 +74,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.equal(needsSteering({ [BRIEFED_LABEL]: "1" }), false);
   assert.equal(needsSteering({ [THREADS_LABEL]: "ok:1" }), false);
   assert.equal(needsSteering({ [THREADS_LABEL]: "fail:1:x" }), true);
+  assert.equal(needsSteering({ "office.mcp": "1" }), false, "an agent with the MCP server was told by its instructions");
 }
 
 // Which skills folders to write.

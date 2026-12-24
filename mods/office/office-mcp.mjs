@@ -22,8 +22,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
-import { OfficeError, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
-import { mcpInstructions } from "./steering.js";
+import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
+import { mcpInstructions, MCP_LABEL } from "./steering.js";
 import { officeMe } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
@@ -345,6 +345,19 @@ function serverVersion() {
   }
 }
 
+// The caller's terminal gets office.mcp, so office-say's first-contact block
+// (about office-say) is not added to messages for an agent that has the tools;
+// not office.briefed, which means told about office-say. Best effort.
+function markMcp(env) {
+  const id = String(env.HC_TERMINAL_ID || "").trim();
+  if (!id) return;
+  try {
+    if (terminal(id)?.live) label(id, `${MCP_LABEL}=${Date.now()}`);
+  } catch {
+    // No hc here: the tools will say so.
+  }
+}
+
 // One JSON-RPC request or notification to its response (or null for none).
 export function handle(msg, state) {
   const { id, method, params } = msg || {};
@@ -354,6 +367,7 @@ export function handle(msg, state) {
   if (!msg || msg.jsonrpc !== "2.0" || typeof method !== "string") return hasId ? err(-32600, "invalid request") : null;
   switch (method) {
     case "initialize": {
+      markMcp(process.env);
       const asked = params?.protocolVersion;
       state.version = SUPPORTED.includes(asked) ? asked : SUPPORTED[0];
       return ok({ protocolVersion: state.version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "herdr-office", title: "Herdr Office Threads", version: serverVersion() }, instructions: INSTRUCTIONS });

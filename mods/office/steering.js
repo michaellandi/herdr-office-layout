@@ -19,6 +19,9 @@ export const SKILL_NAME = "herdr-office-threads";
 // office.briefed: "<ms>", written when the agent was told how Threads work.
 export const THREADS_LABEL = "office.threads";
 export const BRIEFED_LABEL = "office.briefed";
+// office.mcp: "<ms>", written by the office MCP server when an agent connects:
+// its instructions told the agent how Threads work, with the tools.
+export const MCP_LABEL = "office.mcp";
 
 export const sayPath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods/office/office-say`;
 
@@ -173,8 +176,10 @@ export function threadsHealth(labels, now) {
 
 // Has this terminal never been told how Threads work (and never passed the
 // check)? Then office-say adds the steering to the first message it delivers.
+// An agent with the MCP server (office.mcp) is not told either: its server's
+// instructions cover Threads, and the block is about office-say.
 export function needsSteering(labels) {
   const l = labels || {};
-  if (l[BRIEFED_LABEL]) return false;
+  if (l[BRIEFED_LABEL] || l[MCP_LABEL]) return false;
   return !/^ok:/.test(String(l[THREADS_LABEL] || ""));
 }

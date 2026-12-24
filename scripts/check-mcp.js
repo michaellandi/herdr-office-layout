@@ -78,7 +78,9 @@ test('initialize negotiates the version and carries the guidance under 2 KB', as
   assert.ok(/flagged/.test(a.instructions) && /split: true/.test(a.instructions));
   assert.equal(a.instructions, mcpInstructions(), 'the guidance is steering.js, one source');
   assert.ok(/office_me/.test(a.instructions) && /hc run --bg/.test(a.instructions), 'Threads and Helpers both');
-  assert.ok(!existsSync(`${dir}/labels.json`) || !(JSON.parse(readFileSync(`${dir}/labels.json`, 'utf8')).t1 || {})['office.briefed'], 'initialize does not mark the caller told: first-contact steering still reaches office-say users');
+  const l1 = JSON.parse(readFileSync(`${dir}/labels.json`, 'utf8')).t1 || {};
+  assert.ok(Number(l1['office.mcp']) > 0, 'initialize labels the caller office.mcp');
+  assert.ok(!l1['office.briefed'], 'not office.briefed, which means told about office-say');
   const b = (await c.request('initialize', { protocolVersion: '2099-01-01' })).result;
   assert.equal(b.protocolVersion, '2025-06-18', 'an unknown version gets our newest');
   c.close();
@@ -477,6 +479,23 @@ test('office-core asks the core only for valid document names', async () => {
   assert.ok(names.length > 20, 'the checks above asked for documents');
   const bad = [...new Set(names.filter((n) => !DOC_NAME.test(n)))];
   assert.deepEqual(bad, [], 'every name the server and office-say asked for is a valid core name');
+});
+
+test('first contact: no office-say block for a recipient with office.mcp, the block for one without', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-mcp-label-`);
+  const tree = { t1: { name: 'lead' }, t2: { name: 'has-tools', labels: { 'office.mcp': '1' } }, t3: { name: 'no-tools' } };
+  const c = client('t1', { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree) });
+  const r = await c.call('thread_new', { topic: 'Both', to: ['has-tools', 'no-tools'], text: 'Hello both.' });
+  assert.ok(!r.isError, JSON.stringify(r));
+  const log = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  for (let i = 0; i < 100 && log().length < 2; i += 1) await new Promise((res) => setTimeout(res, 20));
+  const to = Object.fromEntries(log().map((x) => [x.to, x.text]));
+  const block = "This is the Herdr office layout's Threads";
+  assert.ok(!to.t2.includes(block), 'the server already told it, with the tools');
+  assert.ok(to.t3.includes(block), 'office-say users still get it');
+  assert.ok(to.t2.includes('Reply with: '), 'the reply footer stays for both');
+  c.close();
+  rmSync(own, { recursive: true, force: true });
 });
 
 test('thread_rename and thread_owner', async () => {

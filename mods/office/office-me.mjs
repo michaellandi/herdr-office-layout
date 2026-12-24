@@ -158,7 +158,8 @@ export function officeMe(address) {
   const base = {
     address: me.address,
     name: me.name || null,
-    machine: machineOf(me.address) || "this machine",
+    // On another machine the office names it in office.settings (its own core sees bare addresses).
+    machine: machineOf(me.address) || (st.settings && st.settings.machine) || "this machine",
     space: { id: label(me, "herdr.space") || null, name: space || null, tab: tab || null },
   };
   const tail = { report_thread: reportThread(me, st.parent, nameOf), team_thread: teamThread(me), labels: me.labels || {}, answer_for_me: st.settings ? st.settings.send : null, threads: threadsOf(me.address, nameOf), ...(st.settings ? {} : { office: NOT_OPEN }) };

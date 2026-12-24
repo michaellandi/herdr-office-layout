@@ -1386,6 +1386,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const far = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } });
   assert.ok(!far.gets && far.argv.length === 1 && far.argv[0] === "claude", "another machine: no server and no wrap");
   assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp9", machine: "studio" } }).argv, ["claude"], "a space whose machine is set: the same");
+  // With the office's copy on that machine (remote.js): the server and the wrapper there.
+  const there = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" }, remoteHome: "/r/herdr-office/1.4.0" });
+  assert.ok(there.gets);
+  assert.deepEqual(there.argv.slice(0, 3), ["sh", "/r/herdr-office/1.4.0/mods/office/claude-resume", "claude"]);
+  assert.ok(there.argv[3].includes("/r/herdr-office/1.4.0/mods/office/office-say") && !there.argv[3].includes("/h/"), "the copy there, never this computer's path");
+  assert.deepEqual(hirePlan(cat[0], { mcp: true, appHome: "/h", space: { id: "studio/sp1" }, remoteHome: "/r/x" }).argv, ["kiro-cli"], "Kiro: its global entry there");
+  assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp1" }, remoteHome: "/r/x" }).argv.slice(0, 2), ["sh", "/h/mods/office/claude-resume"], "a space here ignores remoteHome");
 }
 
 // settingsdoc.js: the floor mirrors what programs outside the app need into one core document.
@@ -1435,7 +1442,15 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const missing = { state: "missing", at: 1 };
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing }), "Kiro won't get the office tools: not set up.");
   assert.equal(K.kiroHireWarning({ mcpOn: false, catalog: cat, remote: false, status: missing }), null, "switch off");
-  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a remote space: this computer only");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a machine without the office tools yet: its own warning");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing, machine: "studio" }), "Kiro on studio won't get the office tools: not set up there.");
+  assert.equal(K.kiroDoc(null), K.KIRO_DOC);
+  assert.equal(K.kiroDoc("studio"), `${K.KIRO_DOC}.studio`);
+  const far = K.kiroConfirmText("add", "/h/app", "studio", "/r/herdr-office/office-say");
+  assert.equal(far.line, "kiro-cli mcp add --scope global --name herdr-office --command sh --args /r/herdr-office/office-say --args mcp", "the stable launcher there");
+  assert.match(far.title, /on studio$/);
+  assert.deepEqual(K.kiroShellArgs("x", "studio").slice(2), ["office-kiro", "x"]);
+  assert.match(K.kiroShellArgs("x", "studio")[1], /SHELL:-\/bin\/sh/, "another machine's own shell, which may not be zsh");
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: [{ key: "kiro", installed: false }], remote: false, status: missing }), null, "no Kiro");
   for (const st of ["ok", "checking", "no-kiro", "error"]) assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: st } }), null, st);
   // Settings: only "Kiro set up" in the Office MCP row's subtitle, and nothing otherwise.
@@ -3458,4 +3473,234 @@ console.log("exit ok");
   assert.ok(body.includes("nameMark("), "permMarks uses nameMark");
   assert.equal(/" \+"|" ⇄"|"⇄"/.test(body), false, "permMarks adds no hire or talk mark");
   console.log("name mark ok");
+}
+
+// Office tools on another machine (remote.js): finding Node.js there, and what
+// the floor, the card and the Hire screen say when it is missing or too old.
+{
+  const RM = await import("../mods/office/remote.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  assert.deepEqual(RM.nodeVersion("v18.20.8\n"), [18, 20, 8]);
+  // The launcher passes over the same old nodes the floor warns about.
+  const launcherText = fs.readFileSync(new URL("../mods/office/office-say", import.meta.url), "utf8");
+  assert.equal(Number((launcherText.match(/^min=(\d+)$/m) || [])[1]), RM.NODE_MIN, "office-say's min is NODE_MIN");
+  assert.equal(JSON.parse(fs.readFileSync(new URL("../mods/office/package.json", import.meta.url), "utf8")).type, "module");
+  assert.equal(RM.nodeVersion("bash: node: not found"), null);
+  assert.equal(RM.nodeOk(`v${RM.NODE_MIN}.0.0`), true);
+  assert.equal(RM.nodeOk(`v${RM.NODE_MIN - 1}.9.9`), false);
+  // The probe's lines; PATH or a login shell first, else the newest new enough one.
+  const probe = RM.parseProbe("node\tpath\t/usr/bin/node\tv12.1.0\nnode\tother\t/h/.nvm/a/node\tv18.2.0\nnode\tother\t/h/.nvm/b/node\tv20.1.0\nhome\t/h\ndata\t/h/.local/share\njunk\n");
+  assert.deepEqual(probe.nodes.length, 3);
+  assert.equal(probe.home, "/h");
+  assert.equal(probe.data, "/h/.local/share");
+  assert.deepEqual(RM.pickNode(probe), { state: "ok", path: "/h/.nvm/b/node", version: "v20.1.0" });
+  assert.equal(RM.pickNode(RM.parseProbe("node\tlogin\t/l/node\tv18.0.0\nnode\tother\t/o/node\tv22.0.0\n")).path, "/l/node");
+  assert.deepEqual(RM.pickNode(RM.parseProbe("node\tpath\t/usr/bin/node\tv12.1.0\nnode\tother\t/o/node\tv14.2.0\n")), { state: "old", path: "/o/node", version: "v14.2.0" });
+  assert.deepEqual(RM.pickNode(RM.parseProbe("home\t/h\n")), { state: "missing" });
+  // The words: one notice per machine, a card line, nothing when it is fine.
+  assert.equal(RM.nodeNotice("studio", { node: { state: "missing" } }), `Office tools on studio need Node.js ${RM.NODE_MIN} or newer (not found)`);
+  assert.equal(RM.nodeNotice("studio", { node: { state: "old", version: "v14.2.0" } }), `Office tools on studio need Node.js ${RM.NODE_MIN} or newer (found 14.2.0)`);
+  assert.equal(RM.nodeNotice("studio", { node: { state: "ok", version: "v18.0.0" } }), null);
+  assert.equal(RM.nodeNotice("studio", null), null, "not asked yet: no notice");
+  assert.equal(RM.cardToolsLine("studio", { node: { state: "missing" } }).bad, true);
+  assert.match(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok" } }).text, /on studio \(Node\.js 18\.20\.8\)/);
+  assert.equal(RM.cardToolsLine("studio", { node: { state: "ok" }, install: { state: "error", error: "x" } }).bad, true);
+  // When to ask again.
+  const now = 1e12;
+  assert.equal(RM.probeDue(null, now, true), true);
+  assert.equal(RM.probeDue(null, now, false), false, "not while the machine is not ready");
+  assert.equal(RM.probeDue({ node: { at: now - 1000 }, wasReady: true }, now, true), false);
+  assert.equal(RM.probeDue({ node: { at: now - RM.PROBE_MS - 1 } }, now, true), true);
+  assert.equal(RM.probeDue({ node: { at: now - 1000 }, wasReady: false }, now, true), true, "asked again when it comes back");
+  assert.equal(RM.probeDue({ busy: true, busyAt: now - 1000 }, now, true), false);
+
+  // The probe itself, on a made-up machine whatever node this host has (a CI
+  // runner has one in /usr/bin and on its login PATH): PATH is a folder with
+  // links to only the tools the probe runs, the login shell is a stand-in, and
+  // the places outside PATH are under the made-up home. The office's own probe
+  // is the same script with the real places and sh.
+  assert.equal(RM.NODE_PROBE, RM.nodeProbe());
+  for (const place of ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node", '"$HOME"/.nvm/versions/node/*/bin/node']) assert.ok(RM.NODE_PROBE.includes(place), place);
+  assert.match(RM.NODE_PROBE, /put "\$\(sh -lc /);
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-node-")));
+  const tools = path.join(tmp, "tools");
+  fs.mkdirSync(tools);
+  for (const tool of ["head", "tail"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    fs.symlinkSync(at, path.join(tools, tool));
+  }
+  const fakeNode = (dir, version) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "node"), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    return path.join(dir, "node");
+  };
+  // The stand-in login shells print what LOGIN_NODE says (nothing by default).
+  const loginSh = path.join(tmp, "login-sh");
+  fs.writeFileSync(loginSh, '#!/bin/sh\n[ -n "$LOGIN_NODE" ] && printf "%s\\n" "a line from a profile" "$LOGIN_NODE"\nexit 0\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(tmp, "shells"));
+  fs.copyFileSync(loginSh, path.join(tmp, "shells", "bash"));
+  fs.chmodSync(path.join(tmp, "shells", "bash"), 0o755);
+  const madeUp = RM.nodeProbe({ places: ['"$HOME"/.nvm/versions/node/*/bin/node', '"$HOME"/sys/usr/bin/node'], sh: loginSh });
+  const run = (env = {}, extraPath = []) => spawnSync("/bin/sh", ["-c", madeUp], { encoding: "utf8", env: { PATH: [...extraPath, tools].join(":"), HOME: tmp, SHELL: "/bin/sh", ...env }, timeout: 20000 });
+  const none = RM.parseProbe(run().stdout);
+  assert.equal(none.nodes.length, 0, "no node on this made-up machine, whatever the host has");
+  assert.equal(none.home, tmp);
+  assert.equal(none.data, `${tmp}/.local/share`);
+  assert.deepEqual(RM.pickNode(none), { state: "missing" });
+  assert.equal(RM.parseProbe(run({ XDG_DATA_HOME: "/x/data" }).stdout).data, "/x/data");
+  // What failed on the CI runner: a node in a folder on PATH. Found, as "path"
+  // (the bare-PATH check before this one would have failed, as it did there).
+  const runner = fakeNode(path.join(tmp, "runner-bin"), "v20.19.0");
+  assert.deepEqual(RM.parseProbe(run({}, [path.join(tmp, "runner-bin")]).stdout).nodes, [{ where: "path", path: runner, version: "v20.19.0" }]);
+  // A login shell's node, and the person's own shell (only bash, zsh, ksh or fish is asked).
+  const viaLogin = fakeNode(path.join(tmp, "login-bin"), "v18.0.0");
+  assert.deepEqual(RM.parseProbe(run({ LOGIN_NODE: viaLogin }).stdout).nodes.map((n) => [n.where, n.path]), [["login", viaLogin]], "the last line the login shell printed, once");
+  const ownShell = fakeNode(path.join(tmp, "own-bin"), "v19.0.0");
+  const both = RM.parseProbe(spawnSync("/bin/sh", ["-c", RM.nodeProbe({ places: [], sh: path.join(tmp, "tools", "missing-sh") })], { encoding: "utf8", env: { PATH: tools, HOME: tmp, SHELL: path.join(tmp, "shells", "bash"), LOGIN_NODE: ownShell } }).stdout);
+  assert.deepEqual(both.nodes.map((n) => [n.where, n.path]), [["login", ownShell]], "SHELL's own login shell");
+  // Places outside PATH: nvm-style folders and a system folder, under the made-up home.
+  fakeNode(path.join(tmp, ".nvm/versions/node/v14.21.3/bin"), "v14.21.3");
+  fakeNode(path.join(tmp, ".nvm/versions/node/v18.20.8/bin"), "v18.20.8");
+  fakeNode(path.join(tmp, "sys/usr/bin"), "v16.20.2");
+  const found = RM.parseProbe(run().stdout);
+  assert.deepEqual(found.nodes.map((n) => [n.where, n.version]), [["other", "v14.21.3"], ["other", "v18.20.8"], ["other", "v16.20.2"]]);
+  assert.deepEqual(RM.pickNode(found), { state: "ok", path: path.join(tmp, ".nvm/versions/node/v18.20.8/bin/node"), version: "v18.20.8" });
+  // The same node twice (on PATH and in a place) is listed once.
+  assert.equal(RM.parseProbe(run({}, [path.join(tmp, "sys/usr/bin")]).stdout).nodes.filter((n) => n.version === "v16.20.2").length, 1);
+  // The launcher: an old node first on PATH is passed over for a new enough one
+  // in nvm; with only old ones it says which it found and starts nothing. Its
+  // places outside PATH are the made-up home's (OFFICE_SAY_NODE_PLACES), so the
+  // host's /usr/local/bin/node or Homebrew's cannot stand in.
+  const tmp2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-launch-")));
+  const oldBin = path.join(tmp2, "oldbin");
+  fakeNode(oldBin, "v14.21.3");
+  const good = path.join(tmp2, ".nvm/versions/node/v22.0.0/bin");
+  const launchTools = path.join(tmp2, "tools");
+  fs.mkdirSync(launchTools);
+  for (const tool of ["head", "dirname", "basename"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    fs.symlinkSync(at, path.join(launchTools, tool));
+  }
+  const launcher = fileURLToPath(new URL("../mods/office/office-say", import.meta.url));
+  const launch = (extraPath = []) => spawnSync("/bin/sh", [launcher, "help"], { encoding: "utf8", env: { PATH: [oldBin, ...extraPath, launchTools].join(":"), HOME: tmp2, OFFICE_SAY_NODE_PLACES: `${good}/node ${tmp2}/sys/node` } });
+  const only = launch();
+  assert.equal(only.status, 127);
+  assert.match(only.stderr, /needs Node\.js 16 or newer, found v14\.21\.3/);
+  // A runner-style node later on PATH does not change that: PATH's first node is the one asked.
+  assert.equal(launch([path.join(tmp, "runner-bin")]).status, 127);
+  fs.mkdirSync(good, { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(good, "node"));
+  const passed = launch();
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /Threads/);
+  const noneAtAll = spawnSync("/bin/sh", [launcher, "help"], { encoding: "utf8", env: { PATH: launchTools, HOME: tmp2, OFFICE_SAY_NODE_PLACES: "" } });
+  assert.equal(noneAtAll.status, 127);
+  assert.match(noneAtAll.stderr, /node not found/);
+  fs.rmSync(tmp2, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("remote node ok");
+}
+
+// The copy onto another machine (remote.js): every file the remote programs
+// load, written with hc file write --on (a stand-in here), then a stable
+// launcher that runs the version "current" names, with the node the office found.
+{
+  const RM = await import("../mods/office/remote.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
+  // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
+  const need = new Set(["office-say", "claude-resume", "mod.json", "package.json"]);
+  const todo = ["office-say.mjs", "office-mcp.mjs", "hire-wait.mjs"];
+  while (todo.length) {
+    const f = todo.pop();
+    if (need.has(f)) continue;
+    need.add(f);
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) todo.push(m[1]);
+    for (const m of src.matchAll(/new URL\(["']\.\/([^"']+\.m?js)["']/g)) todo.push(m[1]);
+    assert.equal(/from ["'](?:herdr|gpui)/.test(src), false, `${f} must not need the app`);
+  }
+  assert.deepEqual([...need].sort(), [...RM.REMOTE_FILES].sort(), "REMOTE_FILES matches what the remote programs load");
+  assert.equal(RM.remoteRoot("/home/you/.local/share/"), "/home/you/.local/share/herdr-office");
+  assert.equal(RM.remoteHome("/r", "1.4.0"), "/r/1.4.0");
+  assert.notEqual(RM.fnv("a"), RM.fnv("b"));
+  assert.equal(RM.needsInstall("1.4.0 abc\ncurrent\t1.4.0\n", "1.4.0 abc", "1.4.0"), false);
+  assert.equal(RM.needsInstall("1.4.0 abc\ncurrent\t1.3.0\n", "1.4.0 abc", "1.4.0"), true, "another version is current");
+  assert.equal(RM.needsInstall("current\t1.4.0\n", "1.4.0 abc", "1.4.0"), true, "no stamp");
+  assert.equal(RM.needsInstall("1.4.0 old\ncurrent\t1.4.0\n", "1.4.0 abc", "1.4.0"), true, "changed files");
+
+  // The copy with a stand-in hc that writes `file write --on M PATH` under REMOTE.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-copy-")));
+  const bin = path.join(tmp, "bin");
+  const remote = path.join(tmp, "studio");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "hc"), `#!/bin/sh
+[ "$1 $2 $3" = "file write --on" ] || { echo "unexpected: $*" >&2; exit 2; }
+echo "$4" >> "${tmp}/machines"
+mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
+`, { mode: 0o755 });
+  const root = "/data/herdr-office";
+  const args = RM.installArgs({ machine: "studio", stamp: "1.4.0 abc", node: process.execPath, version: "1.4.0", root, localDir: dir.replace(/\/$/, "") });
+  const r = spawnSync("sh", args, { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...new Set(fs.readFileSync(`${tmp}/machines`, "utf8").trim().split("\n"))], ["studio"]);
+  const inst = `${remote}${root}/1.4.0/mods/office`;
+  for (const f of RM.REMOTE_FILES) assert.equal(fs.readFileSync(`${inst}/${f}`, "utf8"), fs.readFileSync(path.join(dir, f), "utf8"), f);
+  assert.equal(JSON.parse(fs.readFileSync(`${inst}/package.json`, "utf8")).type, "module");
+  assert.equal(fs.readFileSync(`${inst}/.node`, "utf8").trim(), process.execPath);
+  assert.equal(fs.readFileSync(`${remote}${root}/current`, "utf8").trim(), "1.4.0");
+  assert.equal(fs.readFileSync(`${remote}${root}/1.4.0/.stamp`, "utf8").trim(), "1.4.0 abc");
+  // The stable launcher runs the installed office-say with the named node, off PATH.
+  const say = spawnSync("sh", [`${remote}${root}/office-say`, "help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+  assert.equal(say.status, 0, say.stderr);
+  assert.match(say.stdout, /Threads/);
+  assert.ok(say.stdout.includes(`${inst}/office-say`), "it tells agents its own path");
+  fs.writeFileSync(`${remote}${root}/current`, "9.9.9\n");
+  const gone = spawnSync("sh", [`${remote}${root}/office-say`, "help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+  assert.equal(gone.status, 127);
+  assert.match(gone.stderr, /no office install/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("remote copy ok");
+}
+
+// Threads kept on another machine (threads.js): its addresses and this computer's,
+// which machine a new thread goes on, and what this computer passes on.
+{
+  const T = await import("../mods/office/threads.js");
+  const stored = { id: "th-a1", topic: "Port", from: "office:t5", members: ["office:t5", "t1", "t2", "you", "docs"], names: { t1: { name: "bo" }, "office:t5": { name: "ada" } }, created: 1, messages: [{ from: "t1", kind: "note", text: "hi", at: 1 }, { from: "you", kind: "note", text: "x", at: 2 }] };
+  const view = T.viewThread("studio", stored);
+  assert.equal(view.from, "t5");
+  assert.deepEqual(view.members, ["t5", "studio/t1", "studio/t2", "you", "docs"]);
+  assert.deepEqual(Object.keys(view.names).sort(), ["studio/t1", "t5"]);
+  assert.deepEqual(view.messages.map((m) => m.from), ["studio/t1", "you"]);
+  assert.deepEqual(T.storeThread("studio", view), stored, "back to studio's own addresses");
+  assert.equal(T.viewThread(null, stored), stored, "this computer's: unchanged");
+  assert.throws(() => T.storeAddress("studio", "loft/t1"), (e) => e.code === "cross_machine");
+  assert.equal(T.threadMachine(["t5", "you"]), null);
+  assert.equal(T.threadMachine(["t5", "studio/t1", "studio/t9"]), "studio");
+  assert.throws(() => T.threadMachine(["studio/t1", "loft/t1"]), (e) => e.code === "cross_machine");
+  // readThread keeps the relayed mark, nothing else new.
+  assert.equal(T.readThread({ ...stored, messages: [{ from: "t1", kind: "note", text: "a", at: 1, relayed: true, junk: 1 }] }).messages[0].relayed, true);
+  // Passed on from here: messages from that machine, to members here who own it,
+  // are mentioned by name or address, or with @all; once; recent ones only.
+  const v2 = { ...view, members: [...view.members, "t6"] };
+  const msg = (text, extra = {}) => ({ from: "studio/t1", kind: "status", text, at: 100, ...extra });
+  const nameOf = (a) => (a === "t6" ? "Cy" : null);
+  assert.deepEqual(T.relayTargets(v2, msg("done"), nameOf), ["t5"]);
+  assert.deepEqual(T.relayTargets(v2, msg("done, @cy look"), nameOf), ["t5", "t6"]);
+  assert.deepEqual(T.relayTargets(v2, msg("@all done"), nameOf), ["t5", "t6"]);
+  assert.deepEqual(T.relayTargets(v2, msg("done", { relayed: true }), nameOf), []);
+  assert.deepEqual(T.relayTargets(v2, msg("done"), nameOf, 200), [], "older than since");
+  assert.deepEqual(T.relayTargets(v2, { from: "t5", kind: "note", text: "@all", at: 100 }, nameOf), [], "written here: delivered here");
+  assert.deepEqual(T.relayTargets(v2, { from: "you", kind: "note", text: "@all", at: 100 }, nameOf), []);
+  assert.match(T.deliveryText(view, msg("done"), "/x/office-say"), /^\[office thread th-a1 "Port"\] status from studio\/t1: done\nReply with: \/x\/office-say say th-a1 /);
+  console.log("remote threads ok");
 }

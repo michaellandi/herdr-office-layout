@@ -4,6 +4,7 @@
 // line per `hc send`); FAKE_HC_TERMINALS is JSON: { "t1": { "name": "alice", "parent": "t9", "labels": {...}, "created": 1, "where": "space / tab" }, ... }.
 // Understands `connect` (doc.get, doc.set with the version check), `ls --json`, `get <t> --json`, `label`,
 // `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `--version` and `send`.
+// FAKE_HC_MACHINES (a JSON list) are the other machines: `machine ls`, and documents with `on` (kept as "MACHINE:name").
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
 
 const dir = process.env.FAKE_HC_DIR;
@@ -21,7 +22,15 @@ const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "connect") {
   const req = JSON.parse(readFileSync(0, "utf8").split("\n")[0]);
   const all = docs();
-  const { name, value, version } = req.params;
+  const { name: bare, value, version, on } = req.params;
+  // Another machine's core (`on`): its documents are kept as "MACHINE:name"; a machine not in FAKE_HC_MACHINES is unknown.
+  // FAKE_HC_DOWN: machines that are listed but cannot be reached.
+  if (on && (!JSON.parse(process.env.FAKE_HC_MACHINES || "[]").includes(on) || JSON.parse(process.env.FAKE_HC_DOWN || "[]").includes(on))) {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { message: "machine_unknown", data: { kind: "machine_unknown" } } }));
+    process.exit(0);
+  }
+  const name = bare;
+  const key = on ? `${on}:${bare}` : bare;
   if (process.env.FAKE_HC_DOCLOG) appendFileSync(process.env.FAKE_HC_DOCLOG, `${name}\n`);
   // As hc 0.1.23: a document name is 1-32 of a-z 0-9 . _ -.
   if (!/^[a-z0-9._-]{1,32}$/.test(String(name))) {
@@ -30,12 +39,12 @@ if (cmd === "connect") {
   }
   let out;
   if (req.method === "doc.get") {
-    out = { result: all[name] || { value: null, version: 0 } };
+    out = { result: all[key] || { value: null, version: 0 } };
   } else if (req.method === "doc.set") {
-    const have = (all[name] || { version: 0 }).version;
+    const have = (all[key] || { version: 0 }).version;
     if (version !== have) out = { error: { message: "conflict", data: { kind: "conflict" } } };
     else {
-      all[name] = { value, version: have + 1 };
+      all[key] = { value, version: have + 1 };
       writeFileSync(docsFile, JSON.stringify(all));
       out = { result: { version: have + 1 } };
     }
@@ -93,6 +102,12 @@ if (cmd === "connect") {
     all[t] = { ...(all[t] || {}), [kv.slice(0, i)]: kv.slice(i + 1) };
   }
   writeFileSync(file, JSON.stringify(all));
+} else if (cmd === "machine" && rest[0] === "ls") {
+  if (process.env.FAKE_HC_MACHINES === "garbage") {
+    console.log("not json");
+    process.exit(0);
+  }
+  console.log(JSON.stringify({ machines: JSON.parse(process.env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");
 } else if (cmd === "send") {

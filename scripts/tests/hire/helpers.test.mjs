@@ -143,11 +143,11 @@ test("helper_hire: input checks come before anything is looked up", () => {
   } finally { return w.done(); }
 });
 
-test("helper_hire: a remote caller is refused (this computer only)", async () => {
+test("helper_hire: a caller named with another machine is refused here (its machine has its own copy)", async () => {
   const tree = { ...baseTree(), "studio/t7": { name: "far", labels: { "office.root": "studio/t7" }, created: 7 } };
   const w = world({ tree });
   const e = refuses(() => H.helperHire("studio/t7", { name: "ok", task: "x" }), "remote");
-  assert.match(e.message, /another machine \(studio\).*this computer only/);
+  assert.match(e.message, /another machine \(studio\).*this computer.s core/);
   for (const f of [() => H.helperList("studio/t7"), () => H.helperDone("studio/t7", { address: "t1" })]) refuses(f, "remote");
   // A desk here whose space is on another machine is remote too.
   const t2 = baseTree();

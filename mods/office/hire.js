@@ -40,10 +40,15 @@ export function agentFor(catalog, words) {
 // `gets` is worked out on the command before the wrap; `program` is the index
 // of the agent's own command in argv (0, or 2 when wrapped), for a caller that
 // makes it an absolute path.
-export function hirePlan(agent, { mcp = false, appHome = "", space = null, startPaths = null } = {}) {
-  const remote = !!spaceMachine(space?.id) || (space?.machine ?? null) !== null;
-  const bare = hireArgv(agent, { on: mcp, appHome, remote });
-  const argv = withResume(bare, { appHome, remote });
+// A space on another machine uses the office's copy there (remote.js), whose
+// home has the same shape as an app home: `remoteHome`, when the copy is in
+// place; without one, the hire starts with the catalog's command alone.
+export function hirePlan(agent, { mcp = false, appHome = "", space = null, startPaths = null, remoteHome = null } = {}) {
+  const elsewhere = !!spaceMachine(space?.id) || (space?.machine ?? null) !== null;
+  const home = elsewhere ? remoteHome || "" : appHome;
+  const remote = elsewhere && !remoteHome;
+  const bare = hireArgv(agent, { on: mcp, appHome: home, remote });
+  const argv = withResume(bare, { appHome: home, remote });
   const { folder, from } = hireStart(space, startPaths);
   return { argv, program: isWrapped(argv) ? 2 : 0, folder: folder || null, from, gets: getsServer(agent, bare) };
 }

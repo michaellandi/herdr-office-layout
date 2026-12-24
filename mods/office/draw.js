@@ -5,9 +5,10 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { shared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
-import { KIRO_DOC, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
+import { REMOTES_DOC, nodeNotice, cardToolsLine } from "./remote.js";
+import { KIRO_DOC, kiroDoc, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
-import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run } from "./source.js";
+import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
@@ -564,6 +565,12 @@ function ago(at) {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
+// A thread kept on another machine's core (threads.js): its machine, small.
+function machineBadge(machine) {
+  return div().flex_none().px(5).h(16).flex().items_center().rounded(4).border(1).border_color(C.line)
+    .text_size(ts("xs")).text_color(C.dim).tooltip(`Kept on ${machine}`).child(truncate(String(machine), 16));
+}
+
 function threadRow(t, on, view) {
   const look = threadLook(t);
   const last = lastMessage(t);
@@ -574,7 +581,8 @@ function threadRow(t, on, view) {
     .on_click((_e, cx) => view.pickThread(t.id, cx))
     .child(h_flex().gap(6).items_center()
       .child(div().size(7).flex_none().rounded(4).bg(look.color()))
-      .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
+      .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic))
+      .when(!!t.machine, (el) => el.child(machineBadge(t.machine))))
     .child(div().id(`thread-who-${safeId(t.id)}`).pl(13).truncate().text_size(ts("xs")).text_color(C.dim).tooltip(who.full).child(who.text))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
@@ -1198,7 +1206,8 @@ function threadTitle(view, chosen) {
       .tooltip("Double-click to rename")
       .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
       .child(text)))
-    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
+    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)))
+    .when(!!chosen.machine, (el) => el.child(machineBadge(chosen.machine)));
 }
 
 const threadMeta = (chosen) => {
@@ -2358,6 +2367,8 @@ function detailCard(model, view) {
   const st = statusOf(person.status);
   const shift = model.shift;
   const id = safeId(person.address);
+  // A desk on another machine: whether the office tools run there (remote.js).
+  const tools = person.machine && !demoOn() ? cardToolsLine(person.machine, (shared(REMOTES_DOC) || {})[person.machine]) : null;
   // A press anywhere else, including a terminal pane below, puts it away
   // (cardFrame). Pressing a person reopens it on release, so that still works.
   return cardShell()
@@ -2374,7 +2385,8 @@ function detailCard(model, view) {
     .child(labelsRow(person, view, id))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
-    .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address))))
+    .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address), !!tools && tools.bad)))
+    .when(!!tools, (el) => el.child(toolsLine(tools)))
     .child(line("branch", person.branch || "—"))
     .child(line("changes", dirtWords(person.dirt) || "not read yet"))
     .child(line("context", headWords(person.head) || "not read yet"))
@@ -2607,14 +2619,23 @@ function renameRow(k, v, id, action) {
 // Can this agent use Threads (steering.js threadsHealth)? Green once
 // office-say check passed from its own shell, red with the reason when it
 // failed, dim with what to do while it has not run.
-function threadsLine(h) {
+// `quiet`: no "run office-say check" hint, since the tools line says why it cannot run.
+function threadsLine(h, quiet = false) {
   const color = h.state === "ok" ? C.good : h.state === "failed" ? C.bad : C.dim;
   return v_flex().gap(1)
     .child(h_flex().gap(8)
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
       .child(div().flex_1().text_size(ts("xs")).text_color(color).child(String(h.text || "—"))))
-    .when(h.state !== "ok", (el) => el.child(div().pl(72).text_size(ts("xs")).text_color(C.dim)
+    .when(h.state !== "ok" && !quiet, (el) => el.child(div().pl(72).text_size(ts("xs")).text_color(C.dim)
       .child("Ask it to run: office-say check (full path in office-say help)")));
+}
+
+// A desk on another machine: can the office tools run there (remote.js)?
+// Wraps, since the reason is longer than a card line.
+function toolsLine(t) {
+  return h_flex().gap(8)
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("tools"))
+    .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(t.bad ? C.bad : C.ink).child(String(t.text || "—")));
 }
 
 // Keys in a fixed-width column so every value starts at the same x.
@@ -2775,6 +2796,12 @@ export function drawFloor(model, view) {
       }
     }
     world.child(div().absolute().left(rug.x + (consoleFrame() ? 24 : 12)).top(rug.y + (consoleFrame() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    // A machine that cannot run the office tools (remote.js): one quiet line in its first room.
+    const toolsNote = roomToolsNotice(rug, scene.rugs);
+    if (toolsNote) {
+      world.child(div().absolute().left(rug.x + (consoleFrame() ? 24 : 12)).top(rug.y + (consoleFrame() ? 24 : 19)).when(rug.last, (el) => el.right(24)).when(!rug.last, (el) => el.w(Math.max(60, rug.w - 24)))
+        .text_size(9).text_color(C.dim).truncate().tooltip(toolsNote).child(toolsNote));
+    }
     // A bridge room has its own viewscreen at the front of the room.
     if (rug.screen && hasArt("viewscreen")) {
       world.child(image(art("viewscreen")).absolute().left(rug.screen.x).top(rug.screen.y).w(rug.screen.w).h(rug.screen.h));
@@ -2900,12 +2927,29 @@ export function drawFloor(model, view) {
   return root;
 }
 
+// The office-tools notice for a room on another machine, only in that
+// machine's first room on the floor, so it is said once per machine.
+function roomToolsNotice(rug, rugs) {
+  const machine = spaceMachine(rug && rug.id);
+  if (!machine || demoOn()) return null;
+  const first = (rugs || []).find((r) => spaceMachine(r && r.id) === machine);
+  if (first !== rug) return null;
+  const all = shared(REMOTES_DOC);
+  return nodeNotice(machine, all && all[machine]);
+}
+
 export function drawHire(view) {
   const spaceId = view.spaceId;
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
-  const catalog = Array.isArray(view.catalog) ? view.catalog : null;
-  // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js); this computer only.
-  const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!spaceMachine(space?.id) || (space?.machine ?? null) !== null, status: shared(KIRO_DOC) });
+  // A space on another machine: the agents that machine has (remote.js keeps them), and whether
+  // the office tools are there (no Node.js says so; Kiro's entry is then asked of kiro-cli there).
+  const hireMachine = spaceMachine(space?.id) || space?.machine || null;
+  const remoteSt = hireMachine ? (shared(REMOTES_DOC) || {})[hireMachine] || null : null;
+  const remoteReady = !!(remoteSt && remoteSt.install && remoteSt.install.state === "ok");
+  const catalog = hireMachine && remoteSt && Array.isArray(remoteSt.catalog) && remoteSt.catalog.length ? remoteSt.catalog : Array.isArray(view.catalog) ? view.catalog : null;
+  // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js).
+  const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!hireMachine && !remoteReady, status: shared(kiroDoc(hireMachine)), machine: hireMachine });
+  const nodeWarn = hireMachine ? nodeNotice(hireMachine, remoteSt) : null;
   const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
   // A field's label beside its box, so the form stays short enough for the
   // agent list and the install box to fit without scrolling.
@@ -2926,9 +2970,11 @@ export function drawHire(view) {
         new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
     .when(!!view.nameInput, (el) => el.child(row("Tab", view.nameInput, "hire-name")))
     .child(div().pt(4).child(field("Open with")))
+    .when(!!nodeWarn, (el) => el.child(div().id("hire-node-warning").px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
+      .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))
     .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
-      .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add"))))))
+      .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
@@ -3185,7 +3231,10 @@ export function drawKiroTools(view) {
   const root = v_flex().id("office-kirotools").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const which = view.kiroWhich || "add";
-  const t = kiroConfirmText(which, appHome());
+  // On another machine: its own kiro-cli, and the office's copy there (remote.js).
+  const machine = view.kiroMachine || null;
+  const install = machine ? ((shared(REMOTES_DOC) || {})[machine] || {}).install : null;
+  const t = kiroConfirmText(which, appHome(), machine, install && install.say);
   const done = view.kiroResult;
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
     (sk) => [skinText(sk, text, "sm", 700)],
@@ -3194,7 +3243,7 @@ export function drawKiroTools(view) {
     .child(h_flex().justify_between().items_center()
       .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? t.title.toUpperCase() : t.title))
       .child(skinKey(div().id("kirotools-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(done ? "Ran" : "This runs, in your login shell"))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(done ? "Ran" : machine ? `This runs on ${machine}, in its login shell` : "This runs, in your login shell"))
     .child(v_flex().px(8).py(6).rounded(6).bg(C.input).border(1).border_color(C.line).text_size(ts("xs")).font_family(MONO).text_color(C.ink)
       .children(kiroLineParts(t.line).map((part, i) => div().id(`kirotools-line-${i}`).child(part))))
     .child(div().text_size(ts("xs")).line_height(1.4).text_color(C.dim).child(t.what))

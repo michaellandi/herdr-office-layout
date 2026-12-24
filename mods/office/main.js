@@ -16,10 +16,10 @@ import { dropdownAt } from "./dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
-import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./startpath.js";
 import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames, viewThread, storeThread, relayTargets, deliveryText } from "./threads.js";
 import { summarize, planFetch, batches, fitShared, failReason, shownFull, needsLoad } from "./threadsum.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
@@ -31,8 +31,8 @@ import { briefText, briefAction } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./update.js";
 import { hirePlan } from "./hire.js";
-import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
-import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
+import { SETTINGS_DOC, settingsValue, machineSettings } from "./settingsdoc.js";
+import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
@@ -46,6 +46,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
+import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -131,8 +132,9 @@ setLimitSource((doc) => sharedOnce(doc));
 // Core documents through one `hc connect`: doc.get for each name, as a Map of
 // name -> { value, version }. A name whose answer is an error or missing is
 // left out, so the caller can tell.
-async function threadsAsk(names) {
-  const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
+// `on`: another machine's core (a thread kept there, threads.js), else this computer's.
+async function threadsAsk(names, on = null) {
+  const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: on ? { name, on } : { name } }));
   const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
   const out = new Map();
   for (const line of String(r.stdout || "").split("\n")) {
@@ -148,8 +150,8 @@ async function threadsAsk(names) {
 
 // doc.set if the version still matches: the new version, or an error with the
 // core's kind (conflict, or invalid_params for a value over 1 MiB).
-async function threadsPut(name, value, version) {
-  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
+async function threadsPut(name, value, version, on = null) {
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: on ? { name, value, version, on } : { name, value, version } });
   const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
   for (const row of String(r.stdout || "").split("\n")) {
     let msg = null;
@@ -356,6 +358,12 @@ export default class Office extends View {
     }
     if (this.role === "kirotools") this.startKiroTools(cx);
     if (this.role === "settings" || this.role === "hire") this.kiroCheck(cx);
+    // A Hire for a space on another machine asks kiro-cli there too.
+    if (this.role === "hire") {
+      const sp = spaces().find((x) => x.id === this.spaceId) || spaces().find((x) => x.active);
+      const m = spaceMachine(sp?.id) || sp?.machine || null;
+      if (m && this.remoteInstall(m)) this.kiroCheck(cx, false, m);
+    }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
@@ -722,6 +730,7 @@ export default class Office extends View {
     this.syncTabNames();
     this.sendBriefs();
     this.mirrorSettings();
+    this.remoteOffice();
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
@@ -2212,6 +2221,168 @@ export default class Office extends View {
     });
   }
 
+  // ---- Office tools on other machines (remote.js) ------------------------
+  //
+  // Floor copy, every tick: for each machine Herdr has ready, ask it for
+  // Node.js (again every ten minutes, and when it comes back), then copy the
+  // office-say files there when they are missing or changed. What each machine
+  // said is kept in the shared value REMOTES_DOC, for the floor's notice, the
+  // cards and the Hire screen. Never on the demo floor or under herdr-app check.
+  setRemote(name, patch) {
+    const all = shared(REMOTES_DOC);
+    const next = { ...(all && typeof all === "object" ? all : {}) };
+    next[name] = { ...(next[name] || {}), ...patch };
+    setShared(REMOTES_DOC, next);
+    return next[name];
+  }
+
+  // The files' stamp (version and a hash of their text), read once per start.
+  async localStamp() {
+    if (this.remoteStamp) return this.remoteStamp;
+    const dir = `${appHome()}/mods/office`;
+    let text = "";
+    for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
+    let version = "0";
+    try {
+      version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
+    } catch {
+      version = "0";
+    }
+    this.remoteStamp = { version: version.replace(/[^0-9A-Za-z._-]/g, "") || "0", stamp: stampOf(version, fnv(text)), dir };
+    return this.remoteStamp;
+  }
+
+  remoteOffice() {
+    if (demoOn() || checking()) return;
+    let list = [];
+    try {
+      list = machines() || [];
+    } catch {
+      list = [];
+    }
+    const now = Date.now();
+    const all = shared(REMOTES_DOC) || {};
+    this.remoteBusy = this.remoteBusy || new Set();
+    for (const m of list) {
+      if (!m || !m.name) continue;
+      const name = m.name;
+      const st = all[name] || null;
+      if (m.layout !== "ready") {
+        if (!st || st.wasReady !== false) this.setRemote(name, { wasReady: false });
+        continue;
+      }
+      if (this.remoteBusy.has(name)) continue;
+      if (probeDue(st, now, true)) {
+        this.remoteBusy.add(name);
+        this.probeNode(name).finally(() => this.remoteBusy.delete(name));
+      } else if (st && st.node && st.node.state === "ok" && this.installDue(st, now)) {
+        this.remoteBusy.add(name);
+        this.installRemote(name, st).finally(() => this.remoteBusy.delete(name));
+      } else if (st && st.install && st.install.state === "ok") {
+        // Installed: the agents that machine has (for helper_hire there), then its settings.
+        if (!st.catalogAt || now - st.catalogAt > PROBE_MS) {
+          this.remoteBusy.add(name);
+          knownAgents({ on: name })
+            .then((list) => { if (Array.isArray(list)) this.setRemote(name, { catalog: list, catalogAt: Date.now() }); })
+            .catch(() => this.setRemote(name, { catalogAt: Date.now() }))
+            .finally(() => this.remoteBusy.delete(name));
+        } else if (this.mirrorDue(name, st)) {
+          this.remoteBusy.add(name);
+          this.mirrorRemote(name).finally(() => this.remoteBusy.delete(name));
+        }
+      }
+    }
+  }
+
+  async probeNode(name) {
+    try {
+      const r = await exec("sh", ["-c", NODE_PROBE], { on: name, timeout: 30000 });
+      const probe = parseProbe(r && r.stdout);
+      const node = { ...pickNode(probe), at: Date.now() };
+      this.setRemote(name, { node, home: probe.home, data: probe.data, wasReady: true });
+    } catch (e) {
+      this.setRemote(name, { node: { state: "error", note: String((e && e.message) || e).slice(0, 120), at: Date.now() }, wasReady: true });
+    }
+  }
+
+  // One request to a core: this computer's, or a machine's with `on` in params.
+  async coreCall(method, params) {
+    const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+    const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "office-core", line], { timeout: 8000 });
+    for (const row of String(r.stdout || "").split("\n")) {
+      try {
+        const msg = JSON.parse(row);
+        if (msg && msg.id === 1) return msg;
+      } catch {
+        /* not a reply line */
+      }
+    }
+    return null;
+  }
+
+  // office.settings in a machine's own core, with only what that machine
+  // needs (settingsdoc.js machineSettings): written when it changes, and again
+  // after each probe (the core may have been reset).
+  remoteSettings(name) {
+    const st = (shared(REMOTES_DOC) || {})[name] || {};
+    const names = Object.fromEntries(this.peopleNow().map((person) => [person.address, person.name]));
+    return machineSettings(settingsValue((n) => shared(n), cardGrants(), names), name, st.catalog || [], st.install && st.install.home ? sayPath(st.install.home) : null);
+  }
+
+  mirrorDue(name, st) {
+    this.remoteSent = this.remoteSent || {};
+    const sent = this.remoteSent[name];
+    if (!sent || (st.node && sent.at < st.node.at)) return true;
+    return sent.text !== JSON.stringify(this.remoteSettings(name));
+  }
+
+  async mirrorRemote(name) {
+    const value = this.remoteSettings(name);
+    for (let i = 0; i < 3; i += 1) {
+      const got = await this.coreCall("doc.get", { name: SETTINGS_DOC, on: name });
+      if (!got || got.error) return;
+      const set = await this.coreCall("doc.set", { name: SETTINGS_DOC, on: name, value, version: got.result?.version ?? 0 });
+      if (set && !set.error) {
+        this.remoteSent[name] = { text: JSON.stringify(value), at: Date.now() };
+        return;
+      }
+    }
+  }
+
+  // The files are copied again when the office's files changed, the node
+  // changed, after each probe (to see they are still there), and after a
+  // failure once RETRY_MS has gone by.
+  installDue(st, now) {
+    const i = st.install;
+    if (!i || !this.remoteStamp || i.stamp !== this.remoteStamp.stamp || i.node !== st.node.path) return true;
+    if (i.state === "error") return now - (i.at || 0) > RETRY_MS;
+    return (i.at || 0) < (st.node.at || 0) || now - (i.at || 0) > VERIFY_MS;
+  }
+
+  async installRemote(name, st) {
+    try {
+      const { version, stamp, dir } = await this.localStamp();
+      if (!st.data) throw new Error("no home folder");
+      const root = remoteRoot(st.data);
+      const done = { state: "ok", version, stamp, node: st.node.path, root, home: remoteHome(root, version), say: stableSay(root) };
+      const have = await exec("sh", ["-c", installedScript(root, version)], { on: name, timeout: 20000 });
+      if (needsInstall(have && have.stdout, stamp, version)) {
+        // It was there and is gone (a new core under the same name, a cleaned home):
+        // ask the machine again first, since its home and node may differ now.
+        const was = st.install;
+        if (was && was.state === "ok" && was.stamp === stamp && was.node === st.node.path) {
+          this.setRemote(name, { node: { ...st.node, at: 0 }, install: { ...was, state: "gone", at: Date.now() } });
+          return;
+        }
+        const r = await exec("sh", installArgs({ machine: name, stamp, node: st.node.path, version, root, localDir: dir }), { timeout: 180000 });
+        if (!r || r.code !== 0) throw new Error(String((r && (r.stderr || r.stdout)) || "hc file write failed").trim().split("\n").pop().slice(0, 120));
+      }
+      this.setRemote(name, { install: { ...done, at: Date.now() } });
+    } catch (e) {
+      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 120), stamp: this.remoteStamp && this.remoteStamp.stamp, node: st.node.path, at: Date.now() } });
+    }
+  }
+
   // Agents run the office-say launcher by its path, so it has to be
   // executable. A copy that lost the bit (a zip download, a copy that drops
   // modes, a commit made through an API) gets it back once per start.
@@ -2225,9 +2396,13 @@ export default class Office extends View {
   // `mcp`: Office MCP for new hires was on at the hire, so the brief names the thread_ tools.
   async sendBrief(address, mcp = false) {
     try {
+      // On another machine the brief names the office's copy there; without one in place, none is typed.
+      const machine = spaceMachine(address);
+      const install = machine ? this.remoteInstall(machine) : null;
+      if (machine && !install) return;
       const t = terminals().find((x) => x.address === address);
       const thread = reportThreadOf(t && t.labels);
-      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp, thread }) + "\n", true);
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(install ? install.home : appHome()), { mcp, thread }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {
       // Not sent: the card keeps saying "not checked".
@@ -2633,53 +2808,70 @@ export default class Office extends View {
   // kiro-cli's global MCP config? kiro-cli is asked through the person's login
   // shell, where + Hire finds it too; the answer is kept a minute in KIRO_DOC
   // and asked again after Set up or Remove.
-  kiroShell(line) {
-    return exec("sh", ["-c", 'cd /tmp && exec "${SHELL:-/bin/zsh}" -lc "$1"', "office-kiro", line], { timeout: 30000 });
+  // `machine`: on another machine, kiro-cli is asked there, through herdr-core,
+  // and the answer kept per machine (kiroDoc).
+  kiroShell(line, machine = null) {
+    return exec("sh", kiroShellArgs(line, machine), { timeout: 30000, ...(machine ? { on: machine } : {}) });
   }
 
-  kiroCheck(cx, force = false) {
+  // The office's copy on another machine (remote.js), when it is in place: { home, say, ... }, else null.
+  remoteInstall(machine) {
+    const st = (shared(REMOTES_DOC) || {})[machine];
+    return st && st.install && st.install.state === "ok" && st.node && st.node.state === "ok" ? st.install : null;
+  }
+
+  kiroCheck(cx, force = false, machine = null) {
     if (demoOn() || !cx) return;
     const now = Date.now();
-    if (!kiroStale(shared(KIRO_DOC), now, force)) return;
-    setShared(KIRO_DOC, { state: "checking", at: now });
+    const doc = kiroDoc(machine);
+    if (!kiroStale(shared(doc), now, force)) return;
+    setShared(doc, { state: "checking", at: now });
     cx.spawn(async (cx2) => {
       try {
-        const r = await this.kiroShell(KIRO_LIST_LINE);
-        setShared(KIRO_DOC, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
+        const r = await this.kiroShell(KIRO_LIST_LINE, machine);
+        setShared(doc, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
       } catch (e) {
-        setShared(KIRO_DOC, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
+        setShared(doc, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
       }
       cx2.notify();
     });
   }
 
   // Set up or Remove, in a small dialog that shows the exact command first.
-  openKiroTools(which) {
+  openKiroTools(which, machine = null) {
     if (demoOn()) return;
-    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add" }, kind: "dialog", width: 560, height: 380, frame: "none" });
+    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add", machine: machine || null }, kind: "dialog", width: 560, height: 400, frame: "none" });
   }
 
   startKiroTools() {
     this.kiroWhich = props()?.which === "remove" ? "remove" : "add";
+    this.kiroMachine = props()?.machine || null;
     this.kiroResult = null;
     this.kiroBusy = false;
   }
 
   runKiroTools(cx) {
     if (this.kiroBusy || this.kiroResult) return;
+    const machine = this.kiroMachine || null;
+    const install = machine ? this.remoteInstall(machine) : null;
+    if (machine && !install) {
+      this.kiroResult = { ok: false, text: `The office tools are not on ${machine} yet.` };
+      if (cx) cx.notify();
+      return;
+    }
     this.kiroBusy = true;
-    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : kiroAddLine(appHome());
+    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : machine ? kiroAddLineSay(install.say) : kiroAddLine(appHome());
     if (cx) cx.notify();
     cx.spawn(async (cx2) => {
       try {
-        const r = await this.kiroShell(line);
+        const r = await this.kiroShell(line, machine);
         const said = String(`${r.stdout || ""}\n${r.stderr || ""}`).replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n").filter(Boolean).slice(-3).join("\n");
         this.kiroResult = { ok: r.code === 0, text: said || (r.code === 0 ? "Done." : `kiro-cli exited with ${r.code}`) };
       } catch (e) {
         this.kiroResult = { ok: false, text: String((e && e.message) || e) };
       }
       this.kiroBusy = false;
-      this.kiroCheck(cx2, true);
+      this.kiroCheck(cx2, true, machine);
       cx2.notify();
     });
   }
@@ -3097,7 +3289,10 @@ export default class Office extends View {
     // hire goes through claude-resume (resume.js), so it comes back into the same session after a
     // Herdr restart; with Settings, Office MCP for new hires, it also gets the Threads tools
     // (mcp.js), and the server's instructions instead of the typed brief.
-    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC) });
+    // On another machine, the office's copy there (when it is in place) gives Claude the server and the resume wrapper.
+    const machine = spaceMachine(space?.id) || space?.machine || null;
+    const install = machine && !demoOn() ? this.remoteInstall(machine) : null;
+    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
     const args = { argv: plan.argv, focus: true };
     const name = this.hireName();
     if (name) args.name = name;
@@ -3346,49 +3541,27 @@ export default class Office extends View {
     }
     if (this.threadsBusy) return;
     this.threadsBusy = true;
-    this.threadSums = this.threadSums || new Map();
-    this.threadVersions = this.threadVersions || new Map();
     this.threadTurn = (this.threadTurn || 0) + 1;
     const turn = this.threadTurn;
     cx.spawn(async (cx2) => {
       try {
-        const idx = (await threadsAsk([INDEX_DOC])).get(INDEX_DOC);
-        if (!idx) throw new Error("no answer for the index");
-        let ids = readIndex(idx.value);
-        if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
-        const indexChanged = idx.version !== this.threadsIndexVersion;
-        this.threadsIndexVersion = idx.version;
-        const want = planFetch({ ids, stamps: readStamps(idx.value), known: this.threadVersions, indexChanged, turn });
+        // This computer's threads, then each ready machine's (remoteThreads).
+        const sums = [];
         const writes = [];
-        for (const batch of batches(want)) {
-          const docs = await threadsAsk(batch.map(threadDoc));
-          for (const id of batch) {
-            const raw = docs.get(threadDoc(id));
-            if (!raw) throw new Error(`no answer for ${id}`);
-            const version = Number.isInteger(raw.version) ? raw.version : 0;
-            this.threadVersions.set(id, version);
-            const thread = readThread(raw.value);
-            if (!thread) {
-              this.threadSums.delete(id);
-              continue;
-            }
-            // Copy names the messages or a live terminal still know onto the
-            // thread, then write them back so they survive `hc rm`.
-            learnNames(thread, (a) => this.liveThreadName(a));
-            if (!demoOn() && version > 0 && JSON.stringify(cleanNames(raw.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
-              writes.push({ id, thread, version });
-            }
-            this.threadSums.set(id, summarize(thread, version));
+        const relays = [];
+        for (const on of [null, ...this.threadMachines()]) {
+          try {
+            sums.push(...(await this.pollMachine(on, turn, writes, relays)));
+          } catch (e) {
+            // This computer's failing is the poll failing; a machine that cannot
+            // be asked now keeps what was read from it last.
+            if (!on) throw e;
+            this.threadsLog(`office: Threads on ${on} couldn't refresh: ${failReason(e)}`);
+            sums.push(...this.threadsOn(on).sums.values());
           }
         }
-        const keep = new Set(ids);
-        for (const id of [...this.threadVersions.keys()]) {
-          if (!keep.has(id)) {
-            this.threadVersions.delete(id);
-            this.threadSums.delete(id);
-          }
-        }
-        const { list, dropped } = fitShared(sortThreads(ids.map((id) => this.threadSums.get(id)).filter(Boolean)));
+        this.dropGoneMachines();
+        const { list, dropped } = fitShared(sortThreads(sums));
         if (dropped) this.threadsLog(`office: Threads lists the newest ${list.length}; ${dropped} older ones do not fit`);
         const next = JSON.stringify(list);
         // The first poll after an update also replaces an older, much bigger
@@ -3398,11 +3571,14 @@ export default class Office extends View {
           setShared("office.threads", list);
           cx2.notify();
         }
+        // Relays first: a names write after them conflicts and waits for the next change, never the other way round.
+        if (relays.length && shared("office.allowSend") === true) await this.relayRemote(relays);
         for (const w of writes) {
           try {
-            const v = await threadsPut(threadDoc(w.id), w.thread, w.version);
+            const { machine, ...plain } = w.thread;
+            const v = await threadsPut(threadDoc(w.id), w.on ? storeThread(w.on, plain) : plain, w.version, w.on);
             // Our own write: the version is known, so it is not read back.
-            if (Number.isInteger(v)) this.threadVersions.set(w.id, v);
+            if (Number.isInteger(v)) this.threadsOn(w.on).versions.set(w.id, v);
           } catch (e) {
             // A conflict or a busy core: the next change tries again.
             this.threadsLog(`office: could not keep the names on thread ${w.id}: ${failReason(e)}`);
@@ -3420,6 +3596,124 @@ export default class Office extends View {
         this.threadsBusy = false;
       }
     });
+  }
+
+  // What the poll knows of one core's threads: the index version, each
+  // thread's document version, and its summary. `on` null is this computer's.
+  threadsOn(on) {
+    this.threadsByMachine = this.threadsByMachine || new Map();
+    const key = on || "";
+    if (!this.threadsByMachine.has(key)) this.threadsByMachine.set(key, { versions: new Map(), sums: new Map(), indexVersion: undefined });
+    return this.threadsByMachine.get(key);
+  }
+
+  // One core's index, then only its new or changed threads (planFetch); their
+  // summaries, newest last. Names to keep go in `writes`; for another machine,
+  // messages there for a terminal here go in `relays`.
+  async pollMachine(on, turn, writes, relays) {
+    const st = this.threadsOn(on);
+    const idx = (await threadsAsk([INDEX_DOC], on)).get(INDEX_DOC);
+    if (!idx) throw new Error("no answer for the index");
+    let ids = readIndex(idx.value);
+    if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
+    const indexChanged = idx.version !== st.indexVersion;
+    st.indexVersion = idx.version;
+    const want = planFetch({ ids, stamps: readStamps(idx.value), known: st.versions, indexChanged, turn });
+    for (const batch of batches(want)) {
+      const docs = await threadsAsk(batch.map(threadDoc), on);
+      for (const id of batch) {
+        const raw = docs.get(threadDoc(id));
+        if (!raw) throw new Error(`no answer for ${id}`);
+        const version = Number.isInteger(raw.version) ? raw.version : 0;
+        st.versions.set(id, version);
+        const thread = readThread(on && raw.value ? viewThread(on, raw.value) : raw.value);
+        if (!thread) {
+          st.sums.delete(id);
+          continue;
+        }
+        // Copy names the messages or a live terminal still know onto the
+        // thread, then write them back so they survive `hc rm`.
+        learnNames(thread, (a) => this.liveThreadName(a));
+        const before = on ? viewThread(on, raw.value).names : raw.value?.names;
+        if (!demoOn() && version > 0 && JSON.stringify(cleanNames(before)) !== JSON.stringify(cleanNames(thread.names))) {
+          writes.push({ id, thread, version, on });
+        }
+        if (on) {
+          const since = Date.now() - 10 * 60 * 1000;
+          thread.messages.forEach((m, i) => {
+            const to = relayTargets(thread, m, (x) => this.liveThreadName(x)?.name || null, since);
+            if (to.length) relays.push({ id, on, index: i, at: m.at, from: m.from, to });
+          });
+        }
+        const sum = summarize(thread, version);
+        // The same id here and on a machine (very unlikely): this computer's wins.
+        if (on && this.threadsOn(null).sums.has(id)) continue;
+        if (on) sum.machine = on;
+        st.sums.set(id, sum);
+      }
+    }
+    const keep = new Set(ids);
+    for (const id of [...st.versions.keys()]) {
+      if (!keep.has(id)) {
+        st.versions.delete(id);
+        st.sums.delete(id);
+      }
+    }
+    return ids.map((id) => st.sums.get(id)).filter(Boolean);
+  }
+
+  // ---- Threads on other machines (threads.js "Threads on another machine") --
+  //
+  // The machines whose threads the rail reads: every one Herdr has ready, never
+  // on the demo floor (its threads are made up and live here).
+  threadMachines() {
+    if (demoOn()) return [];
+    try {
+      return (machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name);
+    } catch {
+      return [];
+    }
+  }
+
+  // A machine Herdr no longer lists is forgotten (one that is offline is kept).
+  dropGoneMachines() {
+    if (!this.threadsByMachine) return;
+    let names = null;
+    try {
+      names = new Set((machines() || []).filter((m) => m && m.name).map((m) => m.name));
+    } catch {
+      return;
+    }
+    for (const key of [...this.threadsByMachine.keys()]) if (key && !names.has(key)) this.threadsByMachine.delete(key);
+  }
+
+  // Pass on messages from another machine's thread to terminals here: that
+  // core cannot reach them. The message is found again in a fresh read (by its
+  // time and author, so a changed array cannot shift it), marked relayed in
+  // that machine's document under the version check, and sent only when that
+  // write won, so two views polling at once send it once.
+  async relayRemote(relays) {
+    const say = sayPath(appHome());
+    for (const r of relays) {
+      try {
+        const raw = (await threadsAsk([threadDoc(r.id)], r.on)).get(threadDoc(r.id));
+        const value = raw && raw.value;
+        if (!value || !Array.isArray(value.messages)) continue;
+        const view = viewThread(r.on, value);
+        let i = r.index;
+        const same = (m) => !!m && m.at === r.at && m.from === r.from;
+        if (!same(view.messages[i])) i = view.messages.findIndex(same);
+        if (i < 0 || value.messages[i].relayed) continue;
+        const marked = { ...value, messages: value.messages.map((x, k) => (k === i ? { ...x, relayed: true } : x)) };
+        const v = await threadsPut(threadDoc(r.id), marked, raw.version, r.on);
+        if (Number.isInteger(v)) this.threadsOn(r.on).versions.set(r.id, v);
+        const thread = readThread(view);
+        const text = deliveryText(thread, thread.messages[i], say);
+        for (const to of r.to) await deliver((a) => hc(a), to, text, true);
+      } catch {
+        /* a conflict or a busy machine: the next poll tries again */
+      }
+    }
   }
 
   // One line in the log, not again until something else is logged or a poll works.
@@ -3445,10 +3739,13 @@ export default class Office extends View {
     const id = summary.id;
     cx.spawn(async (cx2) => {
       try {
-        const raw = (await threadsAsk([threadDoc(id)])).get(threadDoc(id));
+        // A thread kept on another machine is read there, in this computer's addresses.
+        const on = summary.machine || null;
+        const raw = (await threadsAsk([threadDoc(id)], on)).get(threadDoc(id));
         if (!raw) throw new Error(`no answer for ${id}`);
-        const thread = readThread(raw.value);
+        const thread = readThread(on && raw.value ? viewThread(on, raw.value) : raw.value);
         if (thread) {
+          if (on) thread.machine = on;
           learnNames(thread, (a) => this.liveThreadName(a));
           this.full = { id, version: Number.isInteger(raw.version) ? raw.version : 0, thread };
         }
@@ -3753,7 +4050,13 @@ export default class Office extends View {
   // app's PATH may lack node (nvm and the like); the launcher looks for it.
   // Arguments are passed as separate argv entries, never spliced into a script.
   async officeSay(args) {
-    const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 15000 });
+    // A thread kept on another machine's core: office-say works on it there.
+    if (["say", "rename", "owner", "rm"].includes(args[0])) {
+      const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+      const t = list.find((x) => x && x.id === args[1]);
+      if (t && t.machine) args = [...args, "--on", t.machine];
+    }
+    const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 30000 });
     if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
     return r;
   }

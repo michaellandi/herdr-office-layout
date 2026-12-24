@@ -7,9 +7,11 @@
 //   office_me    helper_hire    helper_list    helper_done
 //   thread_list    thread_show    thread_new    thread_say    thread_rename    thread_owner
 //
-// It works on this computer only: office-core talks to this computer's Herdr
-// core and never passes `on`; agents on another machine use office-say there,
-// and their Threads stay on that machine.
+// It works against the Herdr core of the machine it runs on. On another
+// machine the office copies these files there (remote.js) and mirrors the
+// settings that machine needs into its core, so an agent there gets its own
+// machine's Threads, helpers and office_me; the office reads those threads
+// from this computer.
 //
 // Start it with "office-say mcp" (the launcher finds node and hc). Who is
 // speaking comes from the environment, never from an argument:
@@ -22,7 +24,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
-import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
+import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
 import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
@@ -44,13 +46,13 @@ const idProp = str("Thread id such as th-abc123. Default: your report thread (of
 export const TOOLS = [
   {
     name: "office_me",
-    description: "Your own setup in this office, as your card shows it: address, name, machine, space, desk and parent; your Hire switch and helper limit, your tree's budget used and left, your Talk, and where each comes from; your labels; whether the person's answers are typed for you; the threads you are in. Read only. A helper with no office.root label gets `unknown` (promoted or not cannot be told) and no switches. This computer only: agents on another machine use office-say there, and their Threads stay on that machine.",
+    description: "Your own setup in this office, as your card shows it: address, name, machine, space, desk and parent; your Hire switch and helper limit, your tree's budget used and left, your Talk, and where each comes from; your labels; whether the person's answers are typed for you; the threads you are in. Read only. A helper with no office.root label gets `unknown` (promoted or not cannot be told) and no switches. On another machine it is that machine's own office: its Threads, helpers and settings.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: "helper_hire",
-    description: "Start a helper agent under you, as the office's + Hire does: the agent's own settings, no trust flags, in your space's start folder. Checks your Hire switch and your tree's budget first and refuses with the reason. The task is typed in once the helper is idle, ending with how to report in its thread (a new one you own, or the one you pass). Returns its address, name, thread and the budget left. This computer only: an agent on another machine is refused and uses office-say and hc there.",
+    description: "Start a helper agent under you, as the office's + Hire does: the agent's own settings, no trust flags, in your space's start folder. Checks your Hire switch and your tree's budget first and refuses with the reason. The task is typed in once the helper is idle, ending with how to report in its thread (a new one you own, or the one you pass). Returns its address, name, thread and the budget left. The helper starts on your own machine.",
     inputSchema: {
       type: "object",
       properties: {
@@ -66,13 +68,13 @@ export const TOOLS = [
   },
   {
     name: "helper_list",
-    description: "Your own helpers, and theirs, with status, how long, and whether each is over your tree's budget or not allowed. Read only. This computer only.",
+    description: "Your own helpers, and theirs, with status, how long, and whether each is over your tree's budget or not allowed. Read only.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
   {
     name: "helper_done",
-    description: "End one of your helpers (any depth below you) and remove it; its own helpers end with it. Refuses anything outside your tree. This computer only.",
+    description: "End one of your helpers (any depth below you) and remove it; its own helpers end with it. Refuses anything outside your tree.",
     inputSchema: {
       type: "object",
       properties: { address: str("The helper's address (such as t9) or name.", { minLength: 1 }) },
@@ -180,6 +182,8 @@ function threadId(args, env) {
   const id = args.id ?? reportThreadOf(env) ?? env.HERDR_THREAD;
   if (id === undefined || id === "") throw fail("no thread id: pass id (you have no report thread, and HERDR_THREAD is not set)");
   if (!validId(id)) throw fail(`"${id}" is not a thread id (they look like th-abc123)`, "unknown_thread");
+  // Kept on another machine (a thread with an agent there): work on it there.
+  useThread(id);
   return id;
 }
 
@@ -339,6 +343,8 @@ const HANDLERS = {
 export function callTool(name, args, env = process.env) {
   const run = HANDLERS[name];
   if (!run) throw fail(`unknown tool ${name}`, "unknown_tool");
+  // Every call starts on this machine's core; a thread elsewhere moves it (office-core setOn).
+  setOn(null);
   return run(args && typeof args === "object" ? args : {}, env);
 }
 
@@ -406,7 +412,7 @@ export function handle(msg, state) {
       try {
         return ok(asResult(callTool(name, params.arguments), state.version));
       } catch (e) {
-        return ok(asError(e instanceof OfficeError ? e : new OfficeError(e.message), state.version));
+        return ok(asError(e instanceof OfficeError ? e : new OfficeError(e.message, e.code || "error"), state.version));
       }
     }
     default:

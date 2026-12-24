@@ -31,7 +31,7 @@ const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u
 // `name` is the author's display name when it was written, and `helper` is
 // true if the author was a helper (had a parent), so the label survives the
 // terminal: speaker() prefers a live lookup, then these, then a stored name.
-export function makeMessage({ from, kind, text, state, links, flags, at, name, helper }) {
+export function makeMessage({ from, kind, text, state, links, flags, at, name, helper, relayed }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, MAX_TEXT), at: Number.isFinite(at) ? at : Date.now() };
   const nm = clean(name, 64).trim();
@@ -44,6 +44,7 @@ export function makeMessage({ from, kind, text, state, links, flags, at, name, h
   if (kept.length) msg.links = kept;
   const fl = (Array.isArray(flags) ? flags : []).map((f) => clean(f, 120)).filter(Boolean).slice(0, 8);
   if (fl.length) msg.flags = fl;
+  if (relayed === true) msg.relayed = true;
   return msg;
 }
 
@@ -392,4 +393,102 @@ export function deliveryTargets(thread, msg, mentionedAddresses = [], all = fals
   const isHelper = (m) => (helpers instanceof Set ? helpers.has(m) : false);
   const to = everyone ? members : msg?.from === "you" ? [...mentioned, thread?.from, ...members.filter((m) => !isHelper(m))] : [...mentioned, thread?.from];
   return [...new Set(to)].filter((m) => m && m !== msg.from && m !== "you");
+}
+
+// ---- Threads on another machine -----------------------------------------
+//
+// Each machine keeps its own threads in its own core. This computer's office
+// reads and writes them there (doc.get and doc.set with `on`), and a thread
+// between an agent here and one there lives there, since a remote core cannot
+// reach this computer. In that machine's document every address is as its own
+// core names it: its terminals bare ("t1"), and a terminal on this computer as
+// "office:t5". Here they are shown as this computer names them: "studio/t1"
+// and "t5". "you" and names that are no address stay as they are.
+export const HOME_PREFIX = "office:";
+
+export class CrossMachine extends Error {
+  constructor(machine, address) {
+    super(`${address} is on another machine than ${machine}: a thread can hold this computer and one other machine, not two other machines`);
+    this.code = "cross_machine";
+    this.address = address;
+  }
+}
+
+const machinePart = (a) => {
+  const i = String(a).lastIndexOf("/");
+  return i > 0 ? String(a).slice(0, i) : null;
+};
+
+// One address from `machine`'s document to this computer's view.
+export function viewAddress(machine, a) {
+  const s = String(a ?? "");
+  if (!s || s === "you") return s;
+  if (s.startsWith(HOME_PREFIX)) return s.slice(HOME_PREFIX.length);
+  if (!machinePart(s) && isTerminalAddress(s)) return `${machine}/${s}`;
+  return s;
+}
+
+// One address from this computer's view to `machine`'s document. A terminal
+// on a third machine cannot be in it: CrossMachine.
+export function storeAddress(machine, a) {
+  const s = String(a ?? "");
+  if (!s || s === "you" || s.startsWith(HOME_PREFIX)) return s;
+  const m = machinePart(s);
+  if (m === machine) return s.slice(machine.length + 1);
+  if (m) throw new CrossMachine(machine, s);
+  return isTerminalAddress(s) ? `${HOME_PREFIX}${s}` : s;
+}
+
+// A whole thread mapped with `f` (viewAddress or storeAddress for a machine):
+// the owner, the members, each message's author and the names' keys.
+function mapThread(thread, f) {
+  if (!thread) return thread;
+  const names = {};
+  for (const [k, v] of Object.entries(thread.names || {})) names[f(k)] = v;
+  return {
+    ...thread,
+    from: f(thread.from),
+    members: (thread.members || []).map(f),
+    ...(thread.names ? { names } : {}),
+    messages: (thread.messages || []).map((m) => ({ ...m, from: f(m.from) })),
+  };
+}
+export const viewThread = (machine, thread) => (machine ? mapThread(thread, (a) => viewAddress(machine, a)) : thread);
+export const storeThread = (machine, thread) => (machine ? mapThread(thread, (a) => storeAddress(machine, a)) : thread);
+
+// Which machine a new thread with these members (this computer's view) goes
+// on: null for this computer, the one other machine they are on, or
+// CrossMachine for two.
+export function threadMachine(addresses) {
+  let on = null;
+  for (const a of addresses || []) {
+    const m = machinePart(a);
+    if (!m) continue;
+    if (on && on !== m) throw new CrossMachine(on, a);
+    on = m;
+  }
+  return on;
+}
+
+// The lines under every delivered message: how to answer without any tools.
+export function footerText(id, sayPath) {
+  return `Reply with: ${sayPath} say ${id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
+}
+
+// A delivered message: its header and text, then the footer.
+export const deliveryText = (thread, msg, sayPath) => `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}: ${msg.text}\n${footerText(thread.id, sayPath)}`;
+
+// A message in a thread on another machine that this computer's office passes
+// on, since that machine's core cannot reach terminals here: to the owner and
+// to members mentioned by address or name (`nameOf`), or every member for
+// @all, when they are on this computer (no machine in the view address).
+// Only recent messages (`since`) that no office passed on yet.
+export function relayTargets(thread, msg, nameOf = () => null, since = 0) {
+  if (!thread || !msg || msg.relayed || msg.from === "you" || !(msg.at >= since)) return [];
+  // Written from this computer: office-say here delivered it already.
+  if (!machinePart(msg.from) && isTerminalAddress(msg.from)) return [];
+  const said = parseMentions(msg.text);
+  const here = (thread.members || []).filter((m) => m !== "you" && !machinePart(m) && isTerminalAddress(m) && m !== msg.from);
+  const named = (m) => said.includes(m) || said.includes(String(nameOf(m) || "").toLowerCase());
+  return here.filter((m) => said.includes("all") || m === thread.from || named(m));
 }

@@ -91,7 +91,7 @@
     },
     "mods/office/kiromcp.js": {
       "lines": 100,
-      "branches": 98.4
+      "branches": 98.8
     },
     "mods/office/labels.js": {
       "lines": 100,
@@ -122,8 +122,8 @@
       "branches": 66.6
     },
     "mods/office/office-core.mjs": {
-      "lines": 98.8,
-      "branches": 95.9
+      "lines": 99.1,
+      "branches": 96.1
     },
     "mods/office/office-helpers.mjs": {
       "lines": 99.6,
@@ -134,12 +134,12 @@
       "branches": 94.2
     },
     "mods/office/office-me.mjs": {
-      "lines": 98.3,
+      "lines": 98.4,
       "branches": 80.7
     },
     "mods/office/office-say.mjs": {
       "lines": 100,
-      "branches": 92.9
+      "branches": 93
     },
     "mods/office/panzoom.js": {
       "lines": 100,
@@ -151,7 +151,7 @@
     },
     "mods/office/permissions.js": {
       "lines": 100,
-      "branches": 97.9
+      "branches": 98.1
     },
     "mods/office/pick.js": {
       "lines": 100,
@@ -170,12 +170,16 @@
       "branches": 0
     },
     "mods/office/ps.js": {
-      "lines": 99.2,
-      "branches": 60.4
+      "lines": 99.3,
+      "branches": 67.2
     },
     "mods/office/punch.js": {
       "lines": 62.1,
       "branches": 52.1
+    },
+    "mods/office/remote.js": {
+      "lines": 99,
+      "branches": 78.6
     },
     "mods/office/resume.js": {
       "lines": 100,
@@ -275,7 +279,7 @@
     },
     "mods/office/working.js": {
       "lines": 100,
-      "branches": 94.4
+      "branches": 96.5
     }
   }
 }

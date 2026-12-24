@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
+  viewThread, storeThread, threadMachine, footerText, deliveryText,
 } from "./threads.js";
 import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "./steering.js";
 import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
@@ -34,9 +35,25 @@ export class OfficeError extends Error {
   }
 }
 
+// The machine whose core holds the thread being worked on: null for this
+// computer's, or another machine's name (threads.js, "Threads on another
+// machine"). Documents are then read and written there with `on`, thread
+// documents mapped between that machine's addresses and this computer's
+// (viewThread, storeThread), and delivery still goes out from here with
+// hc send (studio/t1, or t5 here). office-say --on sets it; a thread id that
+// is not here is looked for on each machine (useThread), and a new thread
+// goes where its members are (createThread).
+let ON = null;
+export const setOn = (machine) => {
+  ON = machine ? String(machine) : null;
+};
+export const onMachine = () => ON;
+const isThreadDoc = (name) => String(name).startsWith("office.thread.");
+
 export function rpc(method, params) {
   // hc refuses other names; the app's own shared values (capitals and all) are never asked for here.
   if (/^doc\./.test(method) && !DOC_NAME.test(String(params?.name ?? ""))) throw new OfficeError(`not a core document name: ${params?.name}`, "error");
+  if (/^doc\./.test(method) && ON && params && params.on === undefined) params = { ...params, on: ON };
   const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
   if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
   const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
@@ -50,7 +67,61 @@ export function rpc(method, params) {
   return msg.result;
 }
 
-export const getDoc = (name) => rpc("doc.get", { name });
+export function getDoc(name) {
+  const r = rpc("doc.get", { name });
+  return ON && isThreadDoc(name) && r && r.value && Array.isArray(r.value.messages) ? { ...r, value: viewThread(ON, r.value) } : r;
+}
+// Written as the machine that holds it names everyone (CrossMachine for a third one).
+export function setDoc(name, value, version) {
+  return rpc("doc.set", { name, value: ON && isThreadDoc(name) && value ? storeThread(ON, value) : value, version });
+}
+
+// The machines this core knows, or [] (on another machine there are none).
+export function machinesHere() {
+  const r = spawnSync(HC, ["machine", "ls", "--json"], { encoding: "utf8", timeout: 8000 });
+  if (r.status !== 0) return [];
+  try {
+    return (JSON.parse(r.stdout).machines || []).filter((m) => m && m.name && m.state === "connected").map((m) => m.name);
+  } catch {
+    return [];
+  }
+}
+
+// Work on the thread `id` where it lives: this computer's core when it is
+// here, else the first machine that has it. Returns the machine, or null.
+export function useThread(id) {
+  if (ON || !validId(id)) return ON;
+  try {
+    if (readThread(rpc("doc.get", { name: threadDoc(id) }).value)) return null;
+  } catch {
+    return null;
+  }
+  for (const m of machinesHere()) {
+    try {
+      if (readThread(rpc("doc.get", { name: threadDoc(id), on: m }).value)) {
+        setOn(m);
+        return m;
+      }
+    } catch {
+      /* that machine cannot be asked now */
+    }
+  }
+  return null;
+}
+
+// A member or mention on a machine the thread is not on: refused before
+// anything is written, with what to do instead.
+function sameMachine(addresses) {
+  for (const a of addresses) {
+    const i = String(a).lastIndexOf("/");
+    const m = i > 0 ? String(a).slice(0, i) : null;
+    if (m && m !== ON) {
+      throw new OfficeError(ON
+        ? `${a} is on ${m}, and this thread is on ${ON}: a thread can hold this computer and one other machine, not two other machines (not supported yet). Start a thread of its own with ${a}`
+        : `${a} is on ${m}: a thread with an agent there lives on ${m}, and this one is on this computer. Start a new thread with ${a} (office-say new TOPIC --to ${a}, or thread_new); it is kept on ${m}`, "other_machine", { address: a, machine: m });
+    }
+  }
+}
 
 // Missing office.talk: the Settings default (Default Talk, mirrored by the
 // floor into office.settings), else family.
@@ -73,7 +144,7 @@ export function updateDoc(name, change) {
     const { value, version } = getDoc(name);
     const next = change(value);
     try {
-      const r = rpc("doc.set", { name, value: next, version });
+      const r = setDoc(name, next, version);
       return { value: next, version: Number.isInteger(r?.version) ? r.version : null };
     } catch (e) {
       if (e.kind !== "conflict") throw e;
@@ -176,7 +247,8 @@ export function mentions(text, from) {
   const sender = from === "you" ? { address: "you" } : info(from, true) || { address: from };
   for (const name of parseMentions(text)) {
     if (name === "all") continue; // reserved: everyone, handled by deliveryTargets
-    const t = info(name, true);
+    // In a thread kept on another machine, a name is looked up there first (studio/bo).
+    const t = (ON && info(`${ON}/${name}`, true)) || info(name, true);
     if (!t) {
       missing.push(name);
       continue;
@@ -241,11 +313,22 @@ export const loadThread = (id) => readThread(getDoc(threadDoc(id)).value);
 export const listIds = () => readIndex(getDoc(INDEX_DOC).value);
 
 // A new thread owned by `from`, with `to` (names or addresses) as members.
+// It is kept where its members are: on this computer, or on the one other
+// machine they are on (threadMachine); two other machines are refused.
 export function createThread({ topic, from, to = [] }) {
   const id = newId();
-  const thread = makeThread({ id, topic, from, members: to.map(resolve) });
+  const members = to.map(resolve);
+  if (!ON) {
+    try {
+      setOn(threadMachine([from, ...members]));
+    } catch (e) {
+      throw new OfficeError(`${e.message} (not supported yet). Nothing was created`, "cross_machine", { address: e.address });
+    }
+  }
+  sameMachine([from, ...members]);
+  const thread = makeThread({ id, topic, from, members });
   keepNames(thread);
-  const r = rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
+  const r = setDoc(threadDoc(id), thread, 0);
   addToIndex(id, r?.version);
   return thread;
 }
@@ -257,6 +340,7 @@ export function createThread({ topic, from, to = [] }) {
 export function postMessage({ id, kind, text, state, links, from, resolved, extra = [], create = false }) {
   const r = resolved || mentions(text, from);
   const found = [...new Set([...r.found, ...extra])];
+  sameMachine(found);
   const w = who(from);
   const msg = makeMessage({ from, kind, text, state, links, flags: r.flags, ...w });
   let thread = null;
@@ -316,10 +400,30 @@ export function removeThread(id) {
   dropFromIndex((x) => x === id);
 }
 
+// The office-say a recipient replies with: this one for a terminal here
+// (it finds a thread kept on another machine by itself), the copy on that
+// machine for a terminal there (named in that machine's office.settings).
+const sayOn = new Map();
+export function sayPathFor(address) {
+  const i = String(address).lastIndexOf("/");
+  if (i <= 0) return SAY_PATH;
+  const m = String(address).slice(0, i);
+  if (!sayOn.has(m)) {
+    let say = null;
+    try {
+      say = rpc("doc.get", { name: SETTINGS_DOC, on: m })?.value?.say || null;
+    } catch {
+      say = null;
+    }
+    sayOn.set(m, say || "office-say");
+  }
+  return sayOn.get(m);
+}
+
 // The lines under every delivered message: how to answer without any tools.
 // Kept for MCP posts too, since the recipient may not have the server.
-export function footer(thread) {
-  return `Reply with: ${SAY_PATH} say ${thread.id} <answer|status|result> "..."\nThis reaches you because you own the thread or were @mentioned; @mention others to pass it on, @all for everyone.\nWrite short paragraphs, put each list item on its own line, and use - as the text (then a heredoc) for long messages.`;
+export function footer(thread, to = null) {
+  return footerText(thread.id, to ? sayPathFor(to) : SAY_PATH);
 }
 
 // Deliver a message with `hc send` to the members the channel rules choose.
@@ -335,14 +439,14 @@ export function deliver(thread, msg, o, found) {
   for (const to of deliveryTargets(thread, msg, found, !!o.all, helpers)) {
     const t = terminal(to);
     if (!t?.live) continue;
-    const head = `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}`;
+    const say = sayPathFor(to);
     // First contact: a terminal nobody has told about Threads (a helper started
     // with hc run, an agent started outside the Hire dialog, one whose CLI
     // reports no status so the hire brief never went) gets the whole steering.
     const first = needsSteering(t.labels);
     const named = reportThreadLine(t.labels);
-    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(SAY_PATH)}${named ? `\n${named}` : ""}` : "";
-    const text = `${head}: ${msg.text}\n${footer(thread)}${intro}`;
+    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(say)}${named ? `\n${named}` : ""}` : "";
+    const text = `${deliveryText(thread, msg, say)}${intro}`;
     if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
     if (o.wait) {
       const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });

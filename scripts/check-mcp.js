@@ -11,15 +11,20 @@ import { dirname } from 'node:path';
 import { mcpInstructions } from '../mods/office/steering.js';
 import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
 import { hirePlan } from '../mods/office/hire.js';
-import { settingsValue, DOC_NAME } from '../mods/office/settingsdoc.js';
+import { settingsValue, machineSettings, DOC_NAME } from '../mods/office/settingsdoc.js';
 
 // office.settings as the floor writes it (mirrorSettings), from the shared values it would read.
 const settingsDoc = (shared, grants) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const SERVER = here('../mods/office/office-mcp.mjs');
-const SAY = here('../mods/office/office-say.mjs');
-const LAUNCHER = here('../mods/office/office-say');
+// OFFICE_MODS: another copy of the files to test (such as a remote install), and
+// OFFICE_NODE: the node that runs the server and office-say (such as an older one, for the
+// version the remote install needs); the stand-in hc keeps the node on PATH.
+const MODS = process.env.OFFICE_MODS || here('../mods/office');
+const NODE = process.env.OFFICE_NODE || process.execPath;
+const SERVER = `${MODS}/office-mcp.mjs`;
+const SAY = `${MODS}/office-say.mjs`;
+const LAUNCHER = `${MODS}/office-say`;
 const FAKE = here('./fake-hc.mjs');
 const TERMINALS = {
   t1: { name: 'lead' },
@@ -36,7 +41,7 @@ const settle = async (n) => { for (let i = 0; i < 100 && sent().length < n; i +=
 
 // A client for one server process.
 function client(me, extra) {
-  const p = spawn(process.execPath, ['--no-warnings', SERVER], { env: envFor(me, extra), stdio: ['pipe', 'pipe', 'inherit'] });
+  const p = spawn(NODE, ['--no-warnings', SERVER], { env: envFor(me, extra), stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
   let buf = '';
   p.stdout.on('data', (d) => {
@@ -61,7 +66,7 @@ function client(me, extra) {
 const data = (r) => r.structuredContent;
 const say = (me, ...args) => {
   const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
-  return spawnSync(process.execPath, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
+  return spawnSync(NODE, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
 };
 
 // The office is running: the floor has mirrored its settings (else the server stays quiet).
@@ -350,6 +355,90 @@ test('office_me: the same switches and budget as the card (effectiveAll, treeBud
   rmSync(own, { recursive: true, force: true });
 });
 
+test('on another machine: its own office.settings (machineSettings) and bare addresses', async () => {
+  // The Mac's card records: studio/t1 (a desk on studio) and its own t1, a different desk.
+  const own = mkdtempSync(`${tmpdir()}/office-remote-`);
+  const grants = { 'studio/t1': { created: 1, hire: 'helpers', max: 2, talk: 'family' }, t1: { created: 1, hire: 'helpers', max: 7, talk: 'all' } };
+  const shared = { 'office.startPaths': { default: '/Users/you/work', spaces: { 'studio/sp1': '/home/you/proj', sp9: '/Users/you/x' } } };
+  const catalog = [{ key: 'kiro', name: 'Kiro', run: ['kiro-cli'], installed: true }];
+  const value = machineSettings(settingsValue((n) => shared[n], grants), 'studio', catalog);
+  assert.deepEqual(value.grants, { t1: grants['studio/t1'] }, 'only that machine\'s records, without the machine');
+  assert.deepEqual(value.startPaths, { spaces: { sp1: '/home/you/proj' } }, 'no default: that is a folder on this computer');
+  assert.deepEqual(value.catalog.map((a) => a.key), ['kiro']);
+  // As studio's own core sees it: bare addresses.
+  const tree = {
+    t1: { name: 'bo', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 1, where: 'studio-room / 1' },
+    t2: { name: 'cy', parent: 't1', labels: { 'office.root': 't1' }, created: 2, where: 'studio-room / 1' },
+  };
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': { value, version: 1 } }));
+  const c = client('t2', { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree) });
+  const me = data(await c.call('office_me', {}));
+  c.close();
+  assert.equal(me.machine, 'studio');
+  assert.equal(me.address, 't2');
+  assert.deepEqual(me.desk, { address: 't1', name: 'bo', you: false });
+  assert.equal(me.hire.limit, 2, 'studio/t1\'s card, not this computer\'s t1');
+  assert.equal(me.talk.switch, 'family');
+  assert.deepEqual([me.tree_budget.used, me.tree_budget.left], [1, 1]);
+  rmSync(own, { recursive: true, force: true });
+});
+
+test('a thread with an agent on another machine is kept there, read and written from here', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-cross-`);
+  const tree = {
+    t1: { name: 'ada' },
+    'studio/t1': { name: 'bo' },
+    'loft/t1': { name: 'cy' },
+  };
+  const studioSay = '/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say';
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({}, null), 'studio:office.settings': { value: { v: 1, say: studioSay }, version: 1 } }));
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), FAKE_HC_MACHINES: JSON.stringify(['studio', 'loft']) };
+  const sentHere = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const c = client('t1', env);
+  const made = data(await c.call('thread_new', { topic: 'Port it', to: ['studio/t1'], text: 'please port @bo' }));
+  assert.ok(made.id, JSON.stringify(made));
+  const docs = () => JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));
+  // Kept on studio, in studio's own addresses: its terminal bare, this computer's as office:t1.
+  const stored = docs()[`studio:office.thread.${made.id}`].value;
+  assert.equal(docs()[`office.thread.${made.id}`], undefined, 'not on this computer');
+  assert.equal(stored.from, 'office:t1');
+  assert.deepEqual(stored.members.sort(), ['office:t1', 't1']);
+  assert.deepEqual(docs()['studio:office.threads'].value.ids, [made.id]);
+  for (let i = 0; i < 100 && !sentHere().length; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const toBo = sentHere().find((x) => x.to === 'studio/t1');
+  assert.ok(toBo, 'delivered from here with hc send studio/t1');
+  assert.ok(toBo.text.includes(`Reply with: ${studioSay} say ${made.id} `), 'with the office-say copy on studio');
+  // A thread id that is not here is found on its machine; members read back in this computer's view.
+  const shown = data(await c.call('thread_show', { id: made.id }));
+  assert.equal(shown.owner, 't1');
+  assert.deepEqual(shown.members.sort(), ['studio/t1', 't1']);
+  const said = data(await c.call('thread_say', { id: made.id, kind: 'note', text: 'thanks' }));
+  assert.equal(said.id, made.id);
+  assert.equal(docs()[`studio:office.thread.${made.id}`].value.messages.length, 2);
+  // Two other machines in one thread: refused, nothing written.
+  const before = JSON.stringify(docs());
+  const two = await c.call('thread_new', { topic: 'Three', to: ['studio/t1', 'loft/t1'], text: 'hi' });
+  assert.equal(two.isError, true);
+  assert.equal(two.structuredContent.error.code, 'cross_machine');
+  assert.match(two.content[0].text, /not two other machines/);
+  const into = await c.call('thread_say', { id: made.id, kind: 'note', text: 'and @cy' });
+  assert.equal(into.isError, true, 'a mention on a third machine is refused');
+  assert.equal(into.structuredContent.error.code, 'other_machine');
+  assert.equal(JSON.stringify(docs()), before);
+  // A thread here cannot take an agent on another machine: start one there instead.
+  const here = data(await c.call('thread_new', { topic: 'Local', to: [], text: 'notes' }));
+  const mixed = await c.call('thread_say', { id: here.id, kind: 'note', text: 'see @bo' });
+  assert.equal(mixed.structuredContent.error.code, 'other_machine');
+  assert.match(mixed.content[0].text, /lives on studio/);
+  c.close();
+  // office-say --on reads it there too.
+  const show = spawnSync(NODE, ['--no-warnings', SAY, 'show', made.id, '--on', 'studio'], { env: envFor('t1', env), encoding: 'utf8' });
+  assert.equal(show.status, 0, show.stderr);
+  assert.match(show.stdout, /Port it/);
+  assert.match(show.stdout, /studio\/t1/);
+  rmSync(own, { recursive: true, force: true });
+});
+
 test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and the subtree guard', async () => {
   const own = mkdtempSync(`${tmpdir()}/office-helpers-`);
   // ada is a desk whose card allows 4 helpers; ben (Kiro) and eve are two of them. ivy is a desk with Hire off; eve has no office.root.
@@ -447,9 +536,9 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.deepEqual(l.helpers.map((h) => h.name).sort(), ['fix-a', 'rev-c']);
   assert.ok(l.helpers.every((h) => h.parent === 'ben' && h.depth === 1 && h.status === 'idle' && !h.flag));
   assert.deepEqual(l.budget, { used: 4, limit: 4, left: 0 });
-  // A remote caller (an address with a machine) is refused: the server only works on this computer.
+  // A caller named with a machine is refused here: the copy on that machine serves it, against its own core.
   const far = client('studio/t3', { ...env, FAKE_HC_TERMINALS: JSON.stringify({ ...tree, 'studio/t3': { name: 'far', labels: { 'office.root': 'studio/t3' }, created: 3 } }) });
-  assert.match(await err(far, 'helper_hire', { name: 'h', task: 'x' }, 'remote'), /this computer only/);
+  assert.match(await err(far, 'helper_hire', { name: 'h', task: 'x' }, 'remote'), /this computer's core/);
   far.close();
   // The person lowers the limit to 3: the newest helper is over, as on the card.
   const dj = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));

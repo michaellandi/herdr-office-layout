@@ -62,6 +62,7 @@ if (cmd === "connect") {
   const at = rest.indexOf("--");
   const opts = rest.slice(0, at);
   const opt = (k) => (opts.includes(k) ? opts[opts.indexOf(k) + 1] : undefined);
+  if (opts.includes("--keep")) appendFileSync(`${dir}/kept.log`, "kept\n");
   const address = `t${100 + Object.keys(terminals).length}`;
   appendFileSync(`${dir}/runs.log`, JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), cwd: opt("--cwd"), argv: rest.slice(at + 1) }) + "\n");
   change(address, { name: opt("--name"), parent: opt("--parent"), labels: {}, created: Date.now(), status: "idle", agent: rest[at + 1] });

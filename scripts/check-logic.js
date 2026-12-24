@@ -1055,8 +1055,15 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(hirePlan(cat[0], { space: { id: "studio/sp2", machine: "studio" }, startPaths: sp }).folder, null, "a remote space: not this computer's default");
   assert.deepEqual(hirePlan(cat[0], { mcp: true, appHome: "/h", space: { id: "sp1" } }).argv, ["kiro-cli"]);
   const c = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp1" } });
-  assert.ok(c.gets && c.argv.length === 3);
-  assert.ok(!hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } }).gets, "no server for a hire on another machine");
+  assert.ok(c.gets, "gets is worked out before the claude-resume wrap");
+  assert.deepEqual(c.argv.slice(0, 3), ["sh", "/h/mods/office/claude-resume", "claude"], "a Claude hire goes through claude-resume, for + Hire and helper_hire alike");
+  assert.ok(c.argv[3].startsWith("--mcp-config=") && c.argv[4] === "--allowedTools=mcp__herdr-office" && c.argv.length === 5, "the server flags stay, after the program");
+  assert.equal(c.program, 2, "where the agent's own command is");
+  assert.equal(hirePlan(cat[0], { appHome: "/h", space: { id: "sp1" } }).program, 0);
+  assert.deepEqual(hirePlan(cat[1], { appHome: "", space: { id: "sp1" } }).argv, ["claude"], "no app home (the demo floor): no wrap, no server");
+  const far = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } });
+  assert.ok(!far.gets && far.argv.length === 1 && far.argv[0] === "claude", "another machine: no server and no wrap");
+  assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp9", machine: "studio" } }).argv, ["claude"], "a space whose machine is set: the same");
 }
 
 // settingsdoc.js: the floor mirrors what programs outside the app need into one core document.

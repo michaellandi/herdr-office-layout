@@ -359,10 +359,12 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   const c1 = await ben.call('helper_hire', { name: 'rev-c', task: 'Review src/cache.ts. Report in a thread.', agent: 'claude' });
   assert.ok(!c1.isError, JSON.stringify(c1));
   const plan = hirePlan(catalog[1], { mcp: true, appHome: '/h/app', space, startPaths });
-  assert.deepEqual(runs()[0].argv, [`${bin}/claude`, ...plan.argv.slice(1)], 'the floor\'s argv, its command resolved on the caller\'s PATH');
+  assert.deepEqual(plan.argv.slice(0, 3), ['sh', '/h/app/mods/office/claude-resume', 'claude'], 'a Claude hire goes through claude-resume (resume.js)');
+  assert.deepEqual(runs()[0].argv, ['sh', '/h/app/mods/office/claude-resume', `${bin}/claude`, ...plan.argv.slice(3)], 'the floor\'s argv, Claude itself resolved on the caller\'s PATH inside the wrap');
   assert.equal(data(c1).command, `${bin}/claude`);
   assert.ok(plan.argv.some((a) => a.startsWith('--mcp-config=')) && plan.gets, 'a Claude hire gets the server');
   assert.ok(!runs()[0].argv.some((a) => /trust/.test(a)), 'no trust flags');
+  assert.ok(existsSync(`${own}/kept.log`), 'started with --keep, so it comes back after a core restart');
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
   assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1' }, 'labelled with its desk only: a herdr.space label makes Herdr open a tab, and the helper a desk');
@@ -460,7 +462,8 @@ test('Settings come only from office.settings, which the floor mirrors; without 
   const h = data(await c.call('helper_hire', { name: 'rev', task: 'Review it.', agent: 'claude' }));
   assert.equal(h.gets_server, true, 'Office MCP for new hires, from office.settings');
   const run = JSON.parse(readFileSync(`${own}/runs.log`, 'utf8').trim());
-  assert.ok(run.argv[1].startsWith('--mcp-config=') && run.argv[1].includes('/h/app/mods/office/office-say'));
+  assert.ok(run.argv[3].startsWith('--mcp-config=') && run.argv[3].includes('/h/app/mods/office/office-say'), 'the server flags kept inside the claude-resume wrap');
+  assert.equal(run.argv[2], `${bin}/claude`);
   c.close();
   rmSync(own, { recursive: true, force: true });
 });

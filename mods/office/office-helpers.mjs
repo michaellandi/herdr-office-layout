@@ -133,11 +133,16 @@ export function helperHire(caller, args) {
   // This server runs inside the caller, so its PATH is the agent's: resolve the
   // command here and hand hc an absolute path. (The floor's + Hire needs none:
   // tab.new runs the command through the person's login shell.)
-  const program = resolveCommand(plan.argv[0], process.env.PATH);
-  if (!program) throw fail(`cannot find the command ${plan.argv[0]} on your PATH, so ${agent.key} cannot be started here; nothing was started`, "not_found", { command: plan.argv[0] });
-  const argv = [program, ...plan.argv.slice(1)];
+  // A Claude hire is wrapped by claude-resume (sh WRAPPER claude ARGS): the agent's own
+  // command is at plan.program, and that is the one made absolute.
+  const at = plan.program || 0;
+  const program = resolveCommand(plan.argv[at], process.env.PATH);
+  if (!program) throw fail(`cannot find the command ${plan.argv[at]} on your PATH, so ${agent.key} cannot be started here; nothing was started`, "not_found", { command: plan.argv[at] });
+  const argv = plan.argv.map((a, i) => (i === at ? program : a));
   const cwd = plan.folder || st.me.cwd || null;
-  const runArgs = ["run", "--bg", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...argv];
+  // --keep: like a desk the floor opens, the helper comes back after a core restart
+  // (a Claude hire through claude-resume's OSC 7577 report, other agents through their own).
+  const runArgs = ["run", "--bg", "--keep", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...argv];
   const r = spawnSync(HC, runArgs, { encoding: "utf8", timeout: 20000 });
   let made = null;
   try {

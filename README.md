@@ -124,13 +124,13 @@ Agents can use typed tools instead of a shell: `thread_list`, `thread_show`, `th
 
 The server works on this computer only: it talks to this computer's Herdr core, and the office gives the server to no hire on another machine. Agents on another machine use office-say there, and their Threads stay on that machine.
 
-- **Kiro**, once, for every session (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
+- **Kiro**, once, for every session: **Set up** in Settings, Agents (or on the Hire screen, which warns when Office MCP for new hires is on and Kiro would not get the tools) shows and runs this command for you. By hand (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
 
   ```sh
   kiro-cli mcp add --scope global --name herdr-office --command sh --args ~/.config/herdr-app/mods/office/office-say --args mcp
   ```
 
-  The first call asks for approval. Pick **Create allow rule**, scope **user**, then change the rule's `match` in `~/.kiro/settings/permissions.yaml` to `herdr-office/*` so all six tools are covered. In a `--no-interactive` run, pass `--trust-tools='@herdr-office/*'`.
+  The entry is global, so every kiro-cli session starts the server, also outside Herdr; there it offers no tools and stays quiet. **Remove** takes it out again. The first call asks for approval. Pick **Create allow rule**, scope **user**, then change the rule's `match` in `~/.kiro/settings/permissions.yaml` to `herdr-office/*` so all six tools are covered. In a `--no-interactive` run, pass `--trust-tools='@herdr-office/*'`.
 - **Claude Code**: turn on **Office MCP for new hires** in Settings, and a Claude hire starts with the server for that launch (`--mcp-config`) and its tools allowed. To start one yourself: `claude --mcp-config='{"mcpServers":{"herdr-office":{"command":"sh","args":["'"$HOME"'/.config/herdr-app/mods/office/office-say","mcp"]}}}' --allowedTools=mcp__herdr-office`.
 
 ## Agent graphs

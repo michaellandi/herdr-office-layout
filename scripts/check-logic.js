@@ -1090,6 +1090,42 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual([empty.mcpHires, empty.hireLimit, empty.hireStart, empty.hireDefault, empty.talkDefault, empty.grants, empty.catalog.length], [false, 100, 3, "helpers", "family", null, 0], "the Settings defaults");
 }
 
+// kiromcp.js: Kiro gets the office tools only from a global kiro-cli entry; the office asks kiro-cli and warns.
+{
+  const K = await import("../mods/office/kiromcp.js");
+  // What kiro-cli 3.14 `mcp list` prints (global entries are listed under the default agent).
+  const listed = "\n🤖 default:\n\n  kiro_default\n    • herdr-office sh\n    • other-srv    echo\n\n📄 workspace:\n\n  kiro_help\n    (empty)\n";
+  const other = "\n🤖 default:\n\n  kiro_default\n    • herdr-office-old sh\n    • other-srv    echo\n";
+  assert.equal(K.parseKiroList(listed, 0), "ok");
+  assert.equal(K.parseKiroList(other, 0), "missing", "a longer name is another server");
+  assert.equal(K.parseKiroList("No MCP server configurations found.\n", 0), "missing");
+  assert.equal(K.parseKiroList("zsh:1: command not found: kiro-cli", 127), "no-kiro");
+  assert.equal(K.kiroAddLine("/h/app"), "kiro-cli mcp add --scope global --name herdr-office --command sh --args /h/app/mods/office/office-say --args mcp");
+  assert.equal(K.kiroAddLine("/h/My Home"), "kiro-cli mcp add --scope global --name herdr-office --command sh --args '/h/My Home/mods/office/office-say' --args mcp", "a path with a space is quoted");
+  assert.equal(K.KIRO_REMOVE_LINE, "kiro-cli mcp remove --scope global --name herdr-office");
+  // Asked again after a minute, or at once after Set up or Remove; not twice at the same time.
+  assert.ok(K.kiroStale(null, 1000) && K.kiroStale({ state: "ok", at: 0 }, 61001) && !K.kiroStale({ state: "ok", at: 1000 }, 30000));
+  assert.ok(K.kiroStale({ state: "ok", at: 1000 }, 2000, true), "force");
+  assert.ok(!K.kiroStale({ state: "checking", at: 1000 }, 2000, true), "already asking");
+  // The Hire screen's warning.
+  const cat = [{ key: "kiro", installed: true, run: ["kiro-cli"] }];
+  const missing = { state: "missing", at: 1 };
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing }), "Kiro won't get the office tools: not set up.");
+  assert.equal(K.kiroHireWarning({ mcpOn: false, catalog: cat, remote: false, status: missing }), null, "switch off");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a remote space: this computer only");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: [{ key: "kiro", installed: false }], remote: false, status: missing }), null, "no Kiro");
+  for (const st of ["ok", "checking", "no-kiro", "error"]) assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: st } }), null, st);
+  assert.match(K.kiroStatusText({ state: "ok" }), /^Set up/);
+  assert.match(K.kiroStatusText({ state: "missing" }), /^Not set up/);
+  const add = K.kiroConfirmText("add", "/h/app");
+  assert.equal(add.line, K.kiroAddLine("/h/app"), "the dialog shows the exact command it runs");
+  assert.match(add.what, /global MCP config, so every kiro-cli session/);
+  assert.equal(K.kiroConfirmText("remove", "/h/app").line, K.KIRO_REMOVE_LINE);
+  assert.match(K.KIRO_ALLOW_NOTE, /Create allow rule/);
+  assert.deepEqual(K.kiroLineParts(K.KIRO_REMOVE_LINE), ["kiro-cli mcp remove \\", "--scope global \\", "--name herdr-office"], "one option a line, still a shell command");
+  assert.equal(K.kiroLineParts(K.kiroAddLine("/h/app")).join("\n").replace(/ \\\n/g, " "), K.kiroAddLine("/h/app"), "the lines join back to the exact command");
+}
+
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
 {
   const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");

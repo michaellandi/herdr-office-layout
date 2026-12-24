@@ -29,6 +29,7 @@ import { briefText, briefTarget } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
+import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
@@ -47,7 +48,7 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules, drawKiroTools } from "./draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./schedule.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
@@ -285,6 +286,8 @@ export default class Office extends View {
       this.maxFor = null;
     }
     if (this.role === "hirelimit") this.startHireLimit(cx);
+    if (this.role === "kirotools") this.startKiroTools(cx);
+    if (this.role === "settings" || this.role === "hire") this.kiroCheck(cx);
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
@@ -1722,8 +1725,8 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    // Four group heads, eight rows, three rules: Answers, Hiring, Agents, Folders.
-    const rows = 4 * 24 + 8 * 47 + 3 * 9 + 14;
+    // Four group heads, nine rows, three rules: Answers, Hiring, Agents (two), Folders.
+    const rows = 4 * 24 + 9 * 47 + 3 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -2338,6 +2341,61 @@ export default class Office extends View {
     if (demoOn()) return;
     const w = which === "start" || which === "hire" || which === "talk" ? which : "limit";
     openOverlay({ mod: "office", props: { role: "hirelimit", which: w }, kind: "dialog", width: 420, height: 250, frame: "none" });
+  }
+
+  // Kiro and the office tools (kiromcp.js): is the herdr-office entry in
+  // kiro-cli's global MCP config? kiro-cli is asked through the person's login
+  // shell, where + Hire finds it too; the answer is kept a minute in KIRO_DOC
+  // and asked again after Set up or Remove.
+  kiroShell(line) {
+    return exec("sh", ["-c", 'cd /tmp && exec "${SHELL:-/bin/zsh}" -lc "$1"', "office-kiro", line], { timeout: 30000 });
+  }
+
+  kiroCheck(cx, force = false) {
+    if (demoOn() || !cx) return;
+    const now = Date.now();
+    if (!kiroStale(shared(KIRO_DOC), now, force)) return;
+    setShared(KIRO_DOC, { state: "checking", at: now });
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await this.kiroShell(KIRO_LIST_LINE);
+        setShared(KIRO_DOC, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
+      } catch (e) {
+        setShared(KIRO_DOC, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
+      }
+      cx2.notify();
+    });
+  }
+
+  // Set up or Remove, in a small dialog that shows the exact command first.
+  openKiroTools(which) {
+    if (demoOn()) return;
+    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add" }, kind: "dialog", width: 560, height: 380, frame: "none" });
+  }
+
+  startKiroTools() {
+    this.kiroWhich = props()?.which === "remove" ? "remove" : "add";
+    this.kiroResult = null;
+    this.kiroBusy = false;
+  }
+
+  runKiroTools(cx) {
+    if (this.kiroBusy || this.kiroResult) return;
+    this.kiroBusy = true;
+    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : kiroAddLine(appHome());
+    if (cx) cx.notify();
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await this.kiroShell(line);
+        const said = String(`${r.stdout || ""}\n${r.stderr || ""}`).replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n").filter(Boolean).slice(-3).join("\n");
+        this.kiroResult = { ok: r.code === 0, text: said || (r.code === 0 ? "Done." : `kiro-cli exited with ${r.code}`) };
+      } catch (e) {
+        this.kiroResult = { ok: false, text: String((e && e.message) || e) };
+      }
+      this.kiroBusy = false;
+      this.kiroCheck(cx2, true);
+      cx2.notify();
+    });
   }
 
   startHireLimit(cx) {
@@ -3789,6 +3847,7 @@ export default class Office extends View {
     if (this.role === "newspace") return drawNewSpace(this);
     if (this.role === "spacesettings") return drawSpaceSettings(this);
     if (this.role === "hirelimit") return drawHireLimit(this);
+    if (this.role === "kirotools") return drawKiroTools(this);
     if (this.role === "settings") return drawSettings(this);
     if (this.role === "schedules") return drawSchedules(this);
     if (this.role === "standup") return drawStandup(this);

@@ -64,7 +64,11 @@ const say = (me, ...args) => {
   return spawnSync(process.execPath, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
 };
 
-before(() => { dir = mkdtempSync(`${tmpdir()}/office-mcp-`); });
+// The office is running: the floor has mirrored its settings (else the server stays quiet).
+before(() => {
+  dir = mkdtempSync(`${tmpdir()}/office-mcp-`);
+  writeFileSync(`${dir}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({}, null) }));
+});
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 test('initialize negotiates the version and carries the guidance under 2 KB', async () => {
@@ -93,6 +97,30 @@ test('"office-say mcp" starts the server through a linked folder, as an install 
   const r = spawnSync('sh', [`${home}/office/office-say`, 'mcp'], { input: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'ping' }) + '\n', encoding: 'utf8', env: envFor('t1') });
   rmSync(home, { recursive: true, force: true });
   assert.equal(r.stdout.trim(), '{"jsonrpc":"2.0","id":7,"result":{}}', r.stderr);
+});
+
+test('quiet outside an office terminal: no tools, one line, and no hc call', async () => {
+  // Kiro's entry is global, so a kiro-cli session outside Herdr starts the server too.
+  const own = mkdtempSync(`${tmpdir()}/office-quiet-`);
+  for (const [who, extra, why] of [['', {}, 'no HC_TERMINAL_ID'], ['t1', {}, 'no office.settings: the office is not running']]) {
+    const c = client(who, { FAKE_HC_DIR: own, FAKE_HC_DOCLOG: `${own}/docnames.log`, ...extra });
+    const a = (await c.request('initialize', { protocolVersion: '2025-06-18' })).result;
+    assert.equal(a.instructions, 'Herdr office tools: only inside a Herdr office terminal.', why);
+    assert.deepEqual((await c.request('tools/list')).result.tools, [], why);
+    const r = await c.request('tools/call', { name: 'thread_list', arguments: {} });
+    assert.match(r.error.message, /only inside a Herdr office terminal/);
+    assert.deepEqual((await c.request('ping')).result, {});
+    c.close();
+    if (!who) assert.ok(!existsSync(`${own}/docnames.log`), 'outside Herdr it asks hc nothing (hc could start a core)');
+  }
+  assert.ok(!existsSync(`${own}/labels.json`), 'and labels nothing');
+  // Through the launcher, as kiro-cli starts it, with no Herdr in the environment: nothing on stderr.
+  const lines = [JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }), JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })].join('\n') + '\n';
+  const bare = { HOME: own, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+  const q = spawnSync('sh', [here('../mods/office/office-say'), 'mcp'], { input: lines, encoding: 'utf8', env: bare });
+  assert.equal(q.stderr, '', 'quiet: nothing logged');
+  assert.deepEqual(q.stdout.trim().split('\n').map((l) => JSON.parse(l).result.tools || null), [null, []]);
+  rmSync(own, { recursive: true, force: true });
 });
 
 test('ping, unknown methods, notifications and bad JSON', async () => {

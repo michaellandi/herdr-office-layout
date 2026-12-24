@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
 import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
 import { mcpInstructions, MCP_LABEL } from "./steering.js";
-import { officeMe } from "./office-me.mjs";
+import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
 export const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -345,6 +345,14 @@ function serverVersion() {
   }
 }
 
+export const QUIET_INSTRUCTIONS = "Herdr office tools: only inside a Herdr office terminal.";
+
+// Outside an office terminal: no terminal identity, or (inside Herdr) no office running on this core.
+export function outsideOffice(env) {
+  if (!String(env.HC_TERMINAL_ID || "").trim()) return true;
+  return !officeSettings();
+}
+
 // The caller's terminal gets office.mcp, so office-say's first-contact block
 // (about office-say) is not added to messages for an agent that has the tools;
 // not office.briefed, which means told about office-say. Best effort.
@@ -367,18 +375,22 @@ export function handle(msg, state) {
   if (!msg || msg.jsonrpc !== "2.0" || typeof method !== "string") return hasId ? err(-32600, "invalid request") : null;
   switch (method) {
     case "initialize": {
-      markMcp(process.env);
       const asked = params?.protocolVersion;
       state.version = SUPPORTED.includes(asked) ? asked : SUPPORTED[0];
-      return ok({ protocolVersion: state.version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "herdr-office", title: "Herdr Office Threads", version: serverVersion() }, instructions: INSTRUCTIONS });
+      // Kiro's entry is global, so every kiro-cli session starts this server, also
+      // outside Herdr: there (no HC_TERMINAL_ID, or no office.settings) it offers
+      // no tools, one line of instructions, and asks hc nothing (hc could start a core).
+      state.quiet = outsideOffice(process.env);
+      if (!state.quiet) markMcp(process.env);
+      return ok({ protocolVersion: state.version, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "herdr-office", title: "Herdr Office Threads", version: serverVersion() }, instructions: state.quiet ? QUIET_INSTRUCTIONS : INSTRUCTIONS });
     }
     case "ping":
       return ok({});
     case "tools/list":
-      return ok({ tools: TOOLS });
+      return ok({ tools: state.quiet ? [] : TOOLS });
     case "tools/call": {
       const name = params?.name;
-      if (!TOOLS.some((t) => t.name === name)) return err(-32602, `unknown tool ${name}`);
+      if (state.quiet || !TOOLS.some((t) => t.name === name)) return err(-32602, state.quiet ? "Herdr office tools: only inside a Herdr office terminal" : `unknown tool ${name}`);
       try {
         return ok(asResult(callTool(name, params.arguments), state.version));
       } catch (e) {

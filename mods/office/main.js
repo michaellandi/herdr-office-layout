@@ -27,6 +27,7 @@ import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
+import { withResume } from "./resume.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -2684,7 +2685,10 @@ export default class Office extends View {
   pickAgent(agent) {
     if (!agent || !Array.isArray(agent.run)) return;
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
-    const args = { argv: agent.run, focus: true };
+    // A Claude hire goes through claude-resume (resume.js), so it comes back
+    // into the same session after a Herdr restart.
+    const remote = (space?.machine ?? null) !== null;
+    const args = { argv: withResume(agent.run, { appHome: demoOn() ? "" : appHome(), remote }), focus: true };
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;

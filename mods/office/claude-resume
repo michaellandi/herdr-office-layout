@@ -1,0 +1,149 @@
+#!/bin/sh
+# claude-resume: start Claude Code so Herdr can bring the session back after a
+# restart. Claude Code does not report a resume command (OSC 7577), so a kept
+# terminal came back as a bare shell. This wrapper picks the session id itself,
+# tells the terminal how to resume it, then becomes Claude (exec, same pid):
+#
+#   sh claude-resume [--id UUID] PROGRAM [ARGS...]
+#
+# PROGRAM is the claude command (a name on PATH or an absolute path), ARGS go
+# to it unchanged after the session flag. Without --id a fresh id is made, so
+# two terminals started from the same command never share a session.
+#   - The id has a saved conversation and no live Claude holds it:
+#       PROGRAM --resume UUID ARGS
+#   - It has one and another live Claude holds it (its record was resumed
+#     twice): fork into a new id, so the two terminals do not write over each
+#     other: PROGRAM --resume UUID --fork-session --session-id NEW ARGS
+#   - Otherwise (first start, or no message was sent before the restart):
+#       PROGRAM --session-id UUID ARGS
+# Before exec it reports, over OSC 7577 and signed with the terminal's
+# OSC7577_TOKEN, the command that resumes this terminal:
+#   sh <this file> --id UUID PROGRAM ARGS     (cwd: this folder)
+# (after `env CLAUDE_CONFIG_DIR=<dir>` when that is set, so the resume finds
+# the same config folder),
+# and takes the token out of the environment so nothing Claude starts can
+# report in its name. Without a valid token, or when stdout is not a terminal,
+# it reports nothing and only starts Claude. A deliberate quit ends the
+# reporting process, so Herdr drops the record and keeps no resume.
+# Saved conversations and live sessions are looked up in CLAUDE_CONFIG_DIR,
+# else ~/.claude (projects/*/UUID.jsonl, sessions/PID.json). POSIX sh.
+
+self=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0")
+token=${OSC7577_TOKEN:-}
+unset OSC7577_TOKEN
+
+id=
+if [ "${1:-}" = "--id" ]; then
+  id=${2:-}
+  if [ $# -ge 2 ]; then shift 2; else shift $#; fi
+fi
+if [ $# -eq 0 ]; then
+  echo "claude-resume: usage: claude-resume [--id UUID] PROGRAM [ARGS...]" >&2
+  exit 2
+fi
+prog=$1
+shift
+
+uuid_ok() {
+  printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+}
+new_uuid() {
+  u=
+  if command -v uuidgen >/dev/null 2>&1; then
+    u=$(uuidgen 2>/dev/null)
+  elif [ -r /proc/sys/kernel/random/uuid ]; then
+    u=$(cat /proc/sys/kernel/random/uuid)
+  fi
+  u=$(printf '%s' "$u" | tr 'A-F' 'a-f')
+  if ! uuid_ok "$u"; then
+    h=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    u=$(printf '%s' "$h" | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-a\4-\5/')
+  fi
+  printf '%s' "$u"
+}
+
+[ -n "$id" ] && ! uuid_ok "$id" && id=
+[ -n "$id" ] || id=$(new_uuid)
+
+home=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+saved() {
+  for f in "$home"/projects/*/"$1".jsonl; do
+    [ -f "$f" ] && return 0
+  done
+  return 1
+}
+# A live Claude (not this process) whose session registry names the id.
+held() {
+  for f in "$home"/sessions/*.json; do
+    [ -f "$f" ] || continue
+    grep -q "\"sessionId\":\"$1\"" "$f" 2>/dev/null || continue
+    p=$(basename -- "$f" .json)
+    case $p in *[!0-9]*|'') continue ;; esac
+    [ "$p" = "$$" ] && continue
+    kill -0 "$p" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+if saved "$id"; then
+  if held "$id"; then
+    fork=$(new_uuid)
+    echo "claude-resume: session $id is open in another terminal; continuing it here as $fork" >&2
+    set -- --resume "$id" --fork-session --session-id "$fork" "$@"
+    id=$fork
+  else
+    set -- --resume "$id" "$@"
+  fi
+else
+  set -- --session-id "$id" "$@"
+fi
+
+# The report: pid=PID:time=SECONDS:argv=B64,B64,...:cwd=B64:mac=HEX, where
+# mac = sha256 of "<everything before :mac>:<token>". argv elements and cwd
+# must hold no control characters; a report over 2048 bytes is not sent.
+b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+sha() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 | cut -d' ' -f1
+  else openssl dgst -sha256 -r | cut -d' ' -f1
+  fi
+}
+report() {
+  printf '%s\n' "$token" | grep -Eq '^[A-Za-z0-9_-]{22,64}$' || return 0
+  [ -t 1 ] || return 0
+  case $prog in -*) return 0 ;; esac
+  cwd=$(pwd)
+  case $cwd in /*) ;; *) return 0 ;; esac
+  # A config folder set for this launch only would be gone on resume, and
+  # the session with it: name it in the command.
+  list=
+  case ${CLAUDE_CONFIG_DIR:-} in
+    /*) case $CLAUDE_CONFIG_DIR in *[[:cntrl:]]*) return 0 ;; esac
+        list=$(b64 env),$(b64 "CLAUDE_CONFIG_DIR=$CLAUDE_CONFIG_DIR"), ;;
+    '') ;;
+    *) return 0 ;;
+  esac
+  list=$list$(b64 sh),$(b64 "$self"),$(b64 --id),$(b64 "$id"),$(b64 "$prog")
+  skip=$1
+  shift
+  # The resume command keeps ARGS but not this launch's session flags.
+  n=0
+  for a in "$@"; do
+    n=$((n + 1))
+    [ "$n" -le "$skip" ] && continue
+    case $a in *[[:cntrl:]]*) return 0 ;; esac
+    list=$list,$(b64 "$a")
+  done
+  case $self$prog$cwd in *[[:cntrl:]]*) return 0 ;; esac
+  body="pid=$$:time=$(date +%s):argv=$list:cwd=$(b64 "$cwd")"
+  mac=$(printf '%s:%s' "$body" "$token" | sha)
+  seq=$(printf '\033]7577;%s:mac=%s\033\\' "$body" "$mac")
+  [ ${#seq} -le 2048 ] || return 0
+  printf '%s' "$seq"
+}
+case $1 in
+  --session-id) report 2 "$@" ;;
+  *) if [ "${3:-}" = "--fork-session" ]; then report 5 "$@"; else report 2 "$@"; fi ;;
+esac
+
+exec "$prog" "$@"

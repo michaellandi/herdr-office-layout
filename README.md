@@ -175,6 +175,37 @@ herdr-app do layout.switch '{"name":"office-demo"}'
 - What a desk is running comes from `ps`: a program name and at most one short sub-command. Arguments never reach the screen.
 - A blocked agent's question and last few lines show in its bubble and card. Nothing else off a screen is drawn or stored.
 
+## After a restart
+
+Herdr brings a kept terminal back with the command its program reported (OSC 7577). kiro-cli reports one; Claude Code does not, so a Claude terminal used to come back as a shell. A Claude agent started with **+ Hire** runs through `mods/office/claude-resume`, which picks the session id, reports `claude --resume <id>` with the same arguments, and then starts Claude, so after a restart it is back in the same conversation. Quitting Claude yourself still leaves a shell.
+
+Claude terminals you start yourself are not covered. To cover them too, add this to your `~/.zshrc` or `~/.bashrc` (it only changes `claude` with no prompt or subcommand, in a Herdr terminal):
+
+```sh
+# Claude Code that comes back after a Herdr restart (herdr-office). Only in a
+# Herdr terminal, and only for `claude` with options alone (no prompt, no
+# subcommand, no session or print flags); anything else runs Claude as usual.
+claude() {
+  if [ -n "${OSC7577_TOKEN:-}" ] && [ -t 1 ]; then
+    _cr_wrap=1
+    for _cr_a in "$@"; do
+      case $_cr_a in
+        -p|--print|-r|--resume|--resume=*|-c|--continue|--session-id|--session-id=*|--fork-session) _cr_wrap= ;;
+        -*) ;;
+        *) _cr_wrap= ;;
+      esac
+    done
+    if [ -n "$_cr_wrap" ]; then
+      unset _cr_wrap _cr_a
+      sh "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/office/claude-resume" claude "$@"
+      return
+    fi
+    unset _cr_wrap _cr_a
+  fi
+  command claude "$@"
+}
+```
+
 ## Limits
 
 No shepherd mode or escalation toasts (Herdr already toasts when an agent needs you). Looks repeat after seven agents. Tabs an agent opens with `tab.new` are separate desks; only `hc run` helpers are linked to their parent.

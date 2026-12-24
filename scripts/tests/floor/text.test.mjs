@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripAnsi, width, sanitize, truncate, formatDuration, dirBase, safeId, fnv, keepDashSpaces } from "../../../mods/office/text.js";
+import { stripAnsi, width, sanitize, truncate, formatDuration, dirBase, safeId, fnv, keepDashSpaces, ZWNJ } from "../../../mods/office/text.js";
 import { LINUX_HOME, HOME } from "./fixtures.mjs";
 
 test("stripAnsi: colour and cursor codes go, text stays", () => {
@@ -117,9 +117,13 @@ test("fnv: known values, unsigned 32 bit, stable", () => {
   assert.notEqual(fnv("t1"), fnv("t2"));
 });
 
-test("keepDashSpaces: a space touching a hyphen becomes a no-break space; only what is drawn changes", () => {
+test("keepDashSpaces: a space touching a hyphen becomes a no-break space, and a zero-width non-joiner goes between two hyphens; only what is drawn changes", () => {
   const nb = "\u00a0";
-  assert.equal(keepDashSpaces("npm test -- --run"), `npm test${nb}--${nb}--run`);
+  const zw = ZWNJ;
+  assert.equal(zw, "\u200c");
+  assert.equal(keepDashSpaces("npm test -- --run"), `npm test${nb}-${zw}-${nb}-${zw}-run`);
+  assert.equal(keepDashSpaces("a---b"), `a-${zw}-${zw}-b`, "every pair of hyphens is broken");
+  assert.equal(keepDashSpaces("--"), `-${zw}-`);
   assert.equal(keepDashSpaces("a - b"), `a${nb}-${nb}b`);
   assert.equal(keepDashSpaces("ls -la"), `ls${nb}-la`);
   assert.equal(keepDashSpaces("well- done"), `well-${nb}done`);
@@ -136,6 +140,6 @@ test("keepDashSpaces: ordinary spaces and the rest of the text are untouched; nu
   assert.equal(keepDashSpaces(42), "42");
   const once = keepDashSpaces("git log --oneline -n 5");
   assert.equal(keepDashSpaces(once), once, "running it twice changes nothing");
-  assert.equal(once.replace(/\u00a0/g, " "), "git log --oneline -n 5", "back to the command as typed");
+  assert.equal(once.replace(/\u00a0/g, " ").split(ZWNJ).join(""), "git log --oneline -n 5", "back to the command as typed");
   assert.equal(keepDashSpaces("日本 - 語"), "日本\u00a0-\u00a0語");
 });

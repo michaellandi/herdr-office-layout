@@ -6,7 +6,7 @@ import { shared, props, layout, window as osWindow, openOverlay, home, appHome }
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { REMOTES_DOC, nodeNotice, cardToolsLine } from "./remote.js";
-import { KIRO_DOC, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
+import { KIRO_DOC, kiroDoc, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -2941,12 +2941,15 @@ function roomToolsNotice(rug, rugs) {
 export function drawHire(view) {
   const spaceId = view.spaceId;
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
-  const catalog = Array.isArray(view.catalog) ? view.catalog : null;
-  // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js); this computer only.
-  const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!spaceMachine(space?.id) || (space?.machine ?? null) !== null, status: shared(KIRO_DOC) });
-  // A space on a machine that cannot run the office tools (remote.js).
+  // A space on another machine: the agents that machine has (remote.js keeps them), and whether
+  // the office tools are there (no Node.js says so; Kiro's entry is then asked of kiro-cli there).
   const hireMachine = spaceMachine(space?.id) || space?.machine || null;
-  const nodeWarn = hireMachine ? nodeNotice(hireMachine, (shared(REMOTES_DOC) || {})[hireMachine]) : null;
+  const remoteSt = hireMachine ? (shared(REMOTES_DOC) || {})[hireMachine] || null : null;
+  const remoteReady = !!(remoteSt && remoteSt.install && remoteSt.install.state === "ok");
+  const catalog = hireMachine && remoteSt && Array.isArray(remoteSt.catalog) && remoteSt.catalog.length ? remoteSt.catalog : Array.isArray(view.catalog) ? view.catalog : null;
+  // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js).
+  const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!hireMachine && !remoteReady, status: shared(kiroDoc(hireMachine)), machine: hireMachine });
+  const nodeWarn = hireMachine ? nodeNotice(hireMachine, remoteSt) : null;
   const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
   // A field's label beside its box, so the form stays short enough for the
   // agent list and the install box to fit without scrolling.
@@ -2971,7 +2974,7 @@ export function drawHire(view) {
       .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))
     .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
-      .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add"))))))
+      .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
@@ -3228,7 +3231,10 @@ export function drawKiroTools(view) {
   const root = v_flex().id("office-kirotools").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const which = view.kiroWhich || "add";
-  const t = kiroConfirmText(which, appHome());
+  // On another machine: its own kiro-cli, and the office's copy there (remote.js).
+  const machine = view.kiroMachine || null;
+  const install = machine ? ((shared(REMOTES_DOC) || {})[machine] || {}).install : null;
+  const t = kiroConfirmText(which, appHome(), machine, install && install.say);
   const done = view.kiroResult;
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
     (sk) => [skinText(sk, text, "sm", 700)],
@@ -3237,7 +3243,7 @@ export function drawKiroTools(view) {
     .child(h_flex().justify_between().items_center()
       .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? t.title.toUpperCase() : t.title))
       .child(skinKey(div().id("kirotools-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(done ? "Ran" : "This runs, in your login shell"))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(done ? "Ran" : machine ? `This runs on ${machine}, in its login shell` : "This runs, in your login shell"))
     .child(v_flex().px(8).py(6).rounded(6).bg(C.input).border(1).border_color(C.line).text_size(ts("xs")).font_family(MONO).text_color(C.ink)
       .children(kiroLineParts(t.line).map((part, i) => div().id(`kirotools-line-${i}`).child(part))))
     .child(div().text_size(ts("xs")).line_height(1.4).text_color(C.dim).child(t.what))

@@ -20,7 +20,15 @@ const quote = (w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(w)) ? String(w) : `
 // What Set up, Remove and the check run. `mcp list` with no scope: in
 // kiro-cli 3.14 `mcp list global` prints nothing even when the global file
 // has entries; they are listed under the default agent instead.
-export const kiroAddLine = (appHome) => `kiro-cli mcp add --scope global --name ${MCP_NAME} --command sh --args ${quote(sayPath(appHome))} --args mcp`;
+// `say` is the office-say launcher the entry runs: this computer's, or on
+// another machine the stable one the office copied there (remote.js stableSay).
+export const kiroAddLineSay = (say) => `kiro-cli mcp add --scope global --name ${MCP_NAME} --command sh --args ${quote(say)} --args mcp`;
+export const kiroAddLine = (appHome) => kiroAddLineSay(sayPath(appHome));
+// The shared value with the answer: this computer's, or one per machine.
+export const kiroDoc = (machine) => (machine ? `${KIRO_DOC}.${machine}` : KIRO_DOC);
+// The login shell kiro-cli is asked in: the person's own here; on another
+// machine its $SHELL, which may not be zsh.
+export const kiroShellArgs = (line, machine) => ["-c", machine ? 'cd && exec "${SHELL:-/bin/sh}" -lc "$1"' : 'cd /tmp && exec "${SHELL:-/bin/zsh}" -lc "$1"', "office-kiro", line];
 export const KIRO_REMOVE_LINE = `kiro-cli mcp remove --scope global --name ${MCP_NAME}`;
 export const KIRO_LIST_LINE = "kiro-cli mcp list";
 
@@ -43,13 +51,15 @@ export function kiroStale(status, now, force = false) {
 }
 
 // The Hire screen's warning: only when the switch is on, Kiro is one of the
-// agents it can start, the hire is on this computer, and the entry is
-// known to be missing. Null otherwise (checking, set up, no Kiro, or a remote space).
-export function kiroHireWarning({ mcpOn, catalog, remote, status }) {
+// agents it can start, and the entry is known to be missing. `machine` is
+// the space's machine (null here); `remote` is true for one whose office
+// tools are not in place yet (no Node.js, or not copied), which has a
+// warning of its own. Null otherwise (checking, set up, no Kiro).
+export function kiroHireWarning({ mcpOn, catalog, remote, status, machine = null }) {
   if (!mcpOn || remote) return null;
   const kiro = (Array.isArray(catalog) ? catalog : []).some((a) => a && a.key === KIRO_KEY && a.installed);
   if (!kiro || !status || status.state !== "missing") return null;
-  return "Kiro won't get the office tools: not set up.";
+  return machine ? `Kiro on ${machine} won't get the office tools: not set up there.` : "Kiro won't get the office tools: not set up.";
 }
 
 // What Settings shows about Kiro, in the Office MCP row's subtitle: "Kiro set
@@ -71,18 +81,21 @@ export function kiroStatusText(status) {
 }
 
 // What the confirm dialog says before it runs anything.
-export function kiroConfirmText(which, appHome) {
+// On another machine (`machine`, with `say` its office-say copy) the same
+// command runs there, in its login shell, through herdr-core.
+export function kiroConfirmText(which, appHome, machine = null, say = null) {
+  const on = machine ? ` on ${machine}` : "";
   if (which === "remove") {
     return {
-      title: "Remove the office tools from Kiro",
+      title: `Remove the office tools from Kiro${on}`,
       line: KIRO_REMOVE_LINE,
-      what: `This takes the ${MCP_NAME} entry out of Kiro's global MCP config. Kiro hires then get no office tools; they can still use office-say.`,
+      what: `This takes the ${MCP_NAME} entry out of Kiro's global MCP config${on}. Kiro hires${machine ? " there" : ""} then get no office tools; they can still use office-say.`,
     };
   }
   return {
-    title: "Set up the office tools for Kiro",
-    line: kiroAddLine(appHome),
-    what: `This adds one entry, ${MCP_NAME}, to Kiro's global MCP config, so every kiro-cli session gets the office tools, also ones outside Herdr (there it offers no tools and stays quiet).`,
+    title: `Set up the office tools for Kiro${on}`,
+    line: machine ? kiroAddLineSay(say) : kiroAddLine(appHome),
+    what: `This adds one entry, ${MCP_NAME}, to Kiro's global MCP config${on}, so every kiro-cli session${machine ? " there" : ""} gets the office tools, also ones outside Herdr (there it offers no tools and stays quiet).${machine ? ` The entry runs the office's copy on ${machine}, which works with that machine's own Threads.` : ""}`,
   };
 }
 

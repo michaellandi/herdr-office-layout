@@ -16,7 +16,7 @@ import { dropdownAt } from "./dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
-import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./startpath.js";
 import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames, viewThread, storeThread, relayTargets, deliveryText } from "./threads.js";
@@ -32,7 +32,7 @@ import { MCP_DOC, mcpOn } from "./mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./update.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./settingsdoc.js";
-import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
+import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
@@ -46,7 +46,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
-import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
+import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -358,6 +358,12 @@ export default class Office extends View {
     }
     if (this.role === "kirotools") this.startKiroTools(cx);
     if (this.role === "settings" || this.role === "hire") this.kiroCheck(cx);
+    // A Hire for a space on another machine asks kiro-cli there too.
+    if (this.role === "hire") {
+      const sp = spaces().find((x) => x.id === this.spaceId) || spaces().find((x) => x.active);
+      const m = spaceMachine(sp?.id) || sp?.machine || null;
+      if (m && this.remoteInstall(m)) this.kiroCheck(cx, false, m);
+    }
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
@@ -2350,7 +2356,7 @@ export default class Office extends View {
     const i = st.install;
     if (!i || !this.remoteStamp || i.stamp !== this.remoteStamp.stamp || i.node !== st.node.path) return true;
     if (i.state === "error") return now - (i.at || 0) > RETRY_MS;
-    return (i.at || 0) < (st.node.at || 0);
+    return (i.at || 0) < (st.node.at || 0) || now - (i.at || 0) > VERIFY_MS;
   }
 
   async installRemote(name, st) {
@@ -2361,6 +2367,13 @@ export default class Office extends View {
       const done = { state: "ok", version, stamp, node: st.node.path, root, home: remoteHome(root, version), say: stableSay(root) };
       const have = await exec("sh", ["-c", installedScript(root, version)], { on: name, timeout: 20000 });
       if (needsInstall(have && have.stdout, stamp, version)) {
+        // It was there and is gone (a new core under the same name, a cleaned home):
+        // ask the machine again first, since its home and node may differ now.
+        const was = st.install;
+        if (was && was.state === "ok" && was.stamp === stamp && was.node === st.node.path) {
+          this.setRemote(name, { node: { ...st.node, at: 0 }, install: { ...was, state: "gone", at: Date.now() } });
+          return;
+        }
         const r = await exec("sh", installArgs({ machine: name, stamp, node: st.node.path, version, root, localDir: dir }), { timeout: 180000 });
         if (!r || r.code !== 0) throw new Error(String((r && (r.stderr || r.stdout)) || "hc file write failed").trim().split("\n").pop().slice(0, 120));
       }
@@ -2383,9 +2396,13 @@ export default class Office extends View {
   // `mcp`: Office MCP for new hires was on at the hire, so the brief names the thread_ tools.
   async sendBrief(address, mcp = false) {
     try {
+      // On another machine the brief names the office's copy there; without one in place, none is typed.
+      const machine = spaceMachine(address);
+      const install = machine ? this.remoteInstall(machine) : null;
+      if (machine && !install) return;
       const t = terminals().find((x) => x.address === address);
       const thread = reportThreadOf(t && t.labels);
-      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp, thread }) + "\n", true);
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(install ? install.home : appHome()), { mcp, thread }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {
       // Not sent: the card keeps saying "not checked".
@@ -2791,53 +2808,70 @@ export default class Office extends View {
   // kiro-cli's global MCP config? kiro-cli is asked through the person's login
   // shell, where + Hire finds it too; the answer is kept a minute in KIRO_DOC
   // and asked again after Set up or Remove.
-  kiroShell(line) {
-    return exec("sh", ["-c", 'cd /tmp && exec "${SHELL:-/bin/zsh}" -lc "$1"', "office-kiro", line], { timeout: 30000 });
+  // `machine`: on another machine, kiro-cli is asked there, through herdr-core,
+  // and the answer kept per machine (kiroDoc).
+  kiroShell(line, machine = null) {
+    return exec("sh", kiroShellArgs(line, machine), { timeout: 30000, ...(machine ? { on: machine } : {}) });
   }
 
-  kiroCheck(cx, force = false) {
+  // The office's copy on another machine (remote.js), when it is in place: { home, say, ... }, else null.
+  remoteInstall(machine) {
+    const st = (shared(REMOTES_DOC) || {})[machine];
+    return st && st.install && st.install.state === "ok" && st.node && st.node.state === "ok" ? st.install : null;
+  }
+
+  kiroCheck(cx, force = false, machine = null) {
     if (demoOn() || !cx) return;
     const now = Date.now();
-    if (!kiroStale(shared(KIRO_DOC), now, force)) return;
-    setShared(KIRO_DOC, { state: "checking", at: now });
+    const doc = kiroDoc(machine);
+    if (!kiroStale(shared(doc), now, force)) return;
+    setShared(doc, { state: "checking", at: now });
     cx.spawn(async (cx2) => {
       try {
-        const r = await this.kiroShell(KIRO_LIST_LINE);
-        setShared(KIRO_DOC, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
+        const r = await this.kiroShell(KIRO_LIST_LINE, machine);
+        setShared(doc, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
       } catch (e) {
-        setShared(KIRO_DOC, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
+        setShared(doc, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
       }
       cx2.notify();
     });
   }
 
   // Set up or Remove, in a small dialog that shows the exact command first.
-  openKiroTools(which) {
+  openKiroTools(which, machine = null) {
     if (demoOn()) return;
-    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add" }, kind: "dialog", width: 560, height: 380, frame: "none" });
+    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add", machine: machine || null }, kind: "dialog", width: 560, height: 400, frame: "none" });
   }
 
   startKiroTools() {
     this.kiroWhich = props()?.which === "remove" ? "remove" : "add";
+    this.kiroMachine = props()?.machine || null;
     this.kiroResult = null;
     this.kiroBusy = false;
   }
 
   runKiroTools(cx) {
     if (this.kiroBusy || this.kiroResult) return;
+    const machine = this.kiroMachine || null;
+    const install = machine ? this.remoteInstall(machine) : null;
+    if (machine && !install) {
+      this.kiroResult = { ok: false, text: `The office tools are not on ${machine} yet.` };
+      if (cx) cx.notify();
+      return;
+    }
     this.kiroBusy = true;
-    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : kiroAddLine(appHome());
+    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : machine ? kiroAddLineSay(install.say) : kiroAddLine(appHome());
     if (cx) cx.notify();
     cx.spawn(async (cx2) => {
       try {
-        const r = await this.kiroShell(line);
+        const r = await this.kiroShell(line, machine);
         const said = String(`${r.stdout || ""}\n${r.stderr || ""}`).replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n").filter(Boolean).slice(-3).join("\n");
         this.kiroResult = { ok: r.code === 0, text: said || (r.code === 0 ? "Done." : `kiro-cli exited with ${r.code}`) };
       } catch (e) {
         this.kiroResult = { ok: false, text: String((e && e.message) || e) };
       }
       this.kiroBusy = false;
-      this.kiroCheck(cx2, true);
+      this.kiroCheck(cx2, true, machine);
       cx2.notify();
     });
   }
@@ -3255,7 +3289,10 @@ export default class Office extends View {
     // hire goes through claude-resume (resume.js), so it comes back into the same session after a
     // Herdr restart; with Settings, Office MCP for new hires, it also gets the Threads tools
     // (mcp.js), and the server's instructions instead of the typed brief.
-    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC) });
+    // On another machine, the office's copy there (when it is in place) gives Claude the server and the resume wrapper.
+    const machine = spaceMachine(space?.id) || space?.machine || null;
+    const install = machine && !demoOn() ? this.remoteInstall(machine) : null;
+    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
     const args = { argv: plan.argv, focus: true };
     const name = this.hireName();
     if (name) args.name = name;
@@ -4019,7 +4056,7 @@ export default class Office extends View {
       const t = list.find((x) => x && x.id === args[1]);
       if (t && t.machine) args = [...args, "--on", t.machine];
     }
-    const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 15000 });
+    const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 30000 });
     if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
     return r;
   }

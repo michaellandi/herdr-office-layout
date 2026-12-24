@@ -22,6 +22,9 @@ export const NODE_MIN = 16;
 // How often a machine is asked again for its node (it may install one), and
 // how soon after a failed install the office tries again.
 export const PROBE_MS = 10 * 60 * 1000;
+// How often the copy there is looked at (a cheap cat of its stamp): a machine
+// that was replaced under the same name, or a cleaned home, is seen within a minute.
+export const VERIFY_MS = 60 * 1000;
 export const RETRY_MS = 2 * 60 * 1000;
 
 // Every file office-say, the MCP server and hire-wait.mjs load, plus the

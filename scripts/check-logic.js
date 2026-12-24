@@ -1386,6 +1386,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const far = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } });
   assert.ok(!far.gets && far.argv.length === 1 && far.argv[0] === "claude", "another machine: no server and no wrap");
   assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp9", machine: "studio" } }).argv, ["claude"], "a space whose machine is set: the same");
+  // With the office's copy on that machine (remote.js): the server and the wrapper there.
+  const there = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" }, remoteHome: "/r/herdr-office/1.4.0" });
+  assert.ok(there.gets);
+  assert.deepEqual(there.argv.slice(0, 3), ["sh", "/r/herdr-office/1.4.0/mods/office/claude-resume", "claude"]);
+  assert.ok(there.argv[3].includes("/r/herdr-office/1.4.0/mods/office/office-say") && !there.argv[3].includes("/h/"), "the copy there, never this computer's path");
+  assert.deepEqual(hirePlan(cat[0], { mcp: true, appHome: "/h", space: { id: "studio/sp1" }, remoteHome: "/r/x" }).argv, ["kiro-cli"], "Kiro: its global entry there");
+  assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp1" }, remoteHome: "/r/x" }).argv.slice(0, 2), ["sh", "/h/mods/office/claude-resume"], "a space here ignores remoteHome");
 }
 
 // settingsdoc.js: the floor mirrors what programs outside the app need into one core document.
@@ -1435,7 +1442,15 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const missing = { state: "missing", at: 1 };
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing }), "Kiro won't get the office tools: not set up.");
   assert.equal(K.kiroHireWarning({ mcpOn: false, catalog: cat, remote: false, status: missing }), null, "switch off");
-  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a remote space: this computer only");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a machine without the office tools yet: its own warning");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing, machine: "studio" }), "Kiro on studio won't get the office tools: not set up there.");
+  assert.equal(K.kiroDoc(null), K.KIRO_DOC);
+  assert.equal(K.kiroDoc("studio"), `${K.KIRO_DOC}.studio`);
+  const far = K.kiroConfirmText("add", "/h/app", "studio", "/r/herdr-office/office-say");
+  assert.equal(far.line, "kiro-cli mcp add --scope global --name herdr-office --command sh --args /r/herdr-office/office-say --args mcp", "the stable launcher there");
+  assert.match(far.title, /on studio$/);
+  assert.deepEqual(K.kiroShellArgs("x", "studio").slice(2), ["office-kiro", "x"]);
+  assert.match(K.kiroShellArgs("x", "studio")[1], /SHELL:-\/bin\/sh/, "another machine's own shell, which may not be zsh");
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: [{ key: "kiro", installed: false }], remote: false, status: missing }), null, "no Kiro");
   for (const st of ["ok", "checking", "no-kiro", "error"]) assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: st } }), null, st);
   // Settings: only "Kiro set up" in the Office MCP row's subtitle, and nothing otherwise.

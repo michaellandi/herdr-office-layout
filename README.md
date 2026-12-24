@@ -160,6 +160,13 @@ scripts/install.sh --reload
 ## Develop
 
 ```sh
+node scripts/test.mjs             # everything below, then the scripts/tests/ suite
+node scripts/test.mjs --coverage  # with a per-module coverage table, as CI runs it
+```
+
+[docs/testing.md](docs/testing.md) has the conventions and how to add a test. The checks on their own:
+
+```sh
 for f in mods/*/*.js mods/*/*.mjs; do node --check "$f"; done
 node --experimental-default-type=module scripts/check-logic.js
 node --experimental-default-type=module scripts/check-process.js
@@ -170,6 +177,6 @@ sh scripts/check-install.sh
 herdr-app check mods/office
 ```
 
-The same checks run on every push, except `herdr-app check`, which needs the app. `layouts/office-demo.json` draws a made-up floor that reads no screen and sends nothing, safe to screenshot. More on the checks, the simulations and the demo floor in [docs/details.md](docs/details.md#testing).
+`node scripts/test.mjs --coverage` runs on every push. `herdr-app check` needs the app, so it stays a local step. `layouts/office-demo.json` draws a made-up floor that reads no screen and sends nothing, safe to screenshot. More on the checks, the simulations and the demo floor in [docs/details.md](docs/details.md#testing).
 
 The office logic is ported from [herdr-office](https://github.com/michaellandi/herdr-office) (MIT, like this layout). `mods/office-peek` is a clone of Herdr's own `peek` mod. Built against the layout guide in [herdr-app](https://github.com/herdrdev/herdr-app) and the [pasture example](https://github.com/herdrdev/herdr-layout-examples/tree/main/pasture).

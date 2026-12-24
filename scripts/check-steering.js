@@ -47,11 +47,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(!/[<>]/.test(text), `no < or > in the instructions: ${(text.match(/.{0,30}[<>].{0,30}/) || [""])[0]}`);
   for (const l of [...THREADS_STEERING, ...HELPERS_STEERING]) assert.ok(!/[<>]/.test(l), `no < or > in the steering: ${l}`);
   assert.equal(HELPERS_BRIEF, HELPERS_STEERING, "the brief's Helpers lines are steering.js's");
-  assert.ok(text.includes(THREADS_STEERING[1]), "what Threads are, word for word");
+  assert.ok(/Threads are shared conversations with the other agents and the person/.test(text), "what Threads are");
   assert.ok(THREADS_STEERING.some((l) => l.startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member.")), "the shared reach line");
   // One report thread per coordinator: the instructions, the brief and the skill say so.
   const { REPORT_LINE, reportThreadLine } = await import("../mods/office/steering.js");
-  assert.ok(text.includes(REPORT_LINE) && /A tool given no id uses it/.test(text), "instructions: post in your report thread");
+  assert.ok(text.includes(REPORT_LINE) && /a tool given no id uses it/i.test(text), "instructions: post in your report thread");
   assert.ok(THREADS_STEERING.some((l) => /report thread/.test(l) && /one team thread/.test(l)), "brief and skill: the report thread");
   assert.ok(/one team thread for all your helpers/.test(HELPERS_STEERING.join(" ")), "brief Helpers: one team thread");
   assert.equal(reportThreadLine({ "office.thread": "th-abc" }), "Your report thread is th-abc: post there unless told otherwise.");
@@ -63,12 +63,22 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(!helpers.includes("hc send $HC_TERMINAL_ID"), "no hc send $HC_TERMINAL_ID report path");
   assert.ok(/a thread to report in/.test(HELPERS_STEERING.join(" ")) && /new "TOPIC" --to HELPER/.test(HELPERS_STEERING.join(" ")), "the brief: give it a thread with office-say new");
   assert.ok(/hc send only when Threads are not available/.test(HELPERS_STEERING.join(" ")), "hc send only as a last resort");
-  assert.ok(/puts it in your team thread/.test(text) && /pass thread to split the work/.test(text), "the instructions: helper_hire's team thread");
+  // A graph, not a flat hierarchy: any agent may hire, one budget, a depth cap, sub-teams with team: true,
+  // and the cost of a wide team, with no fixed number of helpers.
+  const { DEPTH_CAP } = await import("../mods/office/subtree.js");
+  assert.ok(/Any agent whose Hire allows it may hire, helpers too: teams nest/.test(text), "helpers may coordinate");
+  assert.ok(/Split work with clear independent parts; do small things yourself/.test(text));
+  assert.ok(/one budget covers the whole tree, sub-teams included/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
+  assert.ok(/pass team: true/.test(text) && /you coordinate this; hire as needed within the budget/.test(text) && /one summary result in yours/.test(text), "the sub-team step");
+  assert.ok(/a wide team means more messages/.test(text) && /more than you can act on/.test(text), "the cost of a wide team");
+  assert.ok(!/at most|about \d+ direct|\b4 direct/.test(text), "no fixed number of helpers");
+  assert.ok(!/status only if/.test(text) && !THREADS_STEERING.some((l) => /status only if/.test(l)), "status is posted freely");
+  assert.ok(/puts the helper in your team thread/.test(text) && /pass thread to split the work/.test(text), "the instructions: helper_hire's team thread");
   assert.ok(/Start helpers only with helper_hire, never hc run, while you have it/.test(text), "helper_hire is the rule, hc run only without the tools");
   assert.ok(!MCP_HELPERS.includes(HELPERS_STEERING[2]) && /office_me/.test(text), "office_me in place of reading labels with hc get");
   for (const w of ["helper_hire", "helper_list", "helper_done ADDRESS", "hc run --bg --name SHORT AGENT", "hc rm ADDRESS"]) assert.ok(text.includes(w), `helpers: ${w}`);
   assert.ok(!text.includes("{say}") && !/office-say (new|say|show)/.test(text), "tools, not office-say commands");
-  for (const w of ["thread_say", "thread_new", "thread_owner", "state done", "quotes or backticks", "flagged", "4000", "split: true"]) assert.ok(text.includes(w), w);
+  for (const w of ["thread_say", "thread_new", "state done", "quotes or backticks", "flagged", "4000", "split: true"]) assert.ok(text.includes(w), w);
 }
 
 // Health on the card, and who still needs telling.

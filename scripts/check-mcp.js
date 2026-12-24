@@ -598,6 +598,63 @@ test('one report thread per coordinator: team thread, inheritance, a split, and 
   rmSync(own, { recursive: true, force: true });
 });
 
+test('sub-teams: team: true, one budget for the tree, and the depth cap', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-subteam-`);
+  const bin = `${own}/bin`;
+  mkdirSync(bin);
+  writeFileSync(`${bin}/kiro-cli`, '#!/bin/sh\nexit 0\n');
+  chmodSync(`${bin}/kiro-cli`, 0o755);
+  // ada's desk may have 3 helpers in its whole tree. d1..d7 is a chain six levels deep.
+  const tree = { t1: { name: 'ada', labels: { 'office.root': 't1' }, created: 1, agent: 'kiro-cli', cwd: '/w' } };
+  for (let i = 1; i <= 7; i += 1) tree[`d${i}`] = { name: `deep${i}`, ...(i > 1 ? { parent: `d${i - 1}` } : {}), labels: { 'office.root': 'd1' }, created: 10 + i, agent: 'kiro-cli', cwd: '/w' };
+  const catalog = [{ key: 'kiro', name: 'Kiro', run: ['kiro-cli'], match: ['kiro-cli'], installed: true }];
+  const grants = { t1: { created: 1, hire: 'helpers', max: 3, talk: 'family' }, d1: { created: 11, hire: 'helpers', max: 50, talk: 'family' } };
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({ 'office.catalog': catalog }, grants) }));
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '1000', PATH: `${bin}:${process.env.PATH}` };
+  const opened = [];
+  const as = (who) => { const c = client(who, env); opened.push(c); return c; };
+  const labels = () => JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'));
+  const doc = (id) => JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${id}`].value;
+  const sends = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const ada = as('t1');
+  // ada hires a sub-coordinator: it gets a team thread of its own, and reports in ada's.
+  const sub = data(await ada.call('helper_hire', { name: 'cover', task: 'Increase test coverage of the parser. You coordinate this; hire as needed within the budget.', team: true }));
+  const top = sub.thread;
+  assert.ok(sub.team_thread && sub.team_thread !== top);
+  assert.deepEqual([doc(top).from, doc(sub.team_thread).from], ['t1', sub.address], 'ada owns the top thread; the sub-coordinator owns its team thread');
+  assert.deepEqual([labels()[sub.address]['office.thread'], labels()[sub.address]['office.report']], [sub.team_thread, top], 'two labels: its team, and where it reports');
+  assert.ok(doc(top).members.includes(sub.address) && !doc(sub.team_thread).members.includes('t1'), 'it joins ada\'s thread; ada is not in its team thread');
+  for (let i = 0; i < 60 && !sends().some((x) => x.to === sub.address); i += 1) await new Promise((r) => setTimeout(r, 50));
+  const typed = sends().find((x) => x.to === sub.address).text;
+  assert.ok(typed.includes(`You coordinate this part`) && typed.includes(`team thread ${sub.team_thread}`) && typed.includes(`Post one summary in thread ${top}`), typed);
+  // Its workers go to its team thread, not ada's.
+  const cover = as(sub.address);
+  const w1 = data(await cover.call('helper_hire', { name: 'w-one', task: 'Tests for the lexer.' }));
+  const w2 = data(await cover.call('helper_hire', { name: 'w-two', task: 'Tests for the printer.' }));
+  assert.deepEqual([w1.thread, w2.thread], [sub.team_thread, sub.team_thread]);
+  assert.ok(!doc(top).members.includes(w1.address), 'the top thread stays the desk\'s and the sub-coordinator\'s');
+  // One budget for the whole tree: cover and its two workers use ada's 3.
+  const over = await ada.call('helper_hire', { name: 'more', task: 'x' });
+  assert.equal(data(over).error.code, 'no_budget');
+  assert.match(data(over).error.message, /3 of 3/);
+  assert.equal(data(await as(w1.address).call('office_me', {})).tree_budget.left, 0, 'the worker sees the same budget');
+  // Workers report in the team thread, the summary lands in ada's.
+  assert.equal(data(await as(w1.address).call('thread_say', { kind: 'result', state: 'done', text: 'Lexer at 95%.' })).id, sub.team_thread);
+  const summary = await cover.call('thread_say', { kind: 'result', state: 'done', text: 'Parser coverage 62% to 91%.' });
+  assert.equal(data(summary).id, top, 'with no id, its report thread');
+  assert.equal(doc(top).messages.at(-1).text, 'Parser coverage 62% to 91%.');
+  const me = data(await cover.call('office_me', {}));
+  assert.deepEqual([me.report_thread.id, me.report_thread.from, me.team_thread.id], [top, 'given by ada', sub.team_thread]);
+  // The depth cap: d7 is 6 levels below its desk; a helper of it would be 7.
+  const deep = await as('d7').call('helper_hire', { name: 'too-deep', task: 'x' });
+  assert.equal(data(deep).error.code, 'depth_cap');
+  assert.match(data(deep).error.message, /7 levels below your desk, and the office allows 6/);
+  assert.ok(!data(await as('d6').call('helper_hire', { name: 'just-fits', task: 'x' })).error, 'six levels is allowed');
+  assert.equal(data(await ada.call('helper_hire', { name: 'x', task: 'x', team: 'yes' })).error.code, 'bad_input');
+  for (const c of opened) c.close();
+  rmSync(own, { recursive: true, force: true });
+});
+
 test('thread_rename and thread_owner', async () => {
   const lead = client('t1');
   const id = data(await lead.call('thread_new', { topic: 'Old', to: ['alice'], text: 'hi' })).id;

@@ -7,10 +7,13 @@
 // office-say launcher (mods/office/office-say), which finds node and hc itself,
 // so it works from a shell whose PATH has neither (nvm and the like).
 //
-// Pure: no Herdr or Node imports, so the mod and office-say both use it.
+// Pure: no Herdr or Node imports (subtree.js is pure too), so the mod and
+// office-say both use it.
 // Placeholders are capitals (ID, TOPIC, ADDRESS), never angle brackets: Claude
 // Code shows MCP instructions with < escaped as &lt;, so a bracket would not
 // reach the model as written.
+
+import { DEPTH_CAP } from "./subtree.js";
 
 export const SKILL_NAME = "herdr-office-threads";
 
@@ -22,13 +25,18 @@ export const BRIEFED_LABEL = "office.briefed";
 // office.mcp: "<ms>", written by the office MCP server when an agent connects:
 // its instructions told the agent how Threads work, with the tools.
 export const MCP_LABEL = "office.mcp";
-// office.thread: "<thread id>", the terminal's report thread: the one its
-// coordinator's helper_hire gave it, or the team thread it owns as a coordinator.
+// office.thread: "<thread id>", where the terminal's own helpers go (its team
+// thread), and where it reports unless office.report says otherwise.
+// office.report: "<thread id>", where it reports when that differs: a
+// sub-coordinator (helper_hire team: true) has its own team thread in
+// office.thread and posts its summary in its coordinator's thread.
 export const THREAD_LABEL = "office.thread";
+export const REPORT_LABEL = "office.report";
+export const reportThreadOf = (labels) => (labels && (labels[REPORT_LABEL] || labels[THREAD_LABEL])) || "";
 
 // The line that names a terminal's report thread (brief, first contact), or "".
 export const reportThreadLine = (labels) => {
-  const id = labels && labels[THREAD_LABEL];
+  const id = reportThreadOf(labels);
   return id ? `Your report thread is ${id}: post there unless told otherwise.` : "";
 };
 
@@ -37,7 +45,7 @@ export const sayPath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods
 // Pieces more than one text uses: what Threads are, and who a message reaches.
 const ABOUT_LINE = "Threads are shared conversations between the agents in this Herdr office and the person, stored in Herdr. Ask, answer and report there, not only in your own terminal.";
 const REACH_LINE = "A message reaches the thread's owner and whoever you @name; @all reaches every member.";
-export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; as a coordinator, your helpers report in your team thread.";
+export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; a tool given no id uses it. Your own helpers report in your team thread.";
 
 export const THREADS_STEERING = [
   "Threads",
@@ -64,22 +72,23 @@ export const HELPERS_STEERING = [
 // instructions, in place of the typed brief: the same pieces, with the tools
 // where the brief has office-say commands. Clients put it in the system
 // prompt (Kiro caps it at 2048 characters), so it stays short.
-export const MCP_INTRO = "From the Herdr office layout the person is running. Your task comes from the person; this is how to work with the agents here.";
+export const MCP_INTRO = "From the Herdr office layout the person is running; your task still comes from the person.";
 export const MCP_THREADS = [
   "Threads",
-  ABOUT_LINE,
-  "Read with thread_list and thread_show. thread_new starts a thread you own; its text, the first message, goes to `to`. Post with thread_say: kind is ask, question, answer, status, note or result; a result closes the thread and needs state done, failed or blocked.",
-  `${REPORT_LINE} A tool given no id uses it.`,
-  `${REACH_LINE} Messages to you arrive as [office thread ID ...] with office-say reply lines; answer with thread_say and that id instead.`,
-  "Mentions in quotes or backticks are ignored; a name that is no live terminal is an error; one outside your Talk is delivered but flagged. Text is at most 4000 characters, never cut: longer is an error, or pass split: true.",
-  "The owner gets every reply, so pass work on with a mention; use thread_owner only to hand a thread to the terminal that now runs it.",
+  "Threads are shared conversations with the other agents and the person. Ask, answer and report there, not only in your terminal.",
+  "thread_list and thread_show read; thread_new starts one you own (its text goes to `to`); thread_say posts with kind ask, question, answer, status, note or result (with state done, failed or blocked).",
+  REPORT_LINE,
+  `${REACH_LINE} Messages to you arrive as [office thread ID ...]; answer with thread_say and that id.`,
+  "Mentions in quotes or backticks are ignored; an unknown name is an error; one outside your Talk is flagged. Text over 4000 characters is an error: pass split: true.",
 ];
+// Teams nest: any agent whose Hire allows it may hire, so work is a graph
+// (desk, sub-coordinators, workers), all on one tree budget.
 export const MCP_HELPERS = [
   HELPERS_STEERING[0],
-  "office_me tells you your Hire switch, helper limit, tree budget left, Talk, report thread, and where each comes from.",
-  "Start helpers only with helper_hire, never hc run, while you have it. It checks your budget, types the task once the helper is ready, and puts it in your team thread (pass thread to split the work). helper_list shows your helpers; helper_done ADDRESS ends one.",
-  "helper_hire says if the helper has these tools (gets_server); its task ends with how to report. Give it an exact scope: what to do, which files, what to leave alone.",
-  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" (when Hire is on), an office-say thread, hc rm ADDRESS when done. Never have a helper report with hc send.",
+  `Any agent whose Hire allows it may hire, helpers too: teams nest. Split work with clear independent parts; do small things yourself. Check office_me first: one budget covers the whole tree, sub-teams included, and depth is capped at ${DEPTH_CAP}.`,
+  "Start helpers only with helper_hire, never hc run, while you have it. It types the task in and puts the helper in your team thread (pass thread to split the work). helper_list lists; helper_done ADDRESS ends one.",
+  "Give each an exact scope: what to do, which files, what to leave alone. Each direct helper's asks and results reach you, so a wide team means more messages; when that is more than you can act on, or a part is its own job, pass team: true and say: you coordinate this; hire as needed within the budget. It gets its own team thread and posts one summary result in yours.",
+  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" if Hire is on, an office-say thread, hc rm ADDRESS. Never report with hc send.",
 ];
 export function mcpInstructions() {
   return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");

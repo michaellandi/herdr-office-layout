@@ -31,7 +31,7 @@ import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEO
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, THREAD_LABEL } from "./steering.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -2108,7 +2108,7 @@ export default class Office extends View {
   async sendBrief(address, mcp = false) {
     try {
       const t = terminals().find((x) => x.address === address);
-      const thread = (t && t.labels && t.labels[THREAD_LABEL]) || "";
+      const thread = reportThreadOf(t && t.labels);
       const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp, thread }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {

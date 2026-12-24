@@ -23,7 +23,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
 import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
-import { mcpInstructions, MCP_LABEL, THREAD_LABEL } from "./steering.js";
+import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
@@ -57,7 +57,8 @@ export const TOOLS = [
         name: str("A short handle for the helper: 1 to 32 of a-z, 0-9, - and _, unique among live terminals.", { pattern: "^[a-z0-9_-]{1,32}$" }),
         task: str("Its first prompt: an exact scope (what to do, which files, what to leave alone) and how to report back.", { minLength: 1 }),
         agent: str("Which agent to start, by the office's agent key (such as kiro or claude). Default: the same CLI you are."),
-        thread: str("A thread of yours for it to report in (it joins). Default: a new thread you own, with the helper in it; its id is returned."),
+        thread: str("A thread for it to report in (it joins). Default: your team thread, made once."),
+        team: { type: "boolean", description: "Make it a sub-coordinator: it gets its own team thread for the helpers it hires, and posts one summary in yours. Default false." },
       },
       required: ["name", "task"],
       additionalProperties: false,
@@ -172,7 +173,7 @@ function reportThreadOf(env) {
   const me = String(env.HC_TERMINAL_ID || "").trim();
   if (!me) return undefined;
   try {
-    return terminal(me)?.labels?.[THREAD_LABEL] || undefined;
+    return reportThreadLabel(terminal(me)?.labels) || undefined;
   } catch {
     return undefined;
   }

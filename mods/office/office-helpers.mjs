@@ -15,7 +15,8 @@ import { threadDoc, readThread, rememberName, validId } from "./threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
-import { sayPath, THREAD_LABEL } from "./steering.js";
+import { sayPath, THREAD_LABEL, REPORT_LABEL } from "./steering.js";
+import { DEPTH_CAP } from "./subtree.js";
 import { LABEL, ownForm } from "./permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
@@ -59,7 +60,7 @@ function local(st) {
   }
 }
 
-const HIRE_ARGS = ["name", "task", "agent", "thread"];
+const HIRE_ARGS = ["name", "task", "agent", "thread", "team"];
 
 // A coordinator's team thread topic: "NAME's team", or, for an unnamed one,
 // the first line of the first task it hands out (80 characters at most).
@@ -90,8 +91,12 @@ export function resolveCommand(cmd, path) {
 // The last line of every hired helper's task: where and how to report, so the
 // caller never writes it. Both ways, since a Kiro helper may have the tools
 // from a global entry the office cannot see.
-export const reportLine = (say, id) =>
-  `Report in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
+export const reportLine = (say, id, summary = false) =>
+  `${summary ? "Post one summary" : "Report"} in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
+
+// For a sub-coordinator (team: true), ahead of where it reports.
+export const teamLine = (team) =>
+  `You coordinate this part: hire helpers as needed within the budget (helper_hire puts them in your team thread ${team}, where they report to you), then post one summary for your coordinator.`;
 
 
 function spaceOf(st, address) {
@@ -116,8 +121,13 @@ export function helperHire(caller, args) {
   if (args.thread !== undefined && (typeof args.thread !== "string" || !validId(args.thread) || !loadThread(args.thread))) {
     throw fail(`no thread ${args.thread}: pass the id of an existing thread, or leave thread out for your team thread`, "unknown_thread");
   }
+  if (args.team !== undefined && typeof args.team !== "boolean") throw fail("team is true or false", "bad_input");
   const st = treeState(caller);
   local(st);
+  // Depth is capped (subtree.js DEPTH_CAP): a helper deeper than that is over the budget whatever the limit.
+  if (st.e && st.e.depth + 1 > DEPTH_CAP) {
+    throw fail(`a helper here would be ${st.e.depth + 1} levels below your desk, and the office allows ${DEPTH_CAP}; do this part yourself, or ask your coordinator to split it higher up`, "depth_cap", { depth: st.e.depth + 1, cap: DEPTH_CAP });
+  }
   if (!st.settings) throw fail(`${NOT_OPEN}. Hiring needs the office's agent list and settings: open the office, or use hc run`, "office_closed");
   hireCheck(st);
   const sibling = st.full.find((t) => t.name === name && st.eff.get(t.address)?.parent === st.me.address);
@@ -191,10 +201,19 @@ export function helperHire(caller, args) {
     if (t) rememberName(t, made.address, name, true);
     return t || v;
   });
-  spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+  // team: true makes it a sub-coordinator: a team thread of its own, which it
+  // owns and its helpers go to (office.thread), and this thread to post its one
+  // summary in (office.report).
+  let team = null;
+  if (args.team === true) {
+    team = createThread({ topic: teamTopic(name, task), from: made.address, to: [] }).id;
+    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${team}`, `${REPORT_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+  } else {
+    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+  }
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget,
   // send.js deliver), and ends with where and how to report.
-  const typed = `${task}\n\n${reportLine(sayPath(home), thread)}`;
+  const typed = team ? `${task}\n\n${teamLine(team)}\n${reportLine(sayPath(home), thread, true)}` : `${task}\n\n${reportLine(sayPath(home), thread)}`;
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
   waiter.on("error", () => {});
   waiter.unref();
@@ -207,6 +226,7 @@ export function helperHire(caller, args) {
     command: program,
     gets_server: plan.gets,
     thread,
+    ...(team ? { team_thread: team } : {}),
     thread_from: threadFrom === "given" ? "the thread you passed" : threadFrom === "yours" ? "your report thread (office.thread)" : "a new team thread you own; later hires use it too",
     task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),

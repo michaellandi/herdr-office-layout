@@ -2841,3 +2841,150 @@ console.log("exit ok");
   });
   console.log("schedules ok");
 }
+
+// Claude hires that resume after a restart (resume.js, claude-resume): the
+// argv, and the OSC 7577 report the wrapper prints, checked against an
+// independent encoder of the protocol (mac = sha256 of "<body>:<token>").
+{
+  const R = await import("../mods/office/resume.js");
+  const home = "/home/x/.config/herdr-app";
+  const wrapper = `${home}/mods/office/claude-resume`;
+  assert.equal(R.resumePath(home + "/"), wrapper);
+  assert.deepEqual(R.withResume(["claude"], { appHome: home }), ["sh", wrapper, "claude"]);
+  const mcp = ["claude", '--mcp-config={"mcpServers":{"herdr-office":{"command":"sh","args":["/h/office-say","mcp"]}}}', "--allowedTools=mcp__herdr-office"];
+  assert.deepEqual(R.withResume(mcp, { appHome: home }), ["sh", wrapper, ...mcp], "MCP flags kept, after the program");
+  assert.deepEqual(R.withResume(["/opt/bin/claude", "--model", "x"], { appHome: home }), ["sh", wrapper, "/opt/bin/claude", "--model", "x"]);
+  assert.deepEqual(R.withResume(["kiro-cli", "chat"], { appHome: home }), ["kiro-cli", "chat"], "other agents unchanged");
+  assert.deepEqual(R.withResume(["claude"], { appHome: home, remote: true }), ["claude"], "another machine: unchanged");
+  assert.deepEqual(R.withResume(["claude"], { appHome: "" }), ["claude"], "no app home: unchanged");
+  for (const flag of ["--resume", "-r", "-c", "--continue", "--session-id=abc", "--fork-session", "-p", "--print"]) {
+    assert.deepEqual(R.withResume(["claude", flag], { appHome: home }), ["claude", flag], `${flag}: already names a session`);
+  }
+  assert.deepEqual(R.withResume(null, { appHome: home }), []);
+  assert.equal(R.isWrapped(R.withResume(["claude"], { appHome: home })), true);
+  assert.equal(R.isWrapped(["claude"]), false);
+
+  // The wrapper itself, with a stand-in claude, on a pseudo-terminal (it
+  // reports only to a terminal). `script` differs between macOS and Linux.
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const { createHash } = await import("node:crypto");
+  const { fileURLToPath } = await import("node:url");
+  const script = fileURLToPath(new URL("../mods/office/claude-resume", import.meta.url));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "cresume-")));
+  const fake = path.join(tmp, "claude");
+  const out = path.join(tmp, "out");
+  fs.writeFileSync(fake, `#!/bin/sh\n{ printf '%s\\n' "$$" "\${OSC7577_TOKEN:-none}"; for a in "$@"; do printf '%s\\n' "$a"; done; } > "${out}"\n`);
+  fs.chmodSync(fake, 0o755);
+  const cfg = path.join(tmp, "cfg");
+  fs.mkdirSync(path.join(cfg, "projects", "-w"), { recursive: true });
+  fs.mkdirSync(path.join(cfg, "sessions"), { recursive: true });
+  const token = "abcdefghijklmnopqrstuvwxyz012345";
+  const q = (w) => `'${String(w).replace(/'/g, "'\\''")}'`;
+  const hasScript = spawnSync("sh", ["-c", "command -v script"]).status === 0;
+  // Runs the wrapper; on a terminal when tty is true. Returns its output and what the stand-in got.
+  const runWrapper = (args, { tty = true, env = {} } = {}) => {
+    const line = ["sh", script, ...args].map(q).join(" ");
+    const cmd = !tty ? ["sh", ["-c", line]]
+      : process.platform === "darwin" ? ["script", ["-q", "/dev/null", "sh", "-c", line]]
+      : ["script", ["-qec", line, "/dev/null"]];
+    fs.rmSync(out, { force: true });
+    const r = spawnSync(cmd[0], cmd[1], { cwd: tmp, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, OSC7577_TOKEN: token, ...env }, timeout: 10000 });
+    const got = fs.existsSync(out) ? fs.readFileSync(out, "utf8").split("\n").slice(0, -1) : [];
+    return { stdout: r.stdout || "", stderr: r.stderr || "", pid: Number(got[0]), childToken: got[1], args: got.slice(2) };
+  };
+  // An independent reading of a report: checks the mac and decodes the fields.
+  const parse = (stdout) => {
+    const m = /\x1b\]7577;([^\x07\x1b]*)\x1b\\/.exec(stdout);
+    if (!m) return null;
+    const at = m[1].lastIndexOf(":mac=");
+    const body = m[1].slice(0, at);
+    assert.equal(m[1].slice(at + 5), createHash("sha256").update(`${body}:${token}`).digest("hex"), "mac");
+    const f = Object.fromEntries(body.split(":").map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)]));
+    const dec = (b) => Buffer.from(b, "base64").toString("utf8");
+    return { pid: Number(f.pid), time: Number(f.time), argv: f.argv.split(",").map(dec), cwd: dec(f.cwd), keys: Object.keys(f), bytes: m[0].length };
+  };
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  if (!hasScript) {
+    console.log("claude-resume: no `script` here, terminal reports not checked");
+  } else {
+    // First start: a fresh id, --session-id first, the args after it.
+    const a = runWrapper(["claude", "--allowedTools=mcp__x", "two words"].map((w) => (w === "claude" ? fake : w)));
+    assert.equal(a.args[0], "--session-id");
+    assert.match(a.args[1], UUID);
+    assert.deepEqual(a.args.slice(2), ["--allowedTools=mcp__x", "two words"]);
+    assert.equal(a.childToken, "none", "the token is not passed on");
+    const ra = parse(a.stdout);
+    assert.ok(ra, "a report on a terminal");
+    assert.deepEqual(ra.keys, ["pid", "time", "argv", "cwd"]);
+    assert.equal(ra.pid, a.pid, "the reporting pid is Claude's (exec)");
+    assert.ok(Math.abs(ra.time - Date.now() / 1000) < 60);
+    assert.equal(ra.cwd, tmp);
+    assert.deepEqual(ra.argv, ["env", `CLAUDE_CONFIG_DIR=${cfg}`, "sh", script, "--id", a.args[1], fake, "--allowedTools=mcp__x", "two words"], "resume reruns the wrapper with the id, same args and config folder");
+    assert.ok(ra.bytes <= 2048);
+    // Two starts of the same command get different ids.
+    const b = runWrapper([fake]);
+    assert.notEqual(b.args[1], a.args[1]);
+    // The reported command, run again with no conversation found (none sent
+    // yet, or a Claude that keeps them elsewhere): a fresh session, new id,
+    // never --session-id with an id Claude may already have.
+    const id = a.args[1];
+    const c = runWrapper(ra.argv.slice(4));
+    assert.equal(c.args[0], "--session-id");
+    assert.match(c.args[1], UUID);
+    assert.notEqual(c.args[1], id);
+    assert.deepEqual(c.args.slice(2), ["--allowedTools=mcp__x", "two words"]);
+    assert.equal(parse(c.stdout).argv[5], c.args[1], "the new id is the one reported");
+    // No projects/ or sessions/ folder at all (a moved layout): the same, and no error.
+    const moved = runWrapper(ra.argv.slice(4), { env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") } });
+    assert.equal(moved.args[0], "--session-id");
+    assert.notEqual(moved.args[1], id);
+    assert.equal(moved.stderr, "");
+    // A saved conversation -> --resume, and the report names the same id again.
+    fs.writeFileSync(path.join(cfg, "projects", "-w", `${id}.jsonl`), "{}\n");
+    const d = runWrapper(ra.argv.slice(4));
+    assert.deepEqual(d.args, ["--resume", id, "--allowedTools=mcp__x", "two words"]);
+    assert.deepEqual(parse(d.stdout).argv, ra.argv);
+    // Held by another live Claude (its record resumed twice): fork to a new id, report that one.
+    fs.writeFileSync(path.join(cfg, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: id }));
+    const e = runWrapper(ra.argv.slice(4));
+    assert.deepEqual(e.args.slice(0, 4), ["--resume", id, "--fork-session", "--session-id"]);
+    assert.match(e.args[4], UUID);
+    assert.notEqual(e.args[4], id);
+    assert.deepEqual(e.args.slice(5), ["--allowedTools=mcp__x", "two words"]);
+    assert.deepEqual(parse(e.stdout).argv, ["env", `CLAUDE_CONFIG_DIR=${cfg}`, "sh", script, "--id", e.args[4], fake, "--allowedTools=mcp__x", "two words"]);
+    // No CLAUDE_CONFIG_DIR: the command starts with sh; a relative one: no report.
+    assert.deepEqual(parse(runWrapper([fake], { env: { CLAUDE_CONFIG_DIR: "", HOME: tmp } }).stdout).argv.slice(0, 2), ["sh", script]);
+    assert.equal(parse(runWrapper([fake], { env: { CLAUDE_CONFIG_DIR: "rel/cfg" } }).stdout), null);
+    // A holder that is gone does not count.
+    fs.writeFileSync(path.join(cfg, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: "other" }));
+    fs.writeFileSync(path.join(cfg, "sessions", "999999.json"), JSON.stringify({ sessionId: id }));
+    assert.equal(runWrapper(ra.argv.slice(4)).args[0], "--resume");
+    // A bad --id is replaced by a fresh one.
+    const g = runWrapper(["--id", "not-a-uuid", fake]);
+    assert.equal(g.args[0], "--session-id");
+    assert.match(g.args[1], UUID);
+    // No report without a valid token, or with a control character in an
+    // argument; Claude starts all the same.
+    for (const env of [{ OSC7577_TOKEN: "" }, { OSC7577_TOKEN: "short" }]) {
+      const h = runWrapper([fake], { env });
+      assert.equal(parse(h.stdout), null);
+      assert.equal(h.args[0], "--session-id");
+    }
+    const k = runWrapper([fake, "line\nbreak"]);
+    assert.equal(parse(k.stdout), null);
+    assert.deepEqual(k.args.slice(2), ["line", "break"], "still started (the stand-in prints one arg per line)");
+    // Too long for the 2048-byte limit: nothing reported.
+    assert.equal(parse(runWrapper([fake, "x".repeat(1600)]).stdout), null);
+  }
+  // Not a terminal: no report, still started.
+  const n = runWrapper([fake], { tty: false });
+  assert.equal(n.stdout.includes("\x1b]7577"), false);
+  assert.equal(n.args[0], "--session-id");
+  // Usage error without a program.
+  assert.equal(spawnSync("sh", [script], { encoding: "utf8" }).status, 2);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("claude resume ok");
+}

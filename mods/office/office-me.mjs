@@ -18,6 +18,7 @@ import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL
 import { parentAddress } from "./subtree.js";
 import { qualifyParent, threadState } from "./threads.js";
 import { SETTINGS_DOC, fromSettings } from "./settingsdoc.js";
+import { THREAD_LABEL } from "./steering.js";
 
 export const hcJson = (args) => {
   const r = spawnSync(HC, args, { encoding: "utf8", timeout: 10000 });
@@ -131,6 +132,17 @@ export function subtreeOf(st) {
 // Why each over-budget or not-allowed agent in the caller's tree is flagged (violations, as the floor).
 export const flagsOf = (st) => violations(st.full, st.grants, { desks: st.desks });
 
+// The caller's report thread (office.thread): { id, topic, from } or null.
+// from: "a team thread you own", "given by NAME" (its parent, the coordinator
+// that hired it), or "inherited from NAME" (owned further up its tree).
+function reportThread(me, parent, nameOf) {
+  const id = (me.labels || {})[THREAD_LABEL];
+  const t = id ? loadThread(id) : null;
+  if (!t) return null;
+  const from = t.from === me.address ? "a team thread you own" : t.from === parent ? `given by ${nameOf(parent)}` : `inherited from ${nameOf(t.from)}`;
+  return { id: t.id, topic: t.topic, from };
+}
+
 export function officeMe(address) {
   const st = treeState(address);
   const { me, e, label, nameOf, grants } = st;
@@ -141,7 +153,7 @@ export function officeMe(address) {
     machine: machineOf(me.address) || "this machine",
     space: { id: label(me, "herdr.space") || null, name: space || null, tab: tab || null },
   };
-  const tail = { labels: me.labels || {}, answer_for_me: st.settings ? st.settings.send : null, threads: threadsOf(me.address, nameOf), ...(st.settings ? {} : { office: NOT_OPEN }) };
+  const tail = { report_thread: reportThread(me, st.parent, nameOf), labels: me.labels || {}, answer_for_me: st.settings ? st.settings.send : null, threads: threadsOf(me.address, nameOf), ...(st.settings ? {} : { office: NOT_OPEN }) };
   if (st.unknown) {
     return { ...base, parent: { address: st.parent, name: nameOf(st.parent) }, unknown: st.unknown, hire: null, talk: null, tree_budget: null, ...tail };
   }

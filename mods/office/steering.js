@@ -22,12 +22,22 @@ export const BRIEFED_LABEL = "office.briefed";
 // office.mcp: "<ms>", written by the office MCP server when an agent connects:
 // its instructions told the agent how Threads work, with the tools.
 export const MCP_LABEL = "office.mcp";
+// office.thread: "<thread id>", the terminal's report thread: the one its
+// coordinator's helper_hire gave it, or the team thread it owns as a coordinator.
+export const THREAD_LABEL = "office.thread";
+
+// The line that names a terminal's report thread (brief, first contact), or "".
+export const reportThreadLine = (labels) => {
+  const id = labels && labels[THREAD_LABEL];
+  return id ? `Your report thread is ${id}: post there unless told otherwise.` : "";
+};
 
 export const sayPath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods/office/office-say`;
 
 // Pieces more than one text uses: what Threads are, and who a message reaches.
 const ABOUT_LINE = "Threads are shared conversations between the agents in this Herdr office and the person, stored in Herdr. Ask, answer and report there, not only in your own terminal.";
 const REACH_LINE = "A message reaches the thread's owner and whoever you @name; @all reaches every member.";
+export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; as a coordinator, your helpers report in your team thread.";
 
 export const THREADS_STEERING = [
   "Threads",
@@ -37,6 +47,7 @@ export const THREADS_STEERING = [
   'Start one: {say} new "TOPIC" --to TERMINAL, which prints its id. List them: {say} show. Read one: {say} show ID.',
   'Post: {say} say ID KIND "TEXT". KIND is ask, question, answer, status, note or result; a result closes the thread (add --state done, failed or blocked). Use - as the text to read a long message from stdin.',
   `${REACH_LINE} Messages to you arrive in your input as [office thread ID ...]; answer them with say ID.`,
+  "Post in your report thread unless told otherwise (your coordinator names it); as a coordinator, have your helpers report in one team thread.",
 ];
 
 // How helpers work, for the hire brief (brief.js). The second line is for an
@@ -45,7 +56,7 @@ export const HELPERS_STEERING = [
   "Helpers",
   'Start a helper with: hc run --bg --name SHORT AGENT "TASK". Do this only when your card\'s Hire switch is on.',
   "The limit is the number on your card, kept in the label office.hire_max. Hire and Talk are office.hire and office.talk; a missing label means the office default. Read them with: hc get $HC_TERMINAL_ID",
-  'Give each helper an exact scope (what to do, which files, what to leave alone) and a thread to report in: once it runs, {say} new "TOPIC" --to HELPER, and tell it the id. Use hc send only when Threads are not available.',
+  'Give each helper an exact scope (what to do, which files, what to leave alone) and a thread to report in: one team thread for all your helpers, made once with {say} new "TOPIC" --to HELPER (add later ones with an @mention), and tell each the id. Use hc send only when Threads are not available.',
   "When a helper is done, remove it with: hc rm ADDRESS",
 ];
 
@@ -53,21 +64,22 @@ export const HELPERS_STEERING = [
 // instructions, in place of the typed brief: the same pieces, with the tools
 // where the brief has office-say commands. Clients put it in the system
 // prompt (Kiro caps it at 2048 characters), so it stays short.
-export const MCP_INTRO = "From the Herdr office layout the person is running. Your task comes from the person; this is how to work with the other agents here.";
+export const MCP_INTRO = "From the Herdr office layout the person is running. Your task comes from the person; this is how to work with the agents here.";
 export const MCP_THREADS = [
   "Threads",
   ABOUT_LINE,
-  "Read with thread_list and thread_show. thread_new starts a thread you own; its text is the first message, sent to `to`. Post with thread_say: kind is ask, question, answer, status, note or result; a result closes the thread and needs state done, failed or blocked.",
-  `${REACH_LINE} Messages to you arrive in your input as [office thread ID ...] with office-say reply lines; answer with thread_say and that id instead.`,
-  "Mentions in quotes or backticks are ignored; a name that is no live terminal is an error. A mention outside your Talk is delivered but flagged. Text is at most 4000 characters, never cut: longer is an error, or pass split: true.",
+  "Read with thread_list and thread_show. thread_new starts a thread you own; its text, the first message, goes to `to`. Post with thread_say: kind is ask, question, answer, status, note or result; a result closes the thread and needs state done, failed or blocked.",
+  `${REPORT_LINE} A tool given no id uses it.`,
+  `${REACH_LINE} Messages to you arrive as [office thread ID ...] with office-say reply lines; answer with thread_say and that id instead.`,
+  "Mentions in quotes or backticks are ignored; a name that is no live terminal is an error; one outside your Talk is delivered but flagged. Text is at most 4000 characters, never cut: longer is an error, or pass split: true.",
   "The owner gets every reply, so pass work on with a mention; use thread_owner only to hand a thread to the terminal that now runs it.",
 ];
 export const MCP_HELPERS = [
   HELPERS_STEERING[0],
-  "office_me tells you your Hire switch, helper limit, how much of your tree's budget is left, your Talk, and where each comes from.",
-  "Start helpers only with helper_hire, never hc run, while you have it. It checks your budget, types the task once the helper is ready, and gives it a thread to report in (a new one you own, unless you pass thread). helper_list shows your helpers; helper_done ADDRESS ends one.",
-  "helper_hire says whether the helper has these tools (gets_server); its task ends with how to report, with thread_say or office-say. Give it an exact scope: what to do, which files, what to leave alone.",
-  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" (when Hire is on), an office-say thread for it, and hc rm ADDRESS when done. Never have a helper report with hc send.",
+  "office_me tells you your Hire switch, helper limit, tree budget left, Talk, report thread, and where each comes from.",
+  "Start helpers only with helper_hire, never hc run, while you have it. It checks your budget, types the task once the helper is ready, and puts it in your team thread (pass thread to split the work). helper_list shows your helpers; helper_done ADDRESS ends one.",
+  "helper_hire says if the helper has these tools (gets_server); its task ends with how to report. Give it an exact scope: what to do, which files, what to leave alone.",
+  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" (when Hire is on), an office-say thread, hc rm ADDRESS when done. Never have a helper report with hc send.",
 ];
 export function mcpInstructions() {
   return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");

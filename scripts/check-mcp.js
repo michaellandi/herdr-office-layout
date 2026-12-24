@@ -399,10 +399,10 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.ok(existsSync(`${own}/kept.log`), 'started with --keep, so it comes back after a core restart');
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
-  assert.deepEqual([data(c1).thread, data(c1).thread_made], [mine, false], 'the thread passed in');
+  assert.deepEqual([data(c1).thread, data(c1).thread_from], [mine, 'the thread you passed'], 'the thread passed in');
   const joined = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${mine}`].value;
   assert.ok(joined.members.includes(data(c1).address), 'the helper joins the passed thread');
-  assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1' }, 'labelled with its desk only: a herdr.space label makes Herdr open a tab, and the helper a desk');
+  assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1', 'office.thread': mine }, 'its desk and report thread, never herdr.space (Herdr opens a tab for it, and the helper becomes a desk)');
   await err(ben, 'helper_hire', { name: 'rev-c', task: 'again', agent: 'claude' }, 'name_taken');
   await err(ben, 'helper_hire', { name: 'Bad Name', task: 'x' }, 'bad_input');
   await err(ben, 'helper_hire', { name: 'ok', task: '  ' }, 'bad_input');
@@ -436,10 +436,10 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.equal(byTo[data(c1).address], `Review src/cache.ts. Report in a thread.\n\n${line(data(c1).thread)}\n`);
   assert.equal(byTo[data(k1).address], `Fix the flaky login test.\n\n${line(data(k1).thread)}\n`);
   assert.ok(Object.values(byTo).every((t) => !/hc send/.test(t)), 'never hc send to report');
-  // No thread given: a new one, owned by the caller, with the helper in it.
-  assert.equal(data(k1).thread_made, true);
+  // No thread given and none of its own: ben's team thread is made, with the helper in it.
+  assert.match(data(k1).thread_from, /new team thread/);
   const made = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${data(k1).thread}`].value;
-  assert.deepEqual([made.from, made.members, made.topic], ['t2', ['t2', data(k1).address], 'fix-a: Fix the flaky login test.']);
+  assert.deepEqual([made.from, made.members, made.topic], ['t2', ['t2', data(k1).address], "ben's team"]);
   assert.ok(JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))['office.threads'].value.ids.includes(data(k1).thread), 'listed');
   // helper_list: the caller's own subtree.
   const l = data(await ben.call('helper_list', {}));
@@ -535,6 +535,66 @@ test('first contact: no office-say block for a recipient with office.mcp, the bl
   assert.ok(to.t3.includes(block), 'office-say users still get it');
   assert.ok(to.t2.includes('Reply with: '), 'the reply footer stays for both');
   c.close();
+  rmSync(own, { recursive: true, force: true });
+});
+
+test('one report thread per coordinator: team thread, inheritance, a split, and the defaults', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-team-`);
+  const bin = `${own}/bin`;
+  mkdirSync(bin);
+  writeFileSync(`${bin}/kiro-cli`, '#!/bin/sh\nexit 0\n');
+  chmodSync(`${bin}/kiro-cli`, 0o755);
+  const tree = { t1: { name: 'ada', labels: { 'office.root': 't1' }, created: 1, agent: 'kiro-cli', cwd: '/w' } };
+  const catalog = [{ key: 'kiro', name: 'Kiro', run: ['kiro-cli'], match: ['kiro-cli'], installed: true }];
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({ 'office.catalog': catalog }, { t1: { created: 1, hire: 'helpers', max: 9, talk: 'family' } }) }));
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '1000', PATH: `${bin}:${process.env.PATH}` };
+  const opened = [];
+  const as = (who) => { const c = client(who, env); opened.push(c); return c; };
+  const labels = () => JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'));
+  const doc = (id) => JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${id}`].value;
+  const ada = as('t1');
+  // 3. Nothing passed and no report thread: one team thread, owned by ada, set as her office.thread.
+  const h1 = data(await ada.call('helper_hire', { name: 'one', task: 'Look up A.' }));
+  assert.match(h1.thread_from, /new team thread/);
+  const team = h1.thread;
+  assert.deepEqual([doc(team).from, doc(team).topic], ['t1', "ada's team"]);
+  assert.equal(labels().t1['office.thread'], team, 'the caller now reports in its team thread');
+  // 2. The next hire reuses it.
+  const h2 = data(await ada.call('helper_hire', { name: 'two', task: 'Look up B.' }));
+  assert.deepEqual([h2.thread, h2.thread_from], [team, 'your report thread (office.thread)']);
+  assert.ok([h1.address, h2.address].every((a) => doc(team).members.includes(a) && labels()[a]['office.thread'] === team), 'each helper joins it and has it as office.thread');
+  // 1. An explicit split.
+  const side = data(await ada.call('thread_new', { topic: 'Side quest', text: 'x', kind: 'note' })).id;
+  const h3 = data(await ada.call('helper_hire', { name: 'three', task: 'Look up C.', thread: side }));
+  assert.deepEqual([h3.thread, h3.thread_from], [side, 'the thread you passed']);
+  assert.equal(labels()[h3.address]['office.thread'], side);
+  assert.ok(!doc(team).members.includes(h3.address), 'not in the team thread');
+  // Down two levels: helper one's own hire goes to its report thread, the team thread.
+  const one = as(h1.address);
+  const g = data(await one.call('helper_hire', { name: 'grand', task: 'Look up A2.' }));
+  assert.deepEqual([g.thread, g.thread_from], [team, 'your report thread (office.thread)'], 'a subtree reports in one place');
+  const grand = as(g.address);
+  const gg = data(await grand.call('helper_hire', { name: 'great', task: 'Look up A3.' }));
+  assert.equal(gg.thread, team, 'and one level further down');
+  // office_me: the report thread, and where it came from.
+  assert.deepEqual(data(await ada.call('office_me', {})).report_thread, { id: team, topic: "ada's team", from: 'a team thread you own' });
+  assert.deepEqual(data(await one.call('office_me', {})).report_thread, { id: team, topic: "ada's team", from: 'given by ada' });
+  assert.deepEqual(data(await grand.call('office_me', {})).report_thread, { id: team, topic: "ada's team", from: 'inherited from ada' });
+  // thread_say with no id posts to the report thread; thread_show and thread_list know it.
+  const r = await one.call('thread_say', { kind: 'result', state: 'done', text: 'A is 42.' });
+  assert.ok(!r.isError, JSON.stringify(r));
+  assert.equal(data(r).id, team);
+  assert.equal(doc(team).messages.at(-1).text, 'A is 42.');
+  assert.equal(data(await one.call('thread_show', {})).id, team);
+  const l = data(await one.call('thread_list', {}));
+  assert.equal(l.report_thread, team);
+  assert.ok(l.threads.find((t) => t.id === team).report_thread);
+  const { teamTopic } = await import('../mods/office/office-helpers.mjs');
+  assert.equal(teamTopic('ada', 'x'), "ada's team");
+  assert.equal(teamTopic('', 'Look up three things.\nDetails'), 'Look up three things.', 'an unnamed coordinator: the first task\'s first line');
+  // An explicit id still wins.
+  assert.equal(data(await ada.call('thread_show', { id: side })).id, side);
+  for (const c of opened) c.close();
   rmSync(own, { recursive: true, force: true });
 });
 

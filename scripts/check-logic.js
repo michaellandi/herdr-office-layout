@@ -3518,3 +3518,69 @@ console.log("exit ok");
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("remote node ok");
 }
+
+// The copy onto another machine (remote.js): every file the remote programs
+// load, written with hc file write --on (a stand-in here), then a stable
+// launcher that runs the version "current" names, with the node the office found.
+{
+  const RM = await import("../mods/office/remote.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
+  // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
+  const need = new Set(["office-say", "claude-resume", "mod.json"]);
+  const todo = ["office-say.mjs", "office-mcp.mjs", "hire-wait.mjs"];
+  while (todo.length) {
+    const f = todo.pop();
+    if (need.has(f)) continue;
+    need.add(f);
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) todo.push(m[1]);
+    for (const m of src.matchAll(/new URL\(["']\.\/([^"']+\.m?js)["']/g)) todo.push(m[1]);
+    assert.equal(/from ["'](?:herdr|gpui)/.test(src), false, `${f} must not need the app`);
+  }
+  assert.deepEqual([...need].sort(), [...RM.REMOTE_FILES].sort(), "REMOTE_FILES matches what the remote programs load");
+  assert.equal(RM.remoteRoot("/home/ada/.local/share/"), "/home/ada/.local/share/herdr-office");
+  assert.equal(RM.remoteHome("/r", "1.4.0"), "/r/1.4.0");
+  assert.notEqual(RM.fnv("a"), RM.fnv("b"));
+  assert.equal(RM.needsInstall("1.4.0 abc\ncurrent\t1.4.0\n", "1.4.0 abc", "1.4.0"), false);
+  assert.equal(RM.needsInstall("1.4.0 abc\ncurrent\t1.3.0\n", "1.4.0 abc", "1.4.0"), true, "another version is current");
+  assert.equal(RM.needsInstall("current\t1.4.0\n", "1.4.0 abc", "1.4.0"), true, "no stamp");
+  assert.equal(RM.needsInstall("1.4.0 old\ncurrent\t1.4.0\n", "1.4.0 abc", "1.4.0"), true, "changed files");
+
+  // The copy with a stand-in hc that writes `file write --on M PATH` under REMOTE.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-copy-")));
+  const bin = path.join(tmp, "bin");
+  const remote = path.join(tmp, "studio");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "hc"), `#!/bin/sh
+[ "$1 $2 $3" = "file write --on" ] || { echo "unexpected: $*" >&2; exit 2; }
+echo "$4" >> "${tmp}/machines"
+mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
+`, { mode: 0o755 });
+  const root = "/data/herdr-office";
+  const args = RM.installArgs({ machine: "studio", stamp: "1.4.0 abc", node: process.execPath, version: "1.4.0", root, localDir: dir.replace(/\/$/, "") });
+  const r = spawnSync("sh", args, { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...new Set(fs.readFileSync(`${tmp}/machines`, "utf8").trim().split("\n"))], ["studio"]);
+  const inst = `${remote}${root}/1.4.0/mods/office`;
+  for (const f of RM.REMOTE_FILES) assert.equal(fs.readFileSync(`${inst}/${f}`, "utf8"), fs.readFileSync(path.join(dir, f), "utf8"), f);
+  assert.equal(fs.readFileSync(`${inst}/package.json`, "utf8"), RM.PACKAGE_JSON.trim());
+  assert.equal(fs.readFileSync(`${inst}/.node`, "utf8").trim(), process.execPath);
+  assert.equal(fs.readFileSync(`${remote}${root}/current`, "utf8").trim(), "1.4.0");
+  assert.equal(fs.readFileSync(`${remote}${root}/1.4.0/.stamp`, "utf8").trim(), "1.4.0 abc");
+  // The stable launcher runs the installed office-say with the named node, off PATH.
+  const say = spawnSync("sh", [`${remote}${root}/office-say`, "help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+  assert.equal(say.status, 0, say.stderr);
+  assert.match(say.stdout, /Threads/);
+  assert.ok(say.stdout.includes(`${inst}/office-say`), "it tells agents its own path");
+  fs.writeFileSync(`${remote}${root}/current`, "9.9.9\n");
+  const gone = spawnSync("sh", [`${remote}${root}/office-say`, "help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+  assert.equal(gone.status, 127);
+  assert.match(gone.stderr, /no office install/);
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("remote copy ok");
+}

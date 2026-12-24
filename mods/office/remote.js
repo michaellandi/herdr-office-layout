@@ -19,8 +19,29 @@
 
 export const REMOTES_DOC = "office.remotes";
 export const NODE_MIN = 16;
-// How often a machine is asked again for its node (it may install one).
+// How often a machine is asked again for its node (it may install one), and
+// how soon after a failed install the office tries again.
 export const PROBE_MS = 10 * 60 * 1000;
+export const RETRY_MS = 2 * 60 * 1000;
+
+// Every file office-say, the MCP server and hire-wait.mjs load, plus the
+// launcher, the Claude wrapper and mod.json (the server's version). Kept in
+// step with their imports by check-logic.
+export const REMOTE_FILES = [
+  "office-say", "office-say.mjs", "office-mcp.mjs", "office-core.mjs", "office-me.mjs", "office-helpers.mjs", "hire-wait.mjs",
+  "threads.js", "steering.js", "settingsdoc.js", "permissions.js", "subtree.js", "startpath.js", "hire.js", "mcp.js", "resume.js",
+  "brief.js", "send.js", "helperorder.js", "theme.js", "claude-resume", "mod.json",
+];
+
+// The package.json written beside them (see above).
+export const PACKAGE_JSON = '{"type":"module"}\n';
+// The file in the install that names the node the office found, so the
+// launcher uses that one even when the agent's shell has another (or none) on PATH.
+export const NODE_FILE = ".node";
+export const STAMP_FILE = ".stamp";
+
+// A shell word: single quotes unless it is plain.
+export const shq = (w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`);
 
 // What runs on the machine to find node: the one on PATH, the login shell's
 // (sh and the person's own), then the usual places a version manager or a
@@ -82,6 +103,74 @@ export function pickNode(probe) {
   for (const n of nodes) if (nodeVersion(n.version) && (!old || newer(n.version, old.version))) old = n;
   if (old) return { state: "old", path: old.path, version: old.version };
   return { state: "missing" };
+}
+
+// Where the files go on that machine: DATA/herdr-office/VERSION/mods/office,
+// so the install's home (DATA/herdr-office/VERSION) has the same shape as a
+// Herdr app home and sayPath(home) and resumePath(home) work there unchanged.
+// DATA/herdr-office/office-say runs the version named in DATA/herdr-office/current,
+// so a Kiro entry or a Claude flag made with it keeps working after an update.
+export const remoteRoot = (data) => `${String(data || "").replace(/\/+$/, "")}/herdr-office`;
+export const remoteHome = (root, version) => `${root}/${version}`;
+export const stableSay = (root) => `${root}/office-say`;
+
+export const STABLE_LAUNCHER = `#!/bin/sh
+# office-say on this machine, put here by the Herdr office on another computer.
+# Runs the version this folder's "current" names; agents' MCP entries use this path.
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+v=$(cat "$root/current" 2>/dev/null)
+if [ -z "$v" ] || [ ! -f "$root/$v/mods/office/office-say" ]; then
+  echo "office-say: no office install in $root" >&2
+  exit 127
+fi
+exec sh "$root/$v/mods/office/office-say" "$@"
+`;
+
+// A short hash of the files' text, so a changed file with the same version
+// number is copied again.
+export function fnv(text) {
+  let h = 0x811c9dc5;
+  const s = String(text || "");
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+export const stampOf = (version, hash) => `${version} ${hash}`;
+
+// The shell line that copies the files, run on this computer: for each pair,
+// `hc file write --on MACHINE REMOTE < LOCAL`, then the stamp, the node file,
+// the stable launcher and, last, "current" (so a half-done copy is never used).
+// The texts that are not files here go in as arguments, never spliced in.
+export function installScript() {
+  return [
+    'm=$1; stamp=$2; node=$3; launcher=$4; ver=$5; root=$6; shift 6',
+    'w() { hc file write --on "$m" "$1" > /dev/null; }',
+    'while [ $# -gt 1 ]; do w "$1" < "$2" || exit 1; shift 2; done',
+    'printf "%s\\n" "$node" | w "$root/$ver/mods/office/.node" || exit 1',
+    `printf '%s' '${PACKAGE_JSON.trim()}' | w "$root/$ver/mods/office/package.json" || exit 1`,
+    'printf "%s" "$launcher" | w "$root/office-say" || exit 1',
+    'printf "%s\\n" "$stamp" | w "$root/$ver/.stamp" || exit 1',
+    'printf "%s\\n" "$ver" | w "$root/current" || exit 1',
+  ].join("\n");
+}
+
+// The arguments for installScript: sh -c SCRIPT x MACHINE STAMP NODE LAUNCHER VERSION ROOT (REMOTE LOCAL)...
+export function installArgs({ machine, stamp, node, version, root, localDir }) {
+  const pairs = [];
+  for (const f of REMOTE_FILES) pairs.push(`${root}/${version}/mods/office/${f}`, `${localDir}/${f}`);
+  return ["-c", installScript(), "office-install", machine, stamp, node, STABLE_LAUNCHER, version, root, ...pairs];
+}
+
+// Does the machine need the files (again)? What it has is the stamp and the
+// "current" it printed (installedScript); `want` is stampOf(version, hash).
+export const installedScript = (root, version) => `cat ${shq(`${root}/${version}/.stamp`)} 2>/dev/null; printf "current\\t"; cat ${shq(`${root}/current`)} 2>/dev/null`;
+export function needsInstall(printed, want, version) {
+  const text = String(printed || "");
+  const stamp = text.split("\n")[0].trim();
+  const current = (text.match(/current\t(.*)/) || [])[1];
+  return stamp !== want || String(current || "").trim() !== version;
 }
 
 // What a person is told when a machine cannot run the office tools, or null.

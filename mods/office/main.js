@@ -46,7 +46,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
-import { REMOTES_DOC, NODE_PROBE, parseProbe, pickNode, probeDue } from "./remote.js";
+import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -2217,7 +2217,8 @@ export default class Office extends View {
   // ---- Office tools on other machines (remote.js) ------------------------
   //
   // Floor copy, every tick: for each machine Herdr has ready, ask it for
-  // Node.js (again every ten minutes, and when it comes back). What each machine
+  // Node.js (again every ten minutes, and when it comes back), then copy the
+  // office-say files there when they are missing or changed. What each machine
   // said is kept in the shared value REMOTES_DOC, for the floor's notice, the
   // cards and the Hire screen. Never on the demo floor or under herdr-app check.
   setRemote(name, patch) {
@@ -2226,6 +2227,22 @@ export default class Office extends View {
     next[name] = { ...(next[name] || {}), ...patch };
     setShared(REMOTES_DOC, next);
     return next[name];
+  }
+
+  // The files' stamp (version and a hash of their text), read once per start.
+  async localStamp() {
+    if (this.remoteStamp) return this.remoteStamp;
+    const dir = `${appHome()}/mods/office`;
+    let text = "";
+    for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
+    let version = "0";
+    try {
+      version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
+    } catch {
+      version = "0";
+    }
+    this.remoteStamp = { version: version.replace(/[^0-9A-Za-z._-]/g, "") || "0", stamp: stampOf(version, fnv(text)), dir };
+    return this.remoteStamp;
   }
 
   remoteOffice() {
@@ -2251,6 +2268,9 @@ export default class Office extends View {
       if (probeDue(st, now, true)) {
         this.remoteBusy.add(name);
         this.probeNode(name).finally(() => this.remoteBusy.delete(name));
+      } else if (st && st.node && st.node.state === "ok" && this.installDue(st, now)) {
+        this.remoteBusy.add(name);
+        this.installRemote(name, st).finally(() => this.remoteBusy.delete(name));
       }
     }
   }
@@ -2263,6 +2283,33 @@ export default class Office extends View {
       this.setRemote(name, { node, home: probe.home, data: probe.data, wasReady: true });
     } catch (e) {
       this.setRemote(name, { node: { state: "error", note: String((e && e.message) || e).slice(0, 120), at: Date.now() }, wasReady: true });
+    }
+  }
+
+  // The files are copied again when the office's files changed, the node
+  // changed, after each probe (to see they are still there), and after a
+  // failure once RETRY_MS has gone by.
+  installDue(st, now) {
+    const i = st.install;
+    if (!i || !this.remoteStamp || i.stamp !== this.remoteStamp.stamp || i.node !== st.node.path) return true;
+    if (i.state === "error") return now - (i.at || 0) > RETRY_MS;
+    return (i.at || 0) < (st.node.at || 0);
+  }
+
+  async installRemote(name, st) {
+    try {
+      const { version, stamp, dir } = await this.localStamp();
+      if (!st.data) throw new Error("no home folder");
+      const root = remoteRoot(st.data);
+      const done = { state: "ok", version, stamp, node: st.node.path, root, home: remoteHome(root, version), say: stableSay(root) };
+      const have = await exec("sh", ["-c", installedScript(root, version)], { on: name, timeout: 20000 });
+      if (needsInstall(have && have.stdout, stamp, version)) {
+        const r = await exec("sh", installArgs({ machine: name, stamp, node: st.node.path, version, root, localDir: dir }), { timeout: 180000 });
+        if (!r || r.code !== 0) throw new Error(String((r && (r.stderr || r.stdout)) || "hc file write failed").trim().split("\n").pop().slice(0, 120));
+      }
+      this.setRemote(name, { install: { ...done, at: Date.now() } });
+    } catch (e) {
+      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 120), stamp: this.remoteStamp && this.remoteStamp.stamp, node: st.node.path, at: Date.now() } });
     }
   }
 

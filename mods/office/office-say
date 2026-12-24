@@ -9,7 +9,14 @@
 # HC_BIN when hc is found off PATH.
 # Commands: see the top of office-say.mjs, or run: office-say help
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-n=$(command -v node 2>/dev/null)
+# On another machine the office copies these files there and names the node it
+# found (one new enough, maybe outside PATH) in .node: that one comes first.
+n=
+if [ -f "$dir/.node" ]; then
+  n=$(head -n 1 "$dir/.node")
+  [ -x "$n" ] || n=
+fi
+[ -n "$n" ] || n=$(command -v node 2>/dev/null)
 if [ -z "$n" ]; then
   for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do
     [ -x "$c" ] && n=$c

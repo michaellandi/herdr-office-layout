@@ -448,12 +448,7 @@ The animation in the README is recorded from the demo floor by `scripts/record-d
 
 ## Screenshots still to take
 
-The docs' images come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with made-up names only. Images the docs would use and that do not exist yet:
+The docs' images come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with made-up names only. Images the docs would use and that do not exist yet. Both need a real click (the mention dropdown and the new-thread form only open from a pointer event) and are left for Mike to take by hand.
 
-1. `docs/settings.png`, Dark, about 560 × 1560 (the popup at 2x): Settings open, all five groups, with "v1.5.0 available · What's new" and **Update** under Updates. For the README's Settings section.
-2. `docs/schedules.png`, Dark, about 1200 × 800: the Schedules panel with three schedules (say Weekdays at 9:00 for Ada, Every 30 minutes for Bo, one paused) and their last results. For the README's Schedules section.
-3. `docs/update-dialog.png`, Dark, about 1200 × 1060: the Update dialog showing the two commands it will run. For the Updates section.
-4. `docs/office-tools.png`, Dark, about 1200 × 700: a thread where a desk started a helper with `helper_hire` and the helper posted its result. For the README's Office tools section.
-5. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
-6. `docs/threads/new-thread.png`, Dark: the **+** form filled in (topic, a "with" mention, a first message).
-7. `docs/rail-arrows.png` (retake): one of the ▲ ▼ arrows greyed at an end position.
+1. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
+2. `docs/threads/new-thread.png`, Dark: the **+** form filled in (topic, a "with" mention, a first message).

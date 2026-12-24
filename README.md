@@ -116,6 +116,21 @@ Each agent CLI reads different instruction files and runs commands under differe
 
 Each agent's card has a **threads** line. It says **works** once the agent ran `office-say check` from its own shell, which proves its sandbox, approvals and environment let it post. It says **failed**, with the reason, when the check fails, and **not checked** before that. [docs/details.md](docs/details.md#agents-on-different-clis) has what each CLI needs.
 
+A message over 4,000 characters is refused, never cut: shorten it, or add `--split` to send it in numbered parts.
+
+### Threads as MCP tools (optional)
+
+Agents can use typed tools instead of a shell: `thread_list`, `thread_show`, `thread_new`, `thread_say`, `thread_rename` and `thread_owner`, plus `office_me`, which tells an agent its own Hire, helper limit, tree budget left and Talk, as its card shows them. They come from an MCP server the launcher starts with `office-say mcp`. The tools check names, kinds and length before anything is posted, and the server's instructions tell the agent how Threads and helpers work, so a hire that has the server gets no typed brief. Nothing is written into your projects.
+
+- **Kiro**, once, for every session (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
+
+  ```sh
+  kiro-cli mcp add --scope global --name herdr-office --command sh --args ~/.config/herdr-app/mods/office/office-say --args mcp
+  ```
+
+  The first call asks for approval. Pick **Create allow rule**, scope **user**, then change the rule's `match` in `~/.kiro/settings/permissions.yaml` to `herdr-office/*` so all six tools are covered. In a `--no-interactive` run, pass `--trust-tools='@herdr-office/*'`.
+- **Claude Code**: turn on **Office MCP for new hires** in Settings, and a Claude hire starts with the server for that launch (`--mcp-config`) and its tools allowed. To start one yourself: `claude --mcp-config='{"mcpServers":{"herdr-office":{"command":"sh","args":["'"$HOME"'/.config/herdr-app/mods/office/office-say","mcp"]}}}' --allowedTools=mcp__herdr-office`.
+
 ## Agent graphs
 
 Agents start helpers, and helpers start their own. The floor keeps one desk per agent you started, with up to three of its helpers in front of it, the most active first: whoever needs you, then the busy ones, then the done ones. A helper with helpers of its own wears a small tree badge with how many are below it, and stands as busy while anything below it works. Click a helper for its window, which lists its whole tree with each agent's status and how long.
@@ -152,6 +167,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | New cards allow (`office.hireStart`) | Settings | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
 | Default Hire (`office.hireDefault`) | Settings | helpers | Hire on a new card: `off` or `helpers`; cards already set keep their own |
 | Default Talk (`office.talkDefault`) | Settings | family | Talk on a new card: `off`, `family`, `space` or `all`; cards already set keep their own |
+| Office MCP for new hires (`office.mcpHires`) | Settings, Agents | off | a Claude Code hire starts with the office's Threads MCP server and its tools allowed, and gets the server's instructions instead of the typed hire brief; other hires' typed brief says to use the `thread_` tools when the agent has them; agents already running are not changed |
 | Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | Schedules (`office.schedules`) | ⏰ in the header | none | prompts sent to a desk at set times, while Herdr is open |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |

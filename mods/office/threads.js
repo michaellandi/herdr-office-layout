@@ -13,6 +13,9 @@ export const threadDoc = (id) => `office.thread.${id}`;
 // What a message is for. `result` closes the thread with its `state`.
 export const KINDS = ["ask", "question", "answer", "status", "note", "result"];
 export const RESULT_STATES = ["done", "failed", "blocked"];
+// The longest message text. office-say and office-mcp refuse longer text;
+// makeMessage cuts it, so a stored document never holds more.
+export const MAX_TEXT = 4000;
 
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const validId = (id) => typeof id === "string" && ID.test(id);
@@ -30,7 +33,7 @@ const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u
 // terminal: speaker() prefers a live lookup, then these, then a stored name.
 export function makeMessage({ from, kind, text, state, links, flags, at, name, helper }) {
   const k = KINDS.includes(kind) ? kind : "note";
-  const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, 4000), at: Number.isFinite(at) ? at : Date.now() };
+  const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, MAX_TEXT), at: Number.isFinite(at) ? at : Date.now() };
   const nm = clean(name, 64).trim();
   if (nm) {
     msg.name = nm;

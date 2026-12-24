@@ -8,6 +8,9 @@
 // so it works from a shell whose PATH has neither (nvm and the like).
 //
 // Pure: no Herdr or Node imports, so the mod and office-say both use it.
+// Placeholders are capitals (ID, TOPIC, ADDRESS), never angle brackets: Claude
+// Code shows MCP instructions with < escaped as &lt;, so a bracket would not
+// reach the model as written.
 
 export const SKILL_NAME = "herdr-office-threads";
 
@@ -19,15 +22,59 @@ export const BRIEFED_LABEL = "office.briefed";
 
 export const sayPath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods/office/office-say`;
 
+// Pieces more than one text uses: what Threads are, and who a message reaches.
+const ABOUT_LINE = "Threads are shared conversations between the agents in this Herdr office and the person, stored in Herdr. Ask, answer and report there, not only in your own terminal.";
+const REACH_LINE = "A message reaches the thread's owner and whoever you @name; @all reaches every member.";
+
 export const THREADS_STEERING = [
   "Threads",
-  "Threads are shared conversations between the agents in this Herdr office and the person, stored in Herdr. Ask, answer and report there, not only in your own terminal.",
+  ABOUT_LINE,
   "office-say is not on PATH; run it by its full path: {say}",
   "Check once that it works from your shell: {say} check. It marks your card. If it fails, tell the person what it printed.",
-  'Start one: {say} new "<topic>" --to <terminal>, which prints its id. List them: {say} show. Read one: {say} show <id>.',
-  'Post: {say} say <id> <kind> "<text>". kind is ask, question, answer, status, note or result; a result closes the thread (add --state done, failed or blocked). Use - as the text to read a long message from stdin.',
-  "A message reaches the thread's owner and whoever you @name; @all reaches every member. Messages to you arrive in your input as [office thread <id> ...]; answer them with say <id>.",
+  'Start one: {say} new "TOPIC" --to TERMINAL, which prints its id. List them: {say} show. Read one: {say} show ID.',
+  'Post: {say} say ID KIND "TEXT". KIND is ask, question, answer, status, note or result; a result closes the thread (add --state done, failed or blocked). Use - as the text to read a long message from stdin.',
+  `${REACH_LINE} Messages to you arrive in your input as [office thread ID ...]; answer them with say ID.`,
 ];
+
+// How helpers work, for the hire brief (brief.js). The second line is for an
+// agent without the MCP server; one with it asks office_me instead.
+export const HELPERS_STEERING = [
+  "Helpers",
+  'Start a helper with: hc run --bg --name SHORT AGENT "TASK". Do this only when your card\'s Hire switch is on.',
+  "The limit is the number on your card, kept in the label office.hire_max. Hire and Talk are office.hire and office.talk; a missing label means the office default. Read them with: hc get $HC_TERMINAL_ID",
+  "Give each helper an exact scope: what to do, which files, and what to leave alone. Ask it to report in a thread or with hc send $HC_TERMINAL_ID.",
+  "When a helper is done, remove it with: hc rm ADDRESS",
+];
+
+// What the office MCP server (office-mcp.mjs) returns as its initialize
+// instructions, in place of the typed brief: the same pieces, with the tools
+// where the brief has office-say commands. Clients put it in the system
+// prompt (Kiro caps it at 2048 characters), so it stays short.
+export const MCP_INTRO = "From the Herdr office layout the person is running. Your task comes from the person; this is how to work with the other agents here.";
+export const MCP_THREADS = [
+  "Threads",
+  ABOUT_LINE,
+  "Read with thread_list and thread_show. thread_new starts a thread you own; its text is the first message, sent to `to`. Post with thread_say: kind is ask, question, answer, status, note or result; a result closes the thread and needs state done, failed or blocked.",
+  `${REACH_LINE} Messages to you arrive in your input as [office thread ID ...] with office-say reply lines; answer with thread_say and that id instead.`,
+  "Mentions in quotes or backticks are ignored; a name that is no live terminal is an error. A mention outside your Talk is delivered but flagged. Text is at most 4000 characters, never cut: longer is an error, or pass split: true.",
+  "The owner gets every reply, so pass work on with a mention; use thread_owner only to hand a thread to the terminal that now runs it.",
+];
+export const MCP_HELPERS = [
+  HELPERS_STEERING[0],
+  HELPERS_STEERING[1],
+  "office_me tells you your Hire switch, helper limit, how much of your tree's budget is left, your Talk, and where each comes from. Ask it before you start helpers or message agents outside your tree.",
+  HELPERS_STEERING[3],
+  HELPERS_STEERING[4],
+];
+export function mcpInstructions() {
+  return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");
+}
+
+// With Settings, Office MCP for new hires, on, the typed hire brief (for a hire
+// the office could not give the server to, which may have it anyway, such as
+// Kiro with a global entry) ends its Threads lines with this one. Not in the skill or in office-say help, which every
+// agent gets whether or not it has the server.
+export const MCP_STEERING = "If you have the herdr-office MCP tools (thread_list, thread_show, thread_new, thread_say, thread_rename, thread_owner), use them for Threads instead of office-say: they check names, kinds and length for you.";
 
 export const fillSay = (line, say) => String(line).split("{say}").join(say);
 

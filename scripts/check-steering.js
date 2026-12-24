@@ -37,6 +37,25 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.equal(shipped, skillMarkdown("~/.config/herdr-app/mods/office/office-say"), "skills/ is in step with steering.js (regenerate with office-say skill)");
 }
 
+// The MCP server's instructions: the same pieces as the brief, with the tools in place of office-say.
+{
+  const { mcpInstructions, MCP_THREADS, MCP_HELPERS, HELPERS_STEERING } = await import("../mods/office/steering.js");
+  const { HELPERS_BRIEF } = await import("../mods/office/brief.js");
+  const text = mcpInstructions();
+  assert.ok(text.length < 2048, `instructions are ${text.length} characters; Kiro keeps 2048`);
+  // Claude Code shows instructions with < escaped as &lt;, so they reach the model byte-exact only without brackets.
+  assert.ok(!/[<>]/.test(text), `no < or > in the instructions: ${(text.match(/.{0,30}[<>].{0,30}/) || [""])[0]}`);
+  for (const l of [...THREADS_STEERING, ...HELPERS_STEERING]) assert.ok(!/[<>]/.test(l), `no < or > in the steering: ${l}`);
+  assert.equal(HELPERS_BRIEF, HELPERS_STEERING, "the brief's Helpers lines are steering.js's");
+  assert.ok(text.includes(THREADS_STEERING[1]), "what Threads are, word for word");
+  assert.ok(THREADS_STEERING.at(-1).startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member."), "the shared reach line");
+  assert.ok(MCP_THREADS.some((l) => l.startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member.")));
+  for (const i of [0, 1, 3, 4]) assert.ok(MCP_HELPERS.includes(HELPERS_STEERING[i]), `helpers line ${i} is shared`);
+  assert.ok(!MCP_HELPERS.includes(HELPERS_STEERING[2]) && /office_me/.test(text), "office_me in place of reading labels with hc get");
+  assert.ok(!text.includes("{say}") && !/office-say (new|say|show)/.test(text), "tools, not office-say commands");
+  for (const w of ["thread_say", "thread_new", "thread_owner", "state done", "quotes or backticks", "flagged", "4000", "split: true"]) assert.ok(text.includes(w), w);
+}
+
 // Health on the card, and who still needs telling.
 {
   const now = 10 * 60 * 1000;

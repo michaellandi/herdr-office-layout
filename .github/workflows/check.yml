@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
       - name: Syntax of every mod file
-        run: for f in mods/*/*.js; do node --check "$f"; done
+        run: for f in mods/*/*.js mods/*/*.mjs; do node --check "$f"; done
       - name: Logic
         run: node --experimental-default-type=module scripts/check-logic.js
       - name: Process allowlist, seats, helpers, looks
@@ -32,3 +32,5 @@ jobs:
         run: node --experimental-default-type=module scripts/check-steering.js
       - name: Approval reader (herdr-office's tests)
         run: node --test scripts/check-ask.js
+      - name: Threads MCP server and office-say (fake hc)
+        run: node --test scripts/check-mcp.js

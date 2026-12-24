@@ -15,7 +15,7 @@ import { shownThread } from "./pick.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
-import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
@@ -26,6 +26,7 @@ import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
+import { MCP_DOC, mcpOn, hireArgv, getsServer } from "./mcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
 import { withResume } from "./resume.js";
 import { descendants } from "./subtree.js";
@@ -1719,7 +1720,8 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
+    // Four group heads, eight rows, three rules: Answers, Hiring, Agents, Folders.
+    const rows = 4 * 24 + 8 * 47 + 3 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -1729,6 +1731,8 @@ export default class Office extends View {
       const on = shared(SEND_DOC) !== true;
       setShared(SEND_DOC, on);
       setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
+    } else if (which === "mcp") {
+      setShared(MCP_DOC, !mcpOn(shared(MCP_DOC)));
     } else {
       setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
     }
@@ -1860,7 +1864,7 @@ export default class Office extends View {
     const tabs = (space?.tabs || []).map((t) => t.id);
     run("tab.new", args);
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
-      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
+      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now(), mcp: mcpOn(shared(MCP_DOC)) }]);
     }
     const labels = this.hireLabels();
     if ((!name && !labels.length) || !space?.id || demoOn()) return;
@@ -1883,7 +1887,7 @@ export default class Office extends View {
       const agent = terminal ? agents().find((a) => a.address === terminal) : null;
       const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
       if (target === "wait") left.push(pending);
-      else if (target) this.sendBrief(target);
+      else if (target) this.sendBrief(target, pending.mcp === true);
     }
     setShared("office.hireBriefs", left);
   }
@@ -1898,9 +1902,10 @@ export default class Office extends View {
 
   // The brief, then the office.briefed label once it was typed, so the card
   // says the agent was told and office-say does not tell it again.
-  async sendBrief(address) {
+  // `mcp`: Office MCP for new hires was on at the hire, so the brief names the thread_ tools.
+  async sendBrief(address, mcp = false) {
     try {
-      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome())) + "\n", true);
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {
       // Not sent: the card keeps saying "not checked".
@@ -2686,13 +2691,17 @@ export default class Office extends View {
     if (!agent || !Array.isArray(agent.run)) return;
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
     // A Claude hire goes through claude-resume (resume.js), so it comes back
-    // into the same session after a Herdr restart.
-    const remote = (space?.machine ?? null) !== null;
-    const args = { argv: withResume(agent.run, { appHome: demoOn() ? "" : appHome(), remote }), focus: true };
+    // into the same session after a Herdr restart. Settings, Office MCP for new
+    // hires: a Claude Code hire here gets the Threads tools (mcp.js), and the
+    // server's instructions instead of the typed brief.
+    const remote = (space?.machine ?? null) !== null || !!spaceMachine(space?.id);
+    const bare = hireArgv(agent, { on: mcpOn(shared(MCP_DOC)), appHome: appHome(), remote });
+    const argv = withResume(bare, { appHome: demoOn() ? "" : appHome(), remote });
+    const args = { argv, focus: true };
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    this.hire(withStartFolder(args, space, shared(START_DOC)), space, true);
+    this.hire(withStartFolder(args, space, shared(START_DOC)), space, !getsServer(agent, bare));
     this.closeHire();
   }
 
@@ -3580,7 +3589,7 @@ export default class Office extends View {
         const made = await this.officeSay(["new", topic, "--from", "you", ...to.flatMap((a) => ["--to", a])]);
         const id = String(made.stdout || "").trim().split("\n").pop().trim();
         if (!/^th-/.test(id)) throw new Error("no thread id came back");
-        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", ...(live ? [] : ["--quiet"])]);
+        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", "--split", ...(live ? [] : ["--quiet"])]);
         this.newForm = null;
         this.mention = null;
         this.sentIn = id;
@@ -3605,7 +3614,8 @@ export default class Office extends View {
     if (!chosen || !text) return;
     const kind = threadState(chosen) === "waiting" ? "answer" : "note";
     const live = shared("office.allowSend") === true;
-    const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
+    // --split: a long message from the person goes as numbered parts, never cut.
+    const args = ["say", chosen.id, kind, text, "--from", "you", "--split", ...(live ? [] : ["--quiet"])];
     this.pending = this.pending.filter((p) => !(p.failed && p.id === chosen.id));
     this.threadNote = live ? "" : "Saved, not delivered (the send prop is off).";
     this.sentIn = chosen.id;

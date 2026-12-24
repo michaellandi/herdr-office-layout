@@ -88,7 +88,7 @@ test("parseStartPath: ~ is the home folder of the machine the path is for", () =
   assert.deepEqual(parseStartPath("~/code", HOME), { path: "/Users/you/code" });
   assert.deepEqual(parseStartPath("~/code", LINUX_HOME), { path: "/home/you/code" });
   assert.deepEqual(parseStartPath("~/code", "/Users/you/"), { path: "/Users/you/code" }, "a trailing slash on home is ignored");
-  assert.deepEqual(parseStartPath("~/../other", HOME), { path: "/Users/other" });
+  assert.deepEqual(parseStartPath("~/../../srv/x", HOME), { path: "/srv/x" }, ".. can climb out of home");
   assert.deepEqual(parseStartPath("~", "/"), { path: "/" }, "home is the root");
 });
 
@@ -188,7 +188,7 @@ test("tildePath: the home folder as ~", () => {
   assert.equal(tildePath("/Users/you/code", HOME), "~/code");
   assert.equal(tildePath("/Users/you", HOME), "~");
   assert.equal(tildePath("/Users/you/", "/Users/you/"), "~/", "trailing slash on the path");
-  assert.equal(tildePath("/Users/younger/code", HOME), "/Users/younger/code", "a longer name is not under home");
+  assert.equal(tildePath("/srv/you-two/code", "/srv/you"), "/srv/you-two/code", "a longer name is not under home");
   assert.equal(tildePath("/tmp/x", HOME), "/tmp/x");
   assert.equal(tildePath("/tmp/x", null), "/tmp/x");
   assert.equal(tildePath("/tmp/x", "/"), "/tmp/x");

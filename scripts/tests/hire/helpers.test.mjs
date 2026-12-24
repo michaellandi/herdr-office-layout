@@ -605,3 +605,28 @@ test("setLimitSource is reset by each office read, so one caller's settings neve
   setLimitSource(undefined);
   await w2.done();
 });
+
+// ---------- the server as a process ----------
+
+test("the server answers helper_list over stdio and exits cleanly when its stdin closes", async () => {
+  const { spawn } = await import("node:child_process");
+  const tree = baseTree();
+  const w = world({ tree });
+  const env = { ...process.env, HC_TERMINAL_ID: "t1" };
+  if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
+  const p = spawn(process.execPath, ["--no-warnings", new URL("../../../mods/office/office-mcp.mjs", import.meta.url).pathname], { env, stdio: ["pipe", "pipe", "inherit"] });
+  let out = "";
+  p.stdout.on("data", (d) => { out += d; });
+  const exited = new Promise((r) => p.on("exit", (c, sig) => r({ c, sig })));
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "helper_list", arguments: {} } }) + "\n");
+  await until(() => out.split("\n").filter(Boolean).length >= 2, 8000);
+  p.stdin.end();
+  const timer = setTimeout(() => p.kill(), 5000);
+  const r = await exited;
+  clearTimeout(timer);
+  assert.deepEqual(r, { c: 0, sig: null }, "EOF on stdin ends the server");
+  const replies = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(replies[1].result.structuredContent.count, 2);
+  await w.done();
+});

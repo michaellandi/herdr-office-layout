@@ -1035,6 +1035,30 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.ok(withMcp.includes(MCP_STEERING) && !THREADS_STEERING.includes(MCP_STEERING), "from steering.js, and not in the skill or help");
 }
 
+// hire.js: what can be hired, which agent a program is, and the plan the floor and helper_hire share.
+{
+  const { launchable, agentFor, hirePlan } = await import("../mods/office/hire.js");
+  const cat = [
+    { key: "kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true },
+    { key: "claude", run: ["claude"], match: ["claude-code"], installed: true },
+    { key: "codex", run: ["codex", "--no-daemon"], installed: false },
+    { key: "odd", installed: true },
+  ];
+  assert.deepEqual(launchable(cat).map((a) => a.key), ["kiro", "claude"], "installed, with a command");
+  assert.equal(agentFor(cat, ["aim", "sandbox", "--client", "kiro-cli", "chat"]).key, "kiro", "found in the foreground argv");
+  assert.equal(agentFor(cat, ["/usr/local/bin/claude"]).key, "claude");
+  assert.equal(agentFor(cat, ["codex"]), null, "not installed");
+  assert.equal(agentFor(null, ["kiro-cli"]), null);
+  const sp = { spaces: { sp1: "/work/harbor" }, default: "/work" };
+  assert.equal(hirePlan(cat[0], { space: { id: "sp1", machine: null }, startPaths: sp }).folder, "/work/harbor", "the space's own folder first");
+  assert.equal(hirePlan(cat[0], { space: { id: "sp2", machine: null }, startPaths: sp }).folder, "/work", "then this computer's default");
+  assert.equal(hirePlan(cat[0], { space: { id: "studio/sp2", machine: "studio" }, startPaths: sp }).folder, null, "a remote space: not this computer's default");
+  assert.deepEqual(hirePlan(cat[0], { mcp: true, appHome: "/h", space: { id: "sp1" } }).argv, ["kiro-cli"]);
+  const c = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp1" } });
+  assert.ok(c.gets && c.argv.length === 3);
+  assert.ok(!hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } }).gets, "no server for a hire on another machine");
+}
+
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
 {
   const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");

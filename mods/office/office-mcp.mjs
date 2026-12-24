@@ -4,14 +4,19 @@
 // code (office-core.mjs), without the shell: no heredocs or quoting, and a
 // message that cannot be posted as written is an error, never quietly changed.
 //
-//   office_me    thread_list    thread_show    thread_new    thread_say    thread_rename    thread_owner
+//   office_me    helper_hire    helper_list    helper_done
+//   thread_list    thread_show    thread_new    thread_say    thread_rename    thread_owner
+//
+// It works on this computer only: office-core talks to this computer's Herdr
+// core and never passes `on`; agents on another machine use office-say there,
+// and their Threads stay on that machine.
 //
 // Start it with "office-say mcp" (the launcher finds node and hc). Who is
 // speaking comes from the environment, never from an argument:
 // HC_TERMINAL_ID (Herdr sets it in every terminal). HERDR_THREAD, when set,
 // is the thread to use when a tool is given no id. HC_SESSION and HC_BIN pass
-// through to hc as for office-say. Threads tools are thread_*, the caller's
-// own setup is office_me, so other families (artifact_*) can sit beside them later.
+// through to hc as for office-say. Threads tools are thread_*, helpers helper_*,
+// the caller's own setup is office_me, so other families (artifact_*) can sit beside them later.
 
 import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -20,6 +25,7 @@ import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } fro
 import { OfficeError, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
 import { mcpInstructions } from "./steering.js";
 import { officeMe } from "./office-me.mjs";
+import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
 export const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TOPIC = 200;
@@ -38,9 +44,40 @@ const idProp = str("Thread id such as th-abc123. Optional when HERDR_THREAD is s
 export const TOOLS = [
   {
     name: "office_me",
-    description: "Your own setup in this office, as your card shows it: address, name, machine, space, desk and parent; your Hire switch and helper limit, your tree's budget used and left, your Talk, and where each comes from; your labels; whether the person's answers are typed for you; the threads you are in. Read only. A helper with no office.root label gets `unknown` (promoted or not cannot be told) and no switches.",
+    description: "Your own setup in this office, as your card shows it: address, name, machine, space, desk and parent; your Hire switch and helper limit, your tree's budget used and left, your Talk, and where each comes from; your labels; whether the person's answers are typed for you; the threads you are in. Read only. A helper with no office.root label gets `unknown` (promoted or not cannot be told) and no switches. This computer only: agents on another machine use office-say there, and their Threads stay on that machine.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
+  },
+  {
+    name: "helper_hire",
+    description: "Start a helper agent under you, as the office's + Hire does: the agent's own settings, no trust flags, in your space's start folder. Checks your Hire switch and your tree's budget first and refuses with the reason. The task is typed in once the helper is idle. Returns its address, name and the budget left. This computer only: an agent on another machine is refused and uses office-say and hc there.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: str("A short handle for the helper: 1 to 32 of a-z, 0-9, - and _, unique among live terminals.", { pattern: "^[a-z0-9_-]{1,32}$" }),
+        task: str("Its first prompt: an exact scope (what to do, which files, what to leave alone) and how to report back.", { minLength: 1 }),
+        agent: str("Which agent to start, by the office's agent key (such as kiro or claude). Default: the same CLI you are."),
+      },
+      required: ["name", "task"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "helper_list",
+    description: "Your own helpers, and theirs, with status, how long, and whether each is over your tree's budget or not allowed. Read only. This computer only.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "helper_done",
+    description: "End one of your helpers (any depth below you) and remove it; its own helpers end with it. Refuses anything outside your tree. This computer only.",
+    inputSchema: {
+      type: "object",
+      properties: { address: str("The helper's address (such as t9) or name.", { minLength: 1 }) },
+      required: ["address"],
+      additionalProperties: false,
+    },
+    annotations: { destructiveHint: true },
   },
   {
     name: "thread_list",
@@ -177,6 +214,18 @@ const flagged = (flags) => (flags.length ? { flags, warning: "delivered, but fla
 const HANDLERS = {
   office_me(_args, env) {
     return officeMe(speaker(env));
+  },
+
+  helper_hire(args, env) {
+    return helperHire(speaker(env), args);
+  },
+
+  helper_list(_args, env) {
+    return helperList(speaker(env));
+  },
+
+  helper_done(args, env) {
+    return helperDone(speaker(env), args);
   },
 
   thread_list(args) {

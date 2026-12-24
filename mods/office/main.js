@@ -15,7 +15,7 @@ import { shownThread } from "./pick.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
-import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./startpath.js";
+import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
@@ -26,9 +26,9 @@ import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefTarget } from "./brief.js";
-import { MCP_DOC, mcpOn, hireArgv, getsServer } from "./mcp.js";
+import { MCP_DOC, mcpOn } from "./mcp.js";
+import { hirePlan } from "./hire.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
-import { withResume } from "./resume.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -2690,18 +2690,17 @@ export default class Office extends View {
   pickAgent(agent) {
     if (!agent || !Array.isArray(agent.run)) return;
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
-    // A Claude hire goes through claude-resume (resume.js), so it comes back
-    // into the same session after a Herdr restart. Settings, Office MCP for new
-    // hires: a Claude Code hire here gets the Threads tools (mcp.js), and the
-    // server's instructions instead of the typed brief.
-    const remote = (space?.machine ?? null) !== null || !!spaceMachine(space?.id);
-    const bare = hireArgv(agent, { on: mcpOn(shared(MCP_DOC)), appHome: appHome(), remote });
-    const argv = withResume(bare, { appHome: demoOn() ? "" : appHome(), remote });
-    const args = { argv, focus: true };
+    // The argv and folder come from hire.js, shared with the MCP server's helper_hire: a Claude
+    // hire goes through claude-resume (resume.js), so it comes back into the same session after a
+    // Herdr restart; with Settings, Office MCP for new hires, it also gets the Threads tools
+    // (mcp.js), and the server's instructions instead of the typed brief.
+    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC) });
+    const args = { argv: plan.argv, focus: true };
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    this.hire(withStartFolder(args, space, shared(START_DOC)), space, !getsServer(agent, bare));
+    if (plan.folder) args.folder = plan.folder;
+    this.hire(args, space, !plan.gets);
     this.closeHire();
   }
 

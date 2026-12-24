@@ -2,13 +2,20 @@
 // A stand-in for `hc`, for the Threads checks that run without Herdr.
 // FAKE_HC_DIR holds docs.json (name -> {value, version}) and sent.log (one JSON
 // line per `hc send`); FAKE_HC_TERMINALS is JSON: { "t1": { "name": "alice", "parent": "t9", "labels": {...}, "created": 1, "where": "space / tab" }, ... }.
-// Understands `connect` (doc.get, doc.set with the version check), `ls --json`, `get <t> --json`, `label`, `--version` and `send`.
+// Understands `connect` (doc.get, doc.set with the version check), `ls --json`, `get <t> --json`, `label`,
+// `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `--version` and `send`.
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
 
 const dir = process.env.FAKE_HC_DIR;
 const docsFile = `${dir}/docs.json`;
 const docs = () => (existsSync(docsFile) ? JSON.parse(readFileSync(docsFile, "utf8")) : {});
-const terminals = JSON.parse(process.env.FAKE_HC_TERMINALS || "{}");
+// Terminals from the environment, plus what run, kill and rm changed (terminals.json):
+// an entry there overrides, and null means removed.
+const termFile = `${dir}/terminals.json`;
+const changed = () => (existsSync(termFile) ? JSON.parse(readFileSync(termFile, "utf8")) : {});
+const terminals = Object.fromEntries(Object.entries({ ...JSON.parse(process.env.FAKE_HC_TERMINALS || "{}"), ...changed() }).filter(([, t]) => t));
+const change = (address, t) => writeFileSync(termFile, JSON.stringify({ ...changed(), [address]: t }));
+const live = (t) => (t.state || "live") === "live";
 const [cmd, ...rest] = process.argv.slice(2);
 
 if (cmd === "connect") {
@@ -36,10 +43,39 @@ if (cmd === "connect") {
     process.exit(3);
   }
   const [address, t] = hit;
+  if (!live(t)) {
+    console.log(JSON.stringify({ address, name: t.name, parent: t.parent, state: t.state }));
+    process.exit(0);
+  }
   const set = existsSync(`${dir}/labels.json`) ? JSON.parse(readFileSync(`${dir}/labels.json`, "utf8"))[address] || {} : {};
-  console.log(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
+  console.log(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", status: t.status, agent: t.agent, cwd: t.cwd, foreground: t.argv ? { argv: t.argv } : undefined, created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
 } else if (cmd === "ls") {
-  console.log(JSON.stringify({ terminals: Object.entries(terminals).map(([address, t]) => ({ address, name: t.name, parent: t.parent, state: "live", where: t.where || "space / tab" })) }));
+  console.log(JSON.stringify({ terminals: Object.entries(terminals).filter(([, t]) => live(t)).map(([address, t]) => ({ address, name: t.name, parent: t.parent, state: "live", agent: t.agent, status: t.status, where: t.where || "space / tab" })) }));
+} else if (cmd === "run") {
+  // run --bg --name N --parent P [--cwd C] -- argv...: logged to runs.log, and a live idle terminal appears.
+  const at = rest.indexOf("--");
+  const opts = rest.slice(0, at);
+  const opt = (k) => (opts.includes(k) ? opts[opts.indexOf(k) + 1] : undefined);
+  const address = `t${100 + Object.keys(terminals).length}`;
+  appendFileSync(`${dir}/runs.log`, JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), cwd: opt("--cwd"), argv: rest.slice(at + 1) }) + "\n");
+  change(address, { name: opt("--name"), parent: opt("--parent"), labels: {}, created: Date.now(), status: "idle", agent: rest[at + 1] });
+  console.log(JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), state: "live" }));
+} else if (cmd === "kill") {
+  // A kill ends the terminal and, as hc does by default, every live terminal below it.
+  const gone = new Set([rest[0]]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [a, t] of Object.entries(terminals)) if (!gone.has(a) && gone.has(t.parent) && t.outlive !== true) { gone.add(a); grew = true; }
+  }
+  for (const a of gone) if (terminals[a]) change(a, { ...terminals[a], state: "finished" });
+  appendFileSync(`${dir}/kills.log`, rest[0] + "\n");
+} else if (cmd === "rm") {
+  const t = terminals[rest[0]];
+  if (!t || live(t)) {
+    console.error(JSON.stringify({ error: { kind: t ? "live" : "not_found" } }));
+    process.exit(3);
+  }
+  change(rest[0], null);
 } else if (cmd === "label") {
   // Labels a test set on a terminal, kept beside the documents: labels.json.
   const file = `${dir}/labels.json`;

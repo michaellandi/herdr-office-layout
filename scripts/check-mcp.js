@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { mcpInstructions } from '../mods/office/steering.js';
 import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
+import { hirePlan } from '../mods/office/hire.js';
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const SERVER = here('../mods/office/office-mcp.mjs');
@@ -97,10 +98,12 @@ test('ping, unknown methods, notifications and bad JSON', async () => {
   c.close();
 });
 
-test('tools/list: office_me and the six thread_ tools, with object schemas', async () => {
+test('tools/list: office_me, the helper_ tools and the six thread_ tools, with object schemas', async () => {
   const c = client('t1');
   const { tools } = (await c.request('tools/list')).result;
-  assert.deepEqual(tools.map((t) => t.name), ['office_me', 'thread_list', 'thread_show', 'thread_new', 'thread_say', 'thread_rename', 'thread_owner']);
+  assert.deepEqual(tools.map((t) => t.name), ['office_me', 'helper_hire', 'helper_list', 'helper_done', 'thread_list', 'thread_show', 'thread_new', 'thread_say', 'thread_rename', 'thread_owner']);
+  const hire = tools.find((t) => t.name === 'helper_hire');
+  assert.ok(!('argv' in hire.inputSchema.properties) && hire.inputSchema.additionalProperties === false, 'no raw argv');
   for (const t of tools) {
     assert.equal(t.inputSchema.type, 'object');
     assert.ok(t.description.length > 20);
@@ -308,6 +311,100 @@ test('office_me: the same switches and budget as the card (effectiveAll, treeBud
   assert.ok(!('unknown' in me) && !('unknown' in dm), 'labelled terminals have no such note');
   assert.equal(readFileSync(`${own}/docs.json`, 'utf8'), before, 'no document written');
   assert.ok(!existsSync(`${own}/labels.json`) && !existsSync(`${own}/sent.log`), 'no label written, nothing sent');
+  rmSync(own, { recursive: true, force: true });
+});
+
+test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and the subtree guard', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-helpers-`);
+  // ada is a desk whose card allows 4 helpers; ben (Kiro) and eve are two of them. ivy is a desk with Hire off; eve has no office.root.
+  const tree = {
+    t1: { name: 'ada', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 1 },
+    t2: { name: 'ben', parent: 't1', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 2, agent: 'kiro-cli', cwd: '/home/ben', argv: ['kiro-cli', 'chat'] },
+    t5: { name: 'eve', parent: 't1', labels: {}, created: 5 },
+    t9: { name: 'ivy', labels: { 'office.root': 't9' }, created: 9, agent: 'kiro-cli' },
+  };
+  const grants = { t1: { created: 1, hire: 'helpers', max: 4, talk: 'family' }, t9: { created: 9, hire: 'off', max: 3, talk: 'family' } };
+  const catalog = [
+    { key: 'kiro', name: 'Kiro', run: ['kiro-cli'], match: ['kiro-cli'], installed: true },
+    { key: 'claude', name: 'Claude Code', run: ['claude'], match: ['claude-code'], installed: true },
+    { key: 'codex', name: 'Codex', run: ['codex', '--no-daemon'], installed: false },
+  ];
+  const startPaths = { spaces: { sp1: '/work/harbor' } };
+  const docs = { 'office.grants': grants, 'office.catalog': catalog, 'office.mcpHires': true, 'office.startPaths': startPaths };
+  writeFileSync(`${own}/docs.json`, JSON.stringify(Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, { value: v, version: 1 }]))));
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '5000' };
+  const opened = [];
+  const as = (who) => { const c = client(who, env); opened.push(c); return c; };
+  const runs = () => (existsSync(`${own}/runs.log`) ? readFileSync(`${own}/runs.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  const sends = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const err = async (c, tool, args, code) => {
+    const r = await c.call(tool, args);
+    assert.ok(r.isError, `${tool} ${JSON.stringify(args)} should be refused`);
+    assert.equal(data(r).error.code, code, r.content[0].text);
+    return r.content[0].text;
+  };
+  const ben = as('t2');
+  const space = { id: 'sp1', machine: null };
+  // A Claude hire with Office MCP on: the same argv and folder as the floor's + Hire (hire.js hirePlan).
+  const c1 = await ben.call('helper_hire', { name: 'rev-c', task: 'Review src/cache.ts. Report in a thread.', agent: 'claude' });
+  assert.ok(!c1.isError, JSON.stringify(c1));
+  const plan = hirePlan(catalog[1], { mcp: true, appHome: '/h/app', space, startPaths });
+  assert.deepEqual(runs()[0].argv, plan.argv, 'the floor\'s argv');
+  assert.ok(plan.argv.some((a) => a.startsWith('--mcp-config=')) && plan.gets, 'a Claude hire gets the server');
+  assert.ok(!runs()[0].argv.some((a) => /trust/.test(a)), 'no trust flags');
+  assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the space\'s start folder');
+  assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
+  assert.equal(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address]['office.root'], 't1', 'labelled with its desk');
+  await err(ben, 'helper_hire', { name: 'rev-c', task: 'again', agent: 'claude' }, 'name_taken');
+  await err(ben, 'helper_hire', { name: 'Bad Name', task: 'x' }, 'bad_input');
+  await err(ben, 'helper_hire', { name: 'ok', task: '  ' }, 'bad_input');
+  assert.match(await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'codex' }, 'bad_agent'), /kiro, claude/, 'only installed agents');
+  await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'sh -c rm' }, 'bad_agent');
+  await err(ben, 'helper_hire', { name: 'raw', task: 'x', argv: ['sh', '-c', 'id'] }, 'bad_input');
+  // The default agent is the caller's own CLI.
+  const k1 = await ben.call('helper_hire', { name: 'fix-a', task: 'Fix the flaky login test.' });
+  assert.ok(!k1.isError, JSON.stringify(k1));
+  assert.deepEqual(runs()[1].argv, hirePlan(catalog[0], { mcp: true, appHome: '/h/app', space, startPaths }).argv);
+  assert.deepEqual(runs()[1].argv, ['kiro-cli'], 'Kiro: the catalog command as is');
+  assert.equal(data(k1).budget_left, 0);
+  assert.match(await err(ben, 'helper_hire', { name: 'more', task: 'x' }, 'no_budget'), /4 of 4/);
+  const ivy = as('t9');
+  await err(ivy, 'helper_hire', { name: 'h', task: 'x' }, 'hire_off');
+  const eve = as('t5');
+  await err(eve, 'helper_hire', { name: 'h', task: 'x' }, 'refused');
+  // The task is typed in once the helper is idle.
+  for (let i = 0; i < 100 && sends().length < 2; i += 1) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(sends().map((x) => [x.to, x.text]).sort(), [[data(c1).address, 'Review src/cache.ts. Report in a thread.\n'], [data(k1).address, 'Fix the flaky login test.\n']].sort());
+  // helper_list: the caller's own subtree.
+  const l = data(await ben.call('helper_list', {}));
+  assert.deepEqual(l.helpers.map((h) => h.name).sort(), ['fix-a', 'rev-c']);
+  assert.ok(l.helpers.every((h) => h.parent === 'ben' && h.depth === 1 && h.status === 'idle' && !h.flag));
+  assert.deepEqual(l.budget, { used: 4, limit: 4, left: 0 });
+  // A remote caller (an address with a machine) is refused: the server only works on this computer.
+  const far = client('studio/t3', { ...env, FAKE_HC_TERMINALS: JSON.stringify({ ...tree, 'studio/t3': { name: 'far', labels: { 'office.root': 'studio/t3' }, created: 3 } }) });
+  assert.match(await err(far, 'helper_hire', { name: 'h', task: 'x' }, 'remote'), /this computer only/);
+  far.close();
+  // The person lowers the limit to 3: the newest helper is over, as on the card.
+  const dj = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));
+  dj['office.grants'].value.t1.max = 3;
+  writeFileSync(`${own}/docs.json`, JSON.stringify(dj));
+  const al = data(await as('t1').call('helper_list', {}));
+  assert.deepEqual(al.helpers.map((h) => [h.name, h.depth]).sort(), [['ben', 1], ['eve', 1], ['fix-a', 2], ['rev-c', 2]], 'theirs too');
+  assert.deepEqual(al.helpers.filter((h) => h.flag).map((h) => [h.name, h.flag]), [['fix-a', 'over_budget']], 'four of three: the newest is flagged');
+  // helper_done: only below the caller.
+  await err(ben, 'helper_done', { address: 't1' }, 'not_yours');
+  await err(ben, 'helper_done', { address: 't2' }, 'not_yours');
+  await err(ben, 'helper_done', { address: 't9' }, 'not_yours');
+  await err(ivy, 'helper_done', { address: data(k1).address }, 'not_yours');
+  const d1 = data(await ben.call('helper_done', { address: 'fix-a' }));
+  assert.deepEqual(d1.removed, [data(k1).address]);
+  assert.match(d1.note, /no helpers of its own/);
+  // Ending ben from ada takes ben's own helper with it.
+  const d2 = data(await as('t1').call('helper_done', { address: 't2' }));
+  assert.deepEqual(d2.removed.sort(), ['t2', data(c1).address].sort());
+  assert.match(d2.note, /ended with it and were removed/);
+  assert.deepEqual(readFileSync(`${own}/kills.log`, 'utf8').trim().split('\n'), [data(k1).address, 't2'], 'only what was asked');
+  for (const c of opened) c.close();
   rmSync(own, { recursive: true, force: true });
 });
 

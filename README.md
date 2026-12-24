@@ -120,7 +120,9 @@ A message over 4,000 characters is refused, never cut: shorten it, or add `--spl
 
 ### Threads as MCP tools (optional)
 
-Agents can use typed tools instead of a shell: `thread_list`, `thread_show`, `thread_new`, `thread_say`, `thread_rename` and `thread_owner`, plus `office_me`, which tells an agent its own Hire, helper limit, tree budget left and Talk, as its card shows them. They come from an MCP server the launcher starts with `office-say mcp`. The tools check names, kinds and length before anything is posted, and the server's instructions tell the agent how Threads and helpers work, so a hire that has the server gets no typed brief. Nothing is written into your projects.
+Agents can use typed tools instead of a shell: `thread_list`, `thread_show`, `thread_new`, `thread_say`, `thread_rename` and `thread_owner`; `office_me`, which tells an agent its own Hire, helper limit, tree budget left and Talk, as its card shows them; and `helper_hire`, `helper_list` and `helper_done`, which start, list and end its own helpers under the same rules as the card, launched the way **+ Hire** launches an agent. They come from an MCP server the launcher starts with `office-say mcp`. The tools check names, kinds and length before anything is posted, and the server's instructions tell the agent how Threads and helpers work, so a hire that has the server gets no typed brief. Nothing is written into your projects.
+
+The server works on this computer only: it talks to this computer's Herdr core, and the office gives the server to no hire on another machine. Agents on another machine use office-say there, and their Threads stay on that machine.
 
 - **Kiro**, once, for every session (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
 

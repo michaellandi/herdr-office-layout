@@ -1,0 +1,43 @@
+// Run detached by helper_hire (office-helpers.mjs): types a new helper's task
+// in once it is idle, the way the floor sends the hire brief: briefTarget
+// (brief.js) decides when, deliver (send.js) types it with hc send. Gives up,
+// sending nothing, if the helper is not idle within BRIEF_WAIT_MS (90 s), as
+// the brief does. Args: the helper's address; the task is in OFFICE_HIRE_TASK.
+
+import { spawnSync } from "node:child_process";
+import { HC } from "./office-core.mjs";
+import { briefTarget, BRIEF_WAIT_MS } from "./brief.js";
+import { deliver } from "./send.js";
+
+const address = process.argv[2];
+const task = process.env.OFFICE_HIRE_TASK || "";
+const wait = Number(process.env.OFFICE_HIRE_WAIT_MS) || BRIEF_WAIT_MS;
+const pending = { at: Date.now() - (BRIEF_WAIT_MS - wait) };
+const hc = async (args) => {
+  const r = spawnSync(HC, args, { encoding: "utf8", timeout: 70000 });
+  return { code: r.status };
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+if (address && task) {
+  for (;;) {
+    const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+    let d = null;
+    try {
+      d = JSON.parse(r.stdout);
+    } catch {
+      d = null;
+    }
+    if (!d || d.state !== "live") break;
+    const status = d.status && typeof d.status === "object" ? d.status.state : d.status;
+    const target = briefTarget(pending, Date.now(), { terminal: address, status });
+    if (target === "wait") {
+      await sleep(1500);
+      continue;
+    }
+    // The helper's own parent asked for it, so this is not the person's
+    // Answer for me switch: an agent may always hc send its own helpers.
+    if (target) await deliver(hc, target, `${task}\n`, true);
+    break;
+  }
+}

@@ -92,6 +92,8 @@ export const SAFE = [
   "someone@example.com",
   "12345+someone@users.noreply.github.com",
   "@docs and @api-2 are mentions",
+  "git@github.com:someone/harbor.git",
+  "ssh://git@github.com/someone/harbor",
   "import x from '@scope/pkg'",
   "AKIA is just a word here",
   "ghp_ too short",

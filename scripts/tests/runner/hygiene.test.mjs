@@ -22,6 +22,8 @@ const HOME_RE = /(?<![\w$}~./\\-])(\/(?:Users|home)\/)([A-Za-z0-9._-]+)/g;
 const WIN_HOME_RE = /\b[A-Za-z]:\\\\?Users\\\\?([^\\\s"'`]+)/g;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
 const EMAIL_OK = (domain) => /^(?:.+\.)?example\.com$/i.test(domain) || /^(?:users\.)?noreply\.github\.com$/i.test(domain);
+// GitHub's shared SSH user, as in a remote URL (git@github.com:owner/repo.git): no one's email.
+const NOT_EMAIL = ["git@github.com"];
 const KEY_RES = [
   ["AWS access key id", /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[A-Z0-9]{16}\b/g],
   ["AWS secret key", /aws_secret_access_key\s*[=:]\s*["']?[A-Za-z0-9/+]{40}\b/gi],
@@ -57,7 +59,7 @@ export function scanText(text) {
     const name = m[1].replace(/\.+$/, "");
     if (name && name !== "you") out.push({ kind: "home path", match: m[0].replace(/\.+$/, ""), line: lineOf(m.index) });
   }
-  for (const m of text.matchAll(EMAIL_RE)) if (!EMAIL_OK(m[1])) out.push({ kind: "email", match: m[0], line: lineOf(m.index) });
+  for (const m of text.matchAll(EMAIL_RE)) if (!EMAIL_OK(m[1]) && !NOT_EMAIL.includes(m[0].toLowerCase())) out.push({ kind: "email", match: m[0], line: lineOf(m.index) });
   for (const [kind, re] of KEY_RES) for (const m of text.matchAll(re)) out.push({ kind, match: m[0].slice(0, 12) + "…", line: lineOf(m.index) });
   return out;
 }
@@ -114,6 +116,7 @@ test("the scanner catches every shape it is for", () => {
 test("the scanner leaves look-alikes alone", () => {
   for (const text of SAFE) assert.deepEqual(scanText(text), [], text);
   assert.deepEqual(scanText(""), []);
+  assert.equal(scanText("zed" + "@github.com").length, 1, "only GitHub's SSH user is not an email, not every address there");
 });
 
 test("a home path is caught by name, not by prefix", () => {

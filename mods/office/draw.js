@@ -19,7 +19,7 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce } from "./permissions.js";
+import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
 import { withShells, personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
@@ -1577,13 +1577,11 @@ function bubble(person) {
 // the status is still there at a glance without a separate label.
 const FOCUS = "#e0a15a";
 
-// A small mark after the name for what the agent may do: + hire, ⇄ talk,
-// and ? when its labels give it more than the card set.
+// A small mark after the name: ? when its labels give it more than the card
+// set (nameMark). Hire and Talk live in the card's permissions section.
 function permMarks(view, address) {
-  if (!view || typeof view.permsOf !== "function") return "";
-  const p = view.permsOf(address);
-  const outside = typeof view.permsOutside === "function" && view.permsOutside(address).length > 0;
-  return `${p.hire !== "off" ? " +" : ""}${p.talk !== "off" ? " ⇄" : ""}${outside ? " ?" : ""}`;
+  if (!view || typeof view.permsOutside !== "function") return "";
+  return nameMark(view.permsOutside(address));
 }
 
 // `room`: in the lounge, how wide the tag may be before it reaches the

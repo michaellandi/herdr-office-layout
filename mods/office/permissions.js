@@ -596,3 +596,11 @@ export function inForce(perms, enforce) {
     : "Talking: allowed (messages cannot be watched).";
   return `${hire} ${talk}`;
 }
+
+// The mark after an agent's name on the floor: " ?" when its labels give it
+// more than its card set (`outside`, the grants from permsOutside), else
+// nothing. Hire and Talk are on for almost every agent by default, so they
+// are shown only in the card's permissions section, not by the name.
+export function nameMark(outside) {
+  return Array.isArray(outside) && outside.length > 0 ? " ?" : "";
+}

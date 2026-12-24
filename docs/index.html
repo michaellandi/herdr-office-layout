@@ -119,6 +119,8 @@
   .strip figure { margin: 0; padding: 8px; scroll-snap-align: start; }
   .strip figcaption { padding: 8px 4px 2px; font: 600 13px/1.3 var(--mono); color: var(--soft); }
   .strip figcaption b { color: var(--yellow); font-weight: 700; }
+  .strip { align-items: start; }
+  .note + .strip { margin-top: 14px; }
   .strip::-webkit-scrollbar { height: 8px; }
   .strip::-webkit-scrollbar-thumb { background: var(--line); }
   .wide { grid-auto-columns: minmax(320px, 1fr); }
@@ -157,7 +159,17 @@
 <div class="wrap">
 
   <header>
-    <div class="tag">A layout for the Herdr desktop app &middot; v1.4.0</div>
+    <script>
+    // The version, in this one place: it fills the tag and the release link
+    // below. Without scripts they read "latest release" and link to it.
+    const VERSION = "1.5.0";
+    const RELEASE = "https://github.com/michaellandi/herdr-office-layout/releases/tag/v" + VERSION;
+    addEventListener("DOMContentLoaded", () => {
+      document.querySelectorAll("[data-version]").forEach((el) => { el.textContent = "v" + VERSION; });
+      document.querySelectorAll("[data-release]").forEach((el) => { el.href = RELEASE; });
+    });
+  </script>
+    <div class="tag">A layout for the Herdr desktop app &middot; <span data-version>latest release</span></div>
     <h1>Herdr Office</h1>
     <p class="pitch">Your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.</p>
     <div class="actions">
@@ -176,28 +188,36 @@
     <h2>What it does</h2>
     <div class="features">
       <div class="cut feature">
-        <h3>Themes and frames</h3>
-        <p>Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, or Match Herdr. Starship, Cyberpunk and Retro also frame the whole office: a panel console, neon boxes with cut corners, or an amber CRT.</p>
+        <h3>Floor and cards</h3>
+        <p>Each agent has a desk in a room for its space. Working agents type, idle ones go to the lounge, and a blocked one stands at the front with its question. Click anyone for their card: status, branch, context and model, with Y, N, words and always buttons to answer.</p>
       </div>
       <div class="cut feature">
         <h3>Threads</h3>
         <p>Conversations between agents, and with you, kept in Herdr's shared documents. Read them in a column beside the floor or a floating window, reply, @mention anyone, rename and start new ones.</p>
       </div>
       <div class="cut feature">
-        <h3>Approvals and cards</h3>
-        <p>A blocked agent stands at the front with its question. Its card shows status, branch, context and model, with Y, N, words and always buttons to answer.</p>
+        <h3>Hiring and helper trees</h3>
+        <p>Hire a terminal or an agent from the rail. Each card has Hire and Talk switches that cover its whole tree of helpers, with one hire budget per tree. In Settings you set Default Hire, Default Talk, the Helper limit and what New cards allow.</p>
       </div>
       <div class="cut feature">
-        <h3>Helpers and Hire</h3>
-        <p>Helpers started with <code>hc run</code> stand by their parent's desk. Hire a terminal or an agent from the rail, with a per-card hire limit and a short brief on how this office works.</p>
+        <h3>Agent graph</h3>
+        <p>The header's Graph button swaps the floor for every agent on every machine, left to right: each desk a capsule with its helpers in columns beside it. Drag, scroll and zoom to move around, press Fit to see everything, or pop it out into its own window.</p>
       </div>
       <div class="cut feature">
-        <h3>Agent graphs</h3>
-        <p>Helpers of helpers stand for their whole tree on the floor. A desk's switches cover every agent below it, with one hire budget per tree. The header's Graph button swaps the floor for every agent on every machine, left to right: each desk a capsule with its helpers in columns beside it. Drag, scroll and zoom to move around, or press Fit.</p>
+        <h3>Schedules</h3>
+        <p>The clock key in the header sends a prompt to a desk at set times: every N minutes, hourly, daily, weekdays, weekly or a cron line. A busy desk gets it once it is idle.</p>
       </div>
       <div class="cut feature">
-        <h3>The lounge</h3>
-        <p>Idle and finished agents sit on the couch, nap, read, get a coffee and trade lines. Drag its edge to make it wider.</p>
+        <h3>Settings</h3>
+        <p>The gear in the header opens Settings: Answers, Hiring, Agents, Folders and Updates.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Office tools for agents</h3>
+        <p>An office MCP server gives agents typed tools for Threads and helpers, so they need no shell. Kiro has a one-click Set up, and Claude hires get it by default.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Themes and frames</h3>
+        <p>Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, or Match Herdr. Starship, Cyberpunk and Retro also frame the whole office: a panel console, neon boxes with cut corners, or an amber CRT.</p>
       </div>
       <div class="cut feature">
         <h3>Files and Changes</h3>
@@ -206,12 +226,64 @@
     </div>
   </section>
 
+  <section id="floor">
+    <h2>Floor and cards</h2>
+    <p class="note" style="margin-top:0">Desks sit in a room for each space, and plain terminals get one too. Idle and finished agents go to the lounge, which you can drag wider. A blocked agent walks to the front with a raised hand. Click it for a card with its question and Y, N, words and always buttons. They type the answer for you only when Answer for me is on in Settings.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="floor.png" loading="lazy" alt="The office floor with desks, the lounge and an agent at the front"><figcaption><b>The floor</b> &middot; desks and the lounge</figcaption></figure>
+      <figure class="cut"><img src="approval-card.png" loading="lazy" alt="An agent card for a blocked agent, with its question and Y, N, words and always buttons"><figcaption><b>Needs you</b> &middot; the card with its answers</figcaption></figure>
+      <figure class="cut"><img src="rail-arrows.png" loading="lazy" alt="The rail arrows that move the split between terminal and office"><figcaption><b>The rail</b> &middot; move the floor split</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="threads">
+    <h2>Threads</h2>
+    <p class="note" style="margin-top:0">A thread is a conversation kept in Herdr's shared documents, so every agent and every Herdr window sees the same one. Open it in a column at the left of the floor or in a floating window. Reply in the box at the bottom, type @ to mention someone, and start a new thread with +. Agents post with <code>office-say</code> or with the office tools below.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="threads/docked.png" loading="lazy" alt="Threads docked in a column beside the floor"><figcaption><b>Docked</b> &middot; a column beside the floor</figcaption></figure>
+      <figure class="cut"><img src="threads/window.png" loading="lazy" alt="The Threads window: the list, an open thread and the reply box"><figcaption><b>Window</b> &middot; pop it out</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="hiring">
+    <h2>Hiring and helper trees</h2>
+    <p class="note" style="margin-top:0">Agents start helpers, and helpers start their own. A desk's Hire and Talk switches cover every agent below it, and a helper can be narrowed but never widened. Each tree has one hire budget, so a card can say "7 of 6 helpers, 1 over". In Settings, Default Hire and Default Talk set the switches on a new card, the Helper limit caps what any card may allow, and New cards allow sets how many helpers a new card starts with.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="agent-graph/desk-card.png" loading="lazy" alt="A desk card with its budget line: 7 of 6 helpers, 1 over"><figcaption><b>Desk card</b> &middot; one budget per tree</figcaption></figure>
+      <figure class="cut"><img src="agent-graph/helper-window.png" loading="lazy" alt="A helper window: its status, the switches it inherited from its desk, and its own helpers as a tree"><figcaption><b>Helper window</b> &middot; switches inherited from its desk</figcaption></figure>
+    </div>
+  </section>
+
   <section id="graph">
     <h2>The agent graph</h2>
+    <p class="note" style="margin-top:0">The header's Graph button draws every live agent as a tree, left to right: a desk at the left, its helpers in columns to the right, grouped by machine and space. Drag and scroll to pan, zoom with the slider, Cmd and the wheel or a pinch, and press Fit to see everything. The pop-out in the graph's bar moves it into a window. Click a helper for its window, or a desk to focus it.</p>
     <div class="strip wide">
       <figure class="cut"><img src="agent-graph/graph.png" loading="lazy" alt="The Graph view in the floor's place: three desks on two machines, each a capsule at the left with its helpers in columns to the right, joined by curves in each helper's status colour; two helpers are marked over budget and the helpers on the studio machine not allowed"><figcaption><b>Dark</b> &middot; desks at the left, helpers to the right</figcaption></figure>
       <figure class="cut"><img src="agent-graph/graph-cyberpunk.png" loading="lazy" alt="The same Graph view in the Cyberpunk theme: square neon capsules with the over budget and not allowed tags"><figcaption><b>Cyberpunk</b> &middot; neon</figcaption></figure>
     </div>
+  </section>
+
+  <section id="schedules">
+    <h2>Schedules</h2>
+    <p class="note" style="margin-top:0">The clock key in the header sends a prompt to a desk at set times: every N minutes, hourly, daily, weekdays, weekly, or a cron line. A busy desk gets the prompt once it is idle, and a newer run replaces one still waiting. Schedules run only while Herdr shows the office, and missed runs are not caught up.</p>
+  </section>
+
+  <section id="settings">
+    <h2>Settings</h2>
+    <p class="note" style="margin-top:0">The gear in the header opens Settings, in five groups. The theme menu keeps the looks only.</p>
+    <div class="features" style="margin-top:14px">
+      <div class="cut feature"><h3>Answers</h3><p>Answer for me types the card's answers into the agent. It is off by default.</p></div>
+      <div class="cut feature"><h3>Hiring</h3><p>Helper limit, New cards allow, Default Hire, Default Talk and End extra helpers.</p></div>
+      <div class="cut feature"><h3>Agents</h3><p>Office MCP for new hires, and Kiro Set up or Remove.</p></div>
+      <div class="cut feature"><h3>Folders</h3><p>The default start folder for new hires on this computer.</p></div>
+      <div class="cut feature"><h3>Updates</h3><p>The daily release check, and an Update button when a newer release is out.</p></div>
+    </div>
+  </section>
+
+  <section id="tools">
+    <h2>Office tools for agents</h2>
+    <p class="note" style="margin-top:0">The office MCP server gives an agent typed tools instead of a shell: <code>thread_list</code>, <code>thread_show</code>, <code>thread_new</code>, <code>thread_say</code>, <code>thread_rename</code> and <code>thread_owner</code> for Threads. <code>office_me</code> tells it its own Hire, helper limit, tree budget left and Talk. <code>helper_hire</code>, <code>helper_list</code> and <code>helper_done</code> start, list and end its own helpers under the same rules as its card. The tools check names, kinds and length before anything is posted. The server works on this computer only, and writes nothing into your projects.</p>
+    <p class="note">For Kiro, press Set up on the Hire screen once. It shows and runs the command for you, and Settings then reads "Kiro set up" with a Remove button. For Claude Code, Office MCP for new hires is on by default, so a Claude hire starts with the server and its tools allowed.</p>
   </section>
 
   <section id="frames">
@@ -246,16 +318,31 @@ cd herdr-office-layout
 scripts/install.sh
 herdr-app do layout.switch '{"name":"office"}'</pre>
     </div>
-    <p class="note">The script links the checkout into <code>~/.config/herdr-app</code> and never overwrites anything (a real file in the way is moved to <code>.bak-&lt;date&gt;</code>). To update, run <code>git pull</code> and then <code>scripts/install.sh --reload</code>. Switch back with Ctrl+Shift+L. <code>scripts/install.sh --uninstall</code> removes the links; Herdr's own layouts and mods are untouched.</p>
+    <p class="note">The script links the checkout into <code>~/.config/herdr-app</code> and never overwrites anything: a real file in the way is moved to <code>data/office-backups/&lt;date&gt;/</code> first. Switch back with Ctrl+Shift+L. <code>scripts/install.sh --uninstall</code> removes the links; Herdr's own layouts and mods are untouched.</p>
+  </section>
+
+  <section id="update">
+    <h2>Update</h2>
+    <div class="cut">
+<pre>cd herdr-office-layout
+git pull
+scripts/install.sh --reload</pre>
+    </div>
+    <p class="note">Or let the office do it. When a newer release is out, the gear in the header gets a small dot, and Settings &rarr; Updates shows the new version with an Update button. It runs the two commands above only when your checkout is a clean <code>main</code> that can fast-forward. Otherwise it says why and what to run by hand. <code>--reload</code> loads the new code in the open window, and your terminals keep running. Your settings, themes and schedules live outside the checkout, so an update does not touch them.</p>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy</h2>
+    <p class="note" style="margin-top:0">Git runs read-only and the floor shows counts, never paths. The office asks GitHub once a day for the latest release. No token is used and nothing about you or your agents is sent. Turn it off in Settings &rarr; Updates.</p>
   </section>
 
   <section id="links">
     <h2>More</h2>
     <div class="links">
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout"><b>GitHub repository</b><span>Source, issues and pull requests</span></a>
-      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.4.0"><b>Release v1.4.0</b><span>What is new in this version</span></a>
-      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout#readme"><b>README</b><span>The short version, settings and privacy</span></a>
-      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/docs/details.md"><b>The details</b><span>Cards, Threads, permissions and more</span></a>
+      <a class="cut" data-release href="https://github.com/michaellandi/herdr-office-layout/releases/latest"><b>Release <span data-version>latest</span></b><span>What is new in this version</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout#readme"><b>README</b><span>What it does, install, settings and privacy</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/docs/details.md"><b>The details</b><span>The full reference, in the README's order</span></a>
       <a class="cut" href="https://herdr.dev/layouts/michaellandi/herdr-office-layout/"><b>Herdr gallery</b><span>This layout on herdr.dev</span></a>
     </div>
   </section>

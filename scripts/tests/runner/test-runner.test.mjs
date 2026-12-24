@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ROOT, tempDir, writeTree } from "./fixtures.mjs";
 import {
   parseArgs, nodeProblem, checkCommands, testFiles, modFiles, parseLcov, floor1,
-  coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS,
+  coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS, BRANCH_SLACK,
 } from "../../test.mjs";
 
 const NODE = "/opt/node/bin/node";
@@ -147,6 +147,20 @@ test("underThreshold: under fails, equal passes, an unloaded module counts as 0"
     { file: "mods/office/ui.js", kind: "lines", got: 0, min: 5 },
   ], "a module that stops being loaded fails; a missing kind is no minimum");
   assert.deepEqual(underThreshold(rows, { modules: { "mods/office/gone.js": { lines: 90, branches: 90 } } }), [], "a module that is gone is not measured");
+});
+
+test("underThreshold: one more branch found, for the same branches hit, is not a drop (merge noise)", () => {
+  assert.equal(BRANCH_SLACK, 1);
+  const min = { modules: { "mods/office/me.mjs": { lines: 90, branches: 77.4 } } };
+  const run = (brf, brh, lh = 9) => coverageRows(["mods/office/me.mjs"], new Map([["mods/office/me.mjs", { lf: 10, lh, brf, brh }]]));
+  assert.deepEqual(underThreshold(run(111, 86), min), [], "86 of 111 is 77.4");
+  assert.deepEqual(underThreshold(run(112, 86), min), [], "86 of 112 is 76.7, but 86 of 111 would be 77.4");
+  assert.deepEqual(underThreshold(run(113, 86), min), [{ file: "mods/office/me.mjs", kind: "branches", got: 76.1, min: 77.4 }], "two more found is a drop");
+  assert.deepEqual(underThreshold(run(112, 85), min).map((f) => f.kind), ["branches"], "one fewer hit is a drop");
+  assert.deepEqual(underThreshold(run(111, 86, 8), min).map((f) => f.kind), ["lines"], "lines get no slack");
+  const tiny = coverageRows(["mods/office/me.mjs"], new Map([["mods/office/me.mjs", { lf: 1, lh: 1, brf: 1, brh: 0 }]]));
+  assert.deepEqual(underThreshold(tiny, { modules: { "mods/office/me.mjs": { lines: 0, branches: 1 } } }).length, 1, "no hits never passes a minimum above 0");
+  assert.match(coverageTable(run(112, 86), min), /^\| mods\/office\/me\.mjs \| 90\.0 \| 76\.7 \| 90\.0 \| 77\.4 \|  \|$/m, "the table shows what was measured, without a FAIL");
 });
 
 test("ratchet: raises to what was measured, never lowers, keeps gone modules, sorted", () => {

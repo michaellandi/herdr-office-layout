@@ -18,6 +18,8 @@ node scripts/test.mjs --update-coverage  # as --coverage, then raises the minimu
 
 With `--coverage`, the node checks and the suite run once together under `--experimental-test-coverage`. The table lists every module in `mods/`, with its line and branch coverage, its minimum from `scripts/tests/coverage.json`, and **FAIL** on a module under its minimum. A module that no test loads reads **not loaded** (the views that import Herdr's `herdr` module cannot load in plain node). In CI the table also goes in the job summary.
 
+A branch minimum allows one branch of slack in the total found, never in the branches hit. When node merges coverage from several processes (tests that spawn office-say or the MCP server), it sometimes counts one uncovered range as two, so the same run can read 86 of 111 or 86 of 112.
+
 The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
 
 One area, or one file, while you work:

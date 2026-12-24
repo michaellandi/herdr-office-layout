@@ -122,6 +122,21 @@ export function coverageRows(modules, lcov) {
   });
 }
 
+// When node merges V8 coverage from several processes (a test that spawns
+// office-say or the MCP server), the number of branches found can differ by one
+// from run to run for the same branches hit: an uncovered range is sometimes
+// counted as two. So a branch minimum is met when it would be with up to this
+// many branches fewer found. Branches hit get no slack, and lines none.
+export const BRANCH_SLACK = 1;
+
+// A row's branch percent with the slack above, for comparing with a minimum.
+const branchesWithSlack = (row) => {
+  if (!row.raw) return row.branches;
+  const { brh, brf } = row.raw;
+  if (!brf) return row.branches;
+  return Math.max(row.branches, floor1(pct(brh, Math.max(brh, brf - BRANCH_SLACK, 1))));
+};
+
 // Rows that fall under their minimum. A module no test loads counts as 0.
 export function underThreshold(rows, thresholds) {
   const mins = (thresholds && thresholds.modules) || {};
@@ -130,8 +145,10 @@ export function underThreshold(rows, thresholds) {
     const min = mins[row.file];
     if (!min) continue;
     for (const k of ["lines", "branches"]) {
+      if (typeof min[k] !== "number") continue;
       const got = row.loaded ? row[k] : 0;
-      if (typeof min[k] === "number" && got < min[k]) out.push({ file: row.file, kind: k, got, min: min[k] });
+      const judged = !row.loaded ? 0 : k === "branches" ? branchesWithSlack(row) : got;
+      if (judged < min[k]) out.push({ file: row.file, kind: k, got, min: min[k] });
     }
   }
   return out;

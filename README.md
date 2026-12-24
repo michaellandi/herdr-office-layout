@@ -88,7 +88,7 @@ The **⏰** key in the header sends a prompt to a desk at set times: every N min
 
 ## Settings
 
-The **⚙** gear at the far right of the header. Everything here is kept in Herdr's shared documents, so an update never resets it.
+The **⚙** gear in the header ([where](#the-floor-and-cards)). Everything here is kept in Herdr's shared documents, so an update never resets it.
 
 | Group | Setting | Default | What it does |
 | --- | --- | --- | --- |

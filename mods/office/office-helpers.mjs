@@ -5,6 +5,7 @@
 // caller instead of a desk.
 
 import { spawn, spawnSync } from "node:child_process";
+import { accessSync, statSync, constants } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
@@ -13,6 +14,7 @@ import { HC, OfficeError, SAY_SCRIPT } from "./office-core.mjs";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
+import { sayPath } from "./steering.js";
 import { LABEL, ownForm } from "./permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
@@ -58,6 +60,31 @@ function local(st) {
 
 const HIRE_ARGS = ["name", "task", "agent"];
 
+// A command as an absolute path: as given when it has a slash, else the first
+// executable file of that name in `path` (colon separated). Null when none.
+export function resolveCommand(cmd, path) {
+  const c = String(cmd || "");
+  if (!c) return null;
+  const ok = (f) => {
+    try {
+      accessSync(f, constants.X_OK);
+      return statSync(f).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if (c.includes("/")) return c.startsWith("/") && ok(c) ? c : null;
+  for (const dir of String(path || "").split(":")) {
+    if (dir.startsWith("/") && ok(join(dir, c))) return join(dir, c);
+  }
+  return null;
+}
+
+// The first line of a task for a helper that did not get the MCP server (so
+// no thread_ tools, unless it has the server another way): how to report.
+export const reportLine = (say, caller) =>
+  `How to report: if you have no herdr-office thread_ tools, post in the thread named below with ${say} say THREAD_ID result "TEXT" --state done (use - as the text for long reports); if no thread is named, use hc send ${caller} "TEXT".`;
+
 function spaceOf(st, address) {
   let cur = address;
   for (let i = 0; i < 16 && cur; i += 1) {
@@ -99,9 +126,18 @@ export function helperHire(caller, args) {
   // The caller's space, from its own label (a desk has one) or its nearest ancestor's (a helper has none).
   const spaceId = spaceOf(st, st.me.address);
   const space = spaceId ? { id: spaceId, machine: spaceMachine(spaceId) } : null;
-  const plan = hirePlan(agent, { mcp: st.settings.mcpHires, appHome: appHomeHere(), space, startPaths: st.settings.startPaths });
+  const home = appHomeHere();
+  const plan = hirePlan(agent, { mcp: st.settings.mcpHires, appHome: home, space, startPaths: st.settings.startPaths });
+  // hc run starts the program directly with the core's environment, and a core
+  // started at login may have a short PATH without the user's own bin folders.
+  // This server runs inside the caller, so its PATH is the agent's: resolve the
+  // command here and hand hc an absolute path. (The floor's + Hire needs none:
+  // tab.new runs the command through the person's login shell.)
+  const program = resolveCommand(plan.argv[0], process.env.PATH);
+  if (!program) throw fail(`cannot find the command ${plan.argv[0]} on your PATH, so ${agent.key} cannot be started here; nothing was started`, "not_found", { command: plan.argv[0] });
+  const argv = [program, ...plan.argv.slice(1)];
   const cwd = plan.folder || st.me.cwd || null;
-  const runArgs = ["run", "--bg", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...plan.argv];
+  const runArgs = ["run", "--bg", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...argv];
   const r = spawnSync(HC, runArgs, { encoding: "utf8", timeout: 20000 });
   let made = null;
   try {
@@ -115,7 +151,9 @@ export function helperHire(caller, args) {
   // would make the helper a desk. Its space is found through its parent instead.
   spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget, send.js deliver).
-  const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: task } });
+  // A helper without the server's tools is told how to report, ahead of its task.
+  const typed = plan.gets ? task : `${reportLine(sayPath(home), st.me.address)}\n\n${task}`;
+  const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
   waiter.on("error", () => {});
   waiter.unref();
   return {
@@ -124,6 +162,7 @@ export function helperHire(caller, args) {
     agent: agent.key,
     folder: cwd,
     folder_from: plan.from || "your own folder",
+    command: program,
     gets_server: plan.gets,
     task: "typed in once the helper is idle (within 90 seconds); if it is still starting by then, send it again with hc send or in a thread",
     budget_left: Math.max(0, st.budget.left - 1),

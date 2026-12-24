@@ -4,9 +4,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, chmodSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
 import { mcpInstructions } from '../mods/office/steering.js';
 import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
 import { hirePlan } from '../mods/office/hire.js';
@@ -337,7 +338,11 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   const startPaths = { spaces: { sp1: '/work/harbor' } };
   const shared = { 'office.catalog': catalog, 'office.mcpHires': true, 'office.startPaths': startPaths };
   writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc(shared, grants) }));
-  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '5000' };
+  // Stand-ins for the agents, in a folder only the caller's PATH has (the fake core runs nothing).
+  const bin = `${own}/bin`;
+  mkdirSync(bin);
+  for (const c of ['claude', 'kiro-cli']) { writeFileSync(`${bin}/${c}`, '#!/bin/sh\nexit 0\n'); chmodSync(`${bin}/${c}`, 0o755); }
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '5000', PATH: `/usr/bin:/bin:${bin}:${process.env.PATH}` };
   const opened = [];
   const as = (who) => { const c = client(who, env); opened.push(c); return c; };
   const runs = () => (existsSync(`${own}/runs.log`) ? readFileSync(`${own}/runs.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
@@ -354,7 +359,8 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   const c1 = await ben.call('helper_hire', { name: 'rev-c', task: 'Review src/cache.ts. Report in a thread.', agent: 'claude' });
   assert.ok(!c1.isError, JSON.stringify(c1));
   const plan = hirePlan(catalog[1], { mcp: true, appHome: '/h/app', space, startPaths });
-  assert.deepEqual(runs()[0].argv, plan.argv, 'the floor\'s argv');
+  assert.deepEqual(runs()[0].argv, [`${bin}/claude`, ...plan.argv.slice(1)], 'the floor\'s argv, its command resolved on the caller\'s PATH');
+  assert.equal(data(c1).command, `${bin}/claude`);
   assert.ok(plan.argv.some((a) => a.startsWith('--mcp-config=')) && plan.gets, 'a Claude hire gets the server');
   assert.ok(!runs()[0].argv.some((a) => /trust/.test(a)), 'no trust flags');
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
@@ -365,12 +371,19 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   await err(ben, 'helper_hire', { name: 'ok', task: '  ' }, 'bad_input');
   assert.match(await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'codex' }, 'bad_agent'), /kiro, claude/, 'only installed agents');
   await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'sh -c rm' }, 'bad_agent');
+  // A command the caller's PATH does not have: refused, nothing started.
+  const ghostEnv = { ...env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` }; // node, for the stand-in hc; no claude
+  const ghost = client('t2', ghostEnv);
+  opened.push(ghost);
+  const before = runs().length;
+  assert.match(await err(ghost, 'helper_hire', { name: 'gh', task: 'x', agent: 'claude' }, 'not_found'), /cannot find the command claude/);
+  assert.equal(runs().length, before, 'no terminal started');
   await err(ben, 'helper_hire', { name: 'raw', task: 'x', argv: ['sh', '-c', 'id'] }, 'bad_input');
   // The default agent is the caller's own CLI.
   const k1 = await ben.call('helper_hire', { name: 'fix-a', task: 'Fix the flaky login test.' });
   assert.ok(!k1.isError, JSON.stringify(k1));
-  assert.deepEqual(runs()[1].argv, hirePlan(catalog[0], { mcp: true, appHome: '/h/app', space, startPaths }).argv);
-  assert.deepEqual(runs()[1].argv, ['kiro-cli'], 'Kiro: the catalog command as is');
+  assert.deepEqual(hirePlan(catalog[0], { mcp: true, appHome: '/h/app', space, startPaths }).argv, ['kiro-cli'], 'Kiro: the catalog command as is');
+  assert.deepEqual(runs()[1].argv, [`${bin}/kiro-cli`], 'and absolute when started');
   assert.equal(data(k1).budget_left, 0);
   assert.match(await err(ben, 'helper_hire', { name: 'more', task: 'x' }, 'no_budget'), /4 of 4/);
   const ivy = as('t9');
@@ -379,7 +392,11 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   await err(eve, 'helper_hire', { name: 'h', task: 'x' }, 'refused');
   // The task is typed in once the helper is idle.
   for (let i = 0; i < 100 && sends().length < 2; i += 1) await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(sends().map((x) => [x.to, x.text]).sort(), [[data(c1).address, 'Review src/cache.ts. Report in a thread.\n'], [data(k1).address, 'Fix the flaky login test.\n']].sort());
+  const byTo = Object.fromEntries(sends().map((x) => [x.to, x.text]));
+  assert.equal(byTo[data(c1).address], 'Review src/cache.ts. Report in a thread.\n', 'a helper with the server gets the task as is');
+  const k = byTo[data(k1).address];
+  assert.ok(k.startsWith('How to report: if you have no herdr-office thread_ tools, post in the thread named below with /h/app/mods/office/office-say say THREAD_ID result'), k);
+  assert.ok(k.includes('hc send t2 "TEXT"') && k.endsWith('\n\nFix the flaky login test.\n'), 'then hc send to the caller, then the task');
   // helper_list: the caller's own subtree.
   const l = data(await ben.call('helper_list', {}));
   assert.deepEqual(l.helpers.map((h) => h.name).sort(), ['fix-a', 'rev-c']);
@@ -432,7 +449,11 @@ test('Settings come only from office.settings, which the floor mirrors; without 
   // The floor's mirror: Office MCP for new hires on, a card record, the catalog.
   const shared = { 'office.mcpHires': true, 'office.send': true, 'office.hireLimit': 50, 'office.talkDefault': 'space', 'office.catalog': [{ key: 'claude', name: 'Claude Code', run: ['claude'], installed: true }] };
   writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc(shared, { t1: { created: 1, hire: 'helpers', max: 4, talk: 'family' } }) }));
-  c = client('t2', { ...env, HERDR_APP_HOME: '/h/app' });
+  const bin = `${own}/bin`;
+  mkdirSync(bin);
+  writeFileSync(`${bin}/claude`, '#!/bin/sh\nexit 0\n');
+  chmodSync(`${bin}/claude`, 0o755);
+  c = client('t2', { ...env, HERDR_APP_HOME: '/h/app', PATH: `${bin}:${process.env.PATH}` });
   const me = data(await c.call('office_me', {}));
   assert.ok(!('office' in me));
   assert.deepEqual([me.hire.switch, me.hire.limit, me.talk.switch, me.answer_for_me], ['helpers', 4, 'family', true], 'the card record, not the labels');

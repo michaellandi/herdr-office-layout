@@ -19,7 +19,8 @@ import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
+import { summarize, planFetch, batches, fitShared, failReason, shownFull, needsLoad } from "./threadsum.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./identity.js";
@@ -126,6 +127,51 @@ function disarmTree() {
 // Every copy of the mod reads the helper limit from its shared document
 // (permissions.js maxLimit).
 setLimitSource((doc) => sharedOnce(doc));
+
+// Core documents through one `hc connect`: doc.get for each name, as a Map of
+// name -> { value, version }. A name whose answer is an error or missing is
+// left out, so the caller can tell.
+async function threadsAsk(names) {
+  const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
+  const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
+  const out = new Map();
+  for (const line of String(r.stdout || "").split("\n")) {
+    try {
+      const msg = JSON.parse(line);
+      if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], { value: msg.result.value, version: msg.result.version });
+    } catch {
+      /* not a reply line */
+    }
+  }
+  return out;
+}
+
+// doc.set if the version still matches: the new version, or an error with the
+// core's kind (conflict, or invalid_params for a value over 1 MiB).
+async function threadsPut(name, value, version) {
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
+  const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
+  for (const row of String(r.stdout || "").split("\n")) {
+    let msg = null;
+    try {
+      msg = JSON.parse(row);
+    } catch {
+      continue;
+    }
+    if (!msg || msg.id !== 1) continue;
+    if (msg.error) {
+      const e = new Error(msg.error.message || "refused");
+      e.kind = msg.error.data?.kind || msg.error.message;
+      throw e;
+    }
+    return msg.result?.version;
+  }
+  throw new Error("no answer");
+}
+
+// Where the person's pending message starts counting from: the thread's
+// messages, or the summary's count while they are still being read.
+const baseOf = (thread) => (thread.loading ? thread.count || 0 : thread.messages.length);
 
 function readJson(key) {
   try {
@@ -255,7 +301,14 @@ export default class Office extends View {
       // carry no status time of their own).
       this.workSeen = {};
       this.workKey = "";
+      // The shown thread's messages, read by this view (threadsum.js): the
+      // shared list has summaries only.
+      this.full = null;
+      this.fullBusy = false;
+      this.fullAgain = false;
+      this.fullError = null;
       cx.timer.every(150, (cx2) => {
+        this.loadShown(cx2);
         this.chaseNewest(cx2);
         this.watchEnd(cx2);
         this.watchWorking(cx2);
@@ -347,7 +400,15 @@ export default class Office extends View {
       // Can Herdr read the folder its Files and Changes panels show (access.js)?
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
-      cx.timer.every(200, (cx2) => this.syncFilterInput(cx2));
+      cx.timer.every(200, (cx2) => {
+        this.syncFilterInput(cx2);
+        // A Threads view that just sent or changed something asks for a read now.
+        const poke = shared("office.threadsPoke");
+        if (poke && poke !== this.threadsPoked) {
+          this.threadsPoked = poke;
+          this.pollThreads(cx2);
+        }
+      });
       // Conversations between agents (threads.js), for the Threads view.
       // The dialog cannot reach this copy's storage, so it hands its size over
       // as shared state and the rail keeps it.
@@ -3269,75 +3330,139 @@ export default class Office extends View {
   }
 
   // Reads the conversations from Herdr Core's shared documents (threads.js) and
-  // shares them as office.threads for the Threads view. The core has no list of
-  // documents, so this reads the index first, then every thread in it, one
-  // `hc connect` each. On the demo floor only the made-up demo threads show,
-  // so a screenshot cannot carry a real conversation.
+  // shares a summary of each as office.threads (threadsum.js) for the list, the
+  // rail's count and the badges. The core has no list of documents, so this
+  // reads the index, then only the threads that are new or changed: the index
+  // keeps each thread's version (office-core addToIndex). The shown thread's
+  // messages are read by the view that shows it (loadShown). Only the rail
+  // polls; any other view asks it to (office.threadsPoke). On the demo floor
+  // only the made-up demo threads show, so a screenshot cannot carry a real
+  // conversation.
   pollThreads(cx) {
+    if (this.role !== "rail") {
+      setShared("office.threadsPoke", `${Date.now()}-${Math.random()}`);
+      if (this.role === "threads") this.loadShown(cx, true);
+      return;
+    }
     if (this.threadsBusy) return;
     this.threadsBusy = true;
-    const ask = async (names) => {
-      const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
-      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
-      const out = new Map();
-      for (const line of String(r.stdout || "").split("\n")) {
-        try {
-          const msg = JSON.parse(line);
-          if (msg && msg.result && Number.isInteger(msg.id)) out.set(names[msg.id - 1], { value: msg.result.value, version: msg.result.version });
-        } catch {
-          /* not a reply line */
-        }
-      }
-      return out;
-    };
-    const put = async (name, value, version) => {
-      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
-      const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
-      for (const row of String(r.stdout || "").split("\n")) {
-        try {
-          const msg = JSON.parse(row);
-          if (msg && msg.id === 1) return !msg.error;
-        } catch {
-          /* not a reply line */
-        }
-      }
-      return false;
-    };
+    this.threadSums = this.threadSums || new Map();
+    this.threadVersions = this.threadVersions || new Map();
+    this.threadTurn = (this.threadTurn || 0) + 1;
+    const turn = this.threadTurn;
     cx.spawn(async (cx2) => {
       try {
-        let ids = readIndex((await ask([INDEX_DOC])).get(INDEX_DOC)?.value);
+        const idx = (await threadsAsk([INDEX_DOC])).get(INDEX_DOC);
+        if (!idx) throw new Error("no answer for the index");
+        let ids = readIndex(idx.value);
         if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
-        const docs = ids.length ? await ask(ids.map(threadDoc)) : new Map();
+        const indexChanged = idx.version !== this.threadsIndexVersion;
+        this.threadsIndexVersion = idx.version;
+        const want = planFetch({ ids, stamps: readStamps(idx.value), known: this.threadVersions, indexChanged, turn });
         const writes = [];
-        const threads = sortThreads(ids.map((id) => {
-          const raw = docs.get(threadDoc(id));
-          const thread = readThread(raw?.value);
-          if (!thread) return null;
-          // Copy names the messages or a live terminal still know onto the
-          // thread, then write them back so they survive `hc rm`.
-          learnNames(thread, (a) => this.liveThreadName(a));
-          if (!demoOn() && Number.isInteger(raw?.version) && JSON.stringify(cleanNames(raw?.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
-            writes.push({ id, thread, version: raw.version });
+        for (const batch of batches(want)) {
+          const docs = await threadsAsk(batch.map(threadDoc));
+          for (const id of batch) {
+            const raw = docs.get(threadDoc(id));
+            if (!raw) throw new Error(`no answer for ${id}`);
+            const version = Number.isInteger(raw.version) ? raw.version : 0;
+            this.threadVersions.set(id, version);
+            const thread = readThread(raw.value);
+            if (!thread) {
+              this.threadSums.delete(id);
+              continue;
+            }
+            // Copy names the messages or a live terminal still know onto the
+            // thread, then write them back so they survive `hc rm`.
+            learnNames(thread, (a) => this.liveThreadName(a));
+            if (!demoOn() && version > 0 && JSON.stringify(cleanNames(raw.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
+              writes.push({ id, thread, version });
+            }
+            this.threadSums.set(id, summarize(thread, version));
           }
-          return thread;
-        }).filter(Boolean));
-        const next = JSON.stringify(threads);
+        }
+        const keep = new Set(ids);
+        for (const id of [...this.threadVersions.keys()]) {
+          if (!keep.has(id)) {
+            this.threadVersions.delete(id);
+            this.threadSums.delete(id);
+          }
+        }
+        const { list, dropped } = fitShared(sortThreads(ids.map((id) => this.threadSums.get(id)).filter(Boolean)));
+        if (dropped) this.threadsLog(`office: Threads lists the newest ${list.length}; ${dropped} older ones do not fit`);
+        const next = JSON.stringify(list);
+        // The first poll after an update also replaces an older, much bigger
+        // office.threads that held every message.
         if (next !== this.threadsSeen) {
           this.threadsSeen = next;
-          setShared("office.threads", threads);
+          setShared("office.threads", list);
           cx2.notify();
         }
         for (const w of writes) {
           try {
-            await put(threadDoc(w.id), w.thread, w.version);
-          } catch {
-            /* conflict or a busy core: the next poll tries again */
+            const v = await threadsPut(threadDoc(w.id), w.thread, w.version);
+            // Our own write: the version is known, so it is not read back.
+            if (Number.isInteger(v)) this.threadVersions.set(w.id, v);
+          } catch (e) {
+            // A conflict or a busy core: the next change tries again.
+            this.threadsLog(`office: could not keep the names on thread ${w.id}: ${failReason(e)}`);
           }
         }
-      } catch {
-        /* the core is busy or gone; try again next time */
+        if (shared("office.threadsError")) setShared("office.threadsError", null);
+        this.threadsLogged = null;
+      } catch (e) {
+        // Not silent: the views show "Threads couldn't refresh" and keep what
+        // they had; the log says why, once until a poll works again.
+        const reason = failReason(e);
+        this.threadsLog(`office: Threads couldn't refresh: ${reason}`);
+        if (!shared("office.threadsError")) setShared("office.threadsError", { at: Date.now(), reason });
       } finally {
         this.threadsBusy = false;
+      }
+    });
+  }
+
+  // One line in the log, not again until something else is logged or a poll works.
+  threadsLog(line) {
+    if (this.threadsLogged === line) return;
+    this.threadsLogged = line;
+    console.log(line);
+  }
+
+  // The shown thread's messages, read on its own: when this view has no copy,
+  // the summary says the document changed (needsLoad), or `force` (after this
+  // view sent or changed something). One read at a time; a forced read while
+  // one runs runs again after it.
+  loadShown(cx, force = false) {
+    const summary = shownThread(shared("office.threads"), { docked: this.docked, dockedOn: this.dockedId(), chosen: this.chosenId() });
+    if (!summary || !summary.id) return;
+    if (!force && !needsLoad(summary, this.full)) return;
+    if (this.fullBusy) {
+      if (force) this.fullAgain = true;
+      return;
+    }
+    this.fullBusy = true;
+    const id = summary.id;
+    cx.spawn(async (cx2) => {
+      try {
+        const raw = (await threadsAsk([threadDoc(id)])).get(threadDoc(id));
+        if (!raw) throw new Error(`no answer for ${id}`);
+        const thread = readThread(raw.value);
+        if (thread) {
+          learnNames(thread, (a) => this.liveThreadName(a));
+          this.full = { id, version: Number.isInteger(raw.version) ? raw.version : 0, thread };
+        }
+        this.fullError = null;
+      } catch (e) {
+        this.fullError = failReason(e);
+        console.log(`office: could not read thread ${id}: ${this.fullError}`);
+      } finally {
+        this.fullBusy = false;
+        cx2.notify();
+        if (this.fullAgain) {
+          this.fullAgain = false;
+          this.loadShown(cx2, true);
+        }
       }
     });
   }
@@ -3416,8 +3541,8 @@ export default class Office extends View {
     if (!id) return;
     this.renaming = null;
     const text = String(this.titleInput.value() || "");
-    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
-    const thread = list.find((t) => t.id === id);
+    const cur = this.currentThread();
+    const thread = cur && cur.id === id ? cur : null;
     const next = save && thread ? renameThread(thread, text, "you") : null;
     if (!next || next.topic === this.renameFrom) {
       if (save && thread && !next) this.threadNote = "A thread needs a title.";
@@ -3426,7 +3551,7 @@ export default class Office extends View {
     }
     const note = next.messages[next.messages.length - 1];
     this.renamedLocal = { id, topic: next.topic, at: Date.now() };
-    const entry = { id, base: thread.messages.length, at: Date.now(), msg: note };
+    const entry = { id, base: baseOf(thread), at: Date.now(), msg: note };
     this.pending.push(entry);
     this.threadNote = "";
     cx.notify();
@@ -3447,7 +3572,7 @@ export default class Office extends View {
   }
 
   addPending(thread, kind, text) {
-    const entry = { id: thread.id, base: thread.messages.length, at: Date.now(), msg: { from: "you", kind, text, at: Date.now() } };
+    const entry = { id: thread.id, base: baseOf(thread), at: Date.now(), msg: { from: "you", kind, text, at: Date.now() } };
     this.pending.push(entry);
     this.chase = { id: thread.id, until: Date.now() + 5000, calm: 0 };
     return entry;
@@ -3460,9 +3585,8 @@ export default class Office extends View {
       this.chase = null;
       return;
     }
-    const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
-    const real = list.find((t) => t.id === c.id);
-    if (!real || (this.docked ? this.dockedId() !== c.id : this.chosenId() !== c.id)) return;
+    const real = this.currentThread();
+    if (!real || real.id !== c.id || (this.docked ? this.dockedId() !== c.id : this.chosenId() !== c.id)) return;
     const thread = this.withPending(real);
     const h = this.messagesScroll;
     // The end spacer after the messages (draw.js messagesArea) is the target.
@@ -3503,6 +3627,8 @@ export default class Office extends View {
   }
 
   followNewest(thread) {
+    // Not before the messages are read: the count would jump from nothing.
+    if (thread.loading) return;
     const h = this.messagesScroll;
     const count = thread.messages.length;
     let go = false;
@@ -3746,8 +3872,10 @@ export default class Office extends View {
     cx.notify();
   }
 
+  // The shown thread with its messages when this view has read them
+  // (loadShown), else its summary with none yet and `loading`.
   currentThread() {
-    return shownThread(shared("office.threads"), { docked: this.docked, dockedOn: this.dockedId(), chosen: this.chosenId() });
+    return shownFull(shownThread(shared("office.threads"), { docked: this.docked, dockedOn: this.dockedId(), chosen: this.chosenId() }), this.full);
   }
 
   async threadAction(cx, args, ok) {

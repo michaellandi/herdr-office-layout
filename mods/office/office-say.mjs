@@ -60,7 +60,7 @@ import {
 } from "./threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "./steering.js";
 import {
-  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, getDoc, update, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, getDoc, update, updateDoc, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
 } from "./office-core.mjs";
 
 // The rpc, the reads and writes, names, Talk, mentions and delivery are in
@@ -207,15 +207,15 @@ function cmdDemo() {
       at += 3 * 60 * 1000;
       thread.messages.push(makeMessage({ from, kind, text, state, links, at }));
     }
-    update(threadDoc(d.id), () => thread);
-    addToIndex(d.id);
+    const { version } = updateDoc(threadDoc(d.id), () => thread);
+    addToIndex(d.id, version);
   }
   console.log(`wrote ${DEMO.length} demo threads; see them with: office-say show`);
 }
 
 function cmdDemoClear() {
   for (const d of DEMO) update(threadDoc(d.id), () => null);
-  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => !DEMO.some((d) => d.id === x)) }));
+  dropFromIndex((x) => DEMO.some((d) => d.id === x));
   console.log("demo threads removed");
 }
 

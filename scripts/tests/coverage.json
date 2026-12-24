@@ -123,7 +123,7 @@
     },
     "mods/office/office-core.mjs": {
       "lines": 98.8,
-      "branches": 95.8
+      "branches": 95.9
     },
     "mods/office/office-helpers.mjs": {
       "lines": 99.6,
@@ -247,7 +247,11 @@
     },
     "mods/office/threads.js": {
       "lines": 99.7,
-      "branches": 97.8
+      "branches": 98
+    },
+    "mods/office/threadsum.js": {
+      "lines": 100,
+      "branches": 98.5
     },
     "mods/office/turncache.js": {
       "lines": 100,
@@ -271,7 +275,7 @@
     },
     "mods/office/working.js": {
       "lines": 100,
-      "branches": 93.1
+      "branches": 94.4
     }
   }
 }

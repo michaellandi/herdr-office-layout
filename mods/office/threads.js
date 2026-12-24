@@ -72,13 +72,19 @@ export function rememberName(thread, address, name, helper = false) {
 }
 
 // The last name a member wrote on one of their messages, or null.
+// Worked out once per messages array (one pass, the last name per author
+// wins), since a view asks for every message it draws: walking a 500-message
+// thread for each of them ran past Herdr's render budget.
+const lastNames = new WeakMap();
 export function nameFromMessages(thread, address) {
   const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
-  for (let i = msgs.length - 1; i >= 0; i -= 1) {
-    const m = msgs[i];
-    if (m && m.from === address && m.name) return { name: m.name, helper: m.helper === true };
+  let names = lastNames.get(msgs);
+  if (!names || names.n !== msgs.length) {
+    names = { n: msgs.length, by: new Map() };
+    for (const m of msgs) if (m && m.name) names.by.set(m.from, { name: m.name, helper: m.helper === true });
+    lastNames.set(msgs, names);
   }
-  return null;
+  return names.by.get(address) || null;
 }
 
 // What to show for an author when the terminal cannot be looked up: the name
@@ -204,10 +210,21 @@ export const recreatedOwner = (sender, parent) => (parent && parent !== sender ?
 // Where a thread stands: the last result decides, otherwise it is open, and
 // "waiting" when its last message is a question nobody has answered yet.
 export function threadState(thread) {
-  const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
-  const last = msgs[msgs.length - 1];
+  const last = lastMessage(thread);
   if (last && last.kind === "result") return last.state || "done";
   return last && last.kind === "question" ? "waiting" : "open";
+}
+
+// The newest message and how many there are, for a full thread or for the
+// summary the floor shares (threadsum.js), which keeps only the last one.
+export function lastMessage(thread) {
+  const msgs = Array.isArray(thread?.messages) ? thread.messages : null;
+  if (msgs) return msgs[msgs.length - 1] || null;
+  return thread?.last && typeof thread.last === "object" ? thread.last : null;
+}
+export function messageCount(thread) {
+  if (Array.isArray(thread?.messages)) return thread.messages.length;
+  return Number.isInteger(thread?.count) && thread.count > 0 ? thread.count : 0;
 }
 
 // A thread read back from a document, or null if it is not one.
@@ -232,9 +249,31 @@ export function readIndex(value) {
   return [...new Set(ids.filter(validId))];
 }
 
+// The index also keeps each thread's document version as its writer last set
+// it ({ ids, v: { id: version } }), so a reader can tell which threads changed
+// without reading every thread. An index written by an older office-say has
+// no v; its threads have no stamp.
+export function readStamps(value) {
+  const v = value && value.v && typeof value.v === "object" && !Array.isArray(value.v) ? value.v : {};
+  const out = {};
+  for (const id of readIndex(value)) if (Number.isInteger(v[id]) && v[id] > 0) out[id] = v[id];
+  return out;
+}
+
+// The index value for `ids`, keeping the stamps of the ids that stay, and
+// stamping `id` with `version` (never lowering a stamp, so two writers that
+// finish out of order leave the newer one).
+export function indexValue(prev, ids, id = null, version = null) {
+  const keep = readStamps(prev);
+  const v = {};
+  for (const x of ids) if (keep[x]) v[x] = keep[x];
+  if (id && ids.includes(id) && Number.isInteger(version) && version > 0) v[id] = Math.max(v[id] || 0, version);
+  return { ids, v };
+}
+
 // Newest activity first; open threads before closed ones of the same age.
 export function sortThreads(threads) {
-  const last = (t) => (t.messages.length ? t.messages[t.messages.length - 1].at : t.created);
+  const last = (t) => lastMessage(t)?.at ?? t.created;
   return [...threads].sort((a, b) => last(b) - last(a));
 }
 

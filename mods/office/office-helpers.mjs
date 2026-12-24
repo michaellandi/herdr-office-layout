@@ -58,6 +58,17 @@ function local(st) {
 
 const HIRE_ARGS = ["name", "task", "agent"];
 
+function spaceOf(st, address) {
+  let cur = address;
+  for (let i = 0; i < 16 && cur; i += 1) {
+    const t = st.full.find((x) => x.address === cur);
+    const sp = st.label(t, "herdr.space");
+    if (sp) return sp;
+    cur = st.eff.get(cur)?.parent || null;
+  }
+  return null;
+}
+
 export function helperHire(caller, args) {
   const extra = Object.keys(args).filter((k) => !HIRE_ARGS.includes(k));
   if (extra.length) throw fail(`unknown argument ${extra.join(", ")}: helper_hire takes name, task and agent (a key such as kiro or claude), never a command`, "bad_input");
@@ -85,7 +96,8 @@ export function helperHire(caller, args) {
     agent = agentFor(catalog, [st.me.agent, ...((st.me.foreground && st.me.foreground.argv) || [])]);
     if (!agent) throw fail(`cannot tell which agent you are; pass agent, one of ${can.map((a) => a.key).join(", ")}`, "bad_agent", { agents: can.map((a) => a.key) });
   }
-  const spaceId = st.label(st.me, "herdr.space") || null;
+  // The caller's space, from its own label (a desk has one) or its nearest ancestor's (a helper has none).
+  const spaceId = spaceOf(st, st.me.address);
   const space = spaceId ? { id: spaceId, machine: spaceMachine(spaceId) } : null;
   const plan = hirePlan(agent, { mcp: st.settings.mcpHires, appHome: appHomeHere(), space, startPaths: st.settings.startPaths });
   const cwd = plan.folder || st.me.cwd || null;
@@ -99,8 +111,9 @@ export function helperHire(caller, args) {
   }
   if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
   // The desk it belongs to, as the office writes it, so office_me works for it at once.
-  // Its space too, so its own helper_hire finds the same start folder.
-  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`, ...(spaceId ? [`herdr.space=${spaceId}`] : [])], { encoding: "utf8", timeout: 5000 });
+  // Not herdr.space: Herdr opens a tab for a terminal labelled with a space, which
+  // would make the helper a desk. Its space is found through its parent instead.
+  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget, send.js deliver).
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: task } });
   waiter.on("error", () => {});

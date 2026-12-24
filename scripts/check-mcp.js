@@ -324,7 +324,7 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   // ada is a desk whose card allows 4 helpers; ben (Kiro) and eve are two of them. ivy is a desk with Hire off; eve has no office.root.
   const tree = {
     t1: { name: 'ada', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 1 },
-    t2: { name: 'ben', parent: 't1', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 2, agent: 'kiro-cli', cwd: '/home/ben', argv: ['kiro-cli', 'chat'] },
+    t2: { name: 'ben', parent: 't1', labels: { 'office.root': 't1' }, created: 2, agent: 'kiro-cli', cwd: '/home/ben', argv: ['kiro-cli', 'chat'] },
     t5: { name: 'eve', parent: 't1', labels: {}, created: 5 },
     t9: { name: 'ivy', labels: { 'office.root': 't9' }, created: 9, agent: 'kiro-cli' },
   };
@@ -357,9 +357,9 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.deepEqual(runs()[0].argv, plan.argv, 'the floor\'s argv');
   assert.ok(plan.argv.some((a) => a.startsWith('--mcp-config=')) && plan.gets, 'a Claude hire gets the server');
   assert.ok(!runs()[0].argv.some((a) => /trust/.test(a)), 'no trust flags');
-  assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the space\'s start folder');
+  assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
-  assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1', 'herdr.space': 'sp1' }, 'labelled with its desk and space');
+  assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1' }, 'labelled with its desk only: a herdr.space label makes Herdr open a tab, and the helper a desk');
   await err(ben, 'helper_hire', { name: 'rev-c', task: 'again', agent: 'claude' }, 'name_taken');
   await err(ben, 'helper_hire', { name: 'Bad Name', task: 'x' }, 'bad_input');
   await err(ben, 'helper_hire', { name: 'ok', task: '  ' }, 'bad_input');

@@ -1059,6 +1059,30 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.ok(!hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } }).gets, "no server for a hire on another machine");
 }
 
+// settingsdoc.js: the floor mirrors what programs outside the app need into one core document.
+{
+  const { SETTINGS_DOC, DOC_NAME, settingsValue, fromSettings } = await import("../mods/office/settingsdoc.js");
+  assert.ok(DOC_NAME.test(SETTINGS_DOC) && !DOC_NAME.test("office.mcpHires") && !DOC_NAME.test("office.hireLimit"), "a valid core name; the app's own names are not");
+  const shared = {
+    "office.mcpHires": true, "office.send": false, "office.hireLimit": 20, "office.hireStart": 4, "office.hireDefault": "off", "office.talkDefault": "space",
+    "office.startPaths": { default: "/work", spaces: { sp1: "/work/a" } },
+    "office.catalog": [{ key: "kiro", name: "Kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true, icon: "x.svg", tile: "#000" }, { name: "no key" }],
+    "office.secret": "not copied",
+  };
+  const v = settingsValue((n) => shared[n], { t1: { created: 1, hire: "helpers", max: 3, talk: "family", note: "dropped" }, t2: { created: 2, allowed: true } });
+  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "send", "startPaths", "talkDefault", "v"]);
+  assert.deepEqual(v.catalog, [{ key: "kiro", name: "Kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true }], "only what a hire needs");
+  assert.deepEqual(v.grants, { t1: { created: 1, hire: "helpers", talk: "family", max: 3 }, t2: { created: 2, allowed: true } });
+  assert.ok(!JSON.stringify(v).includes("not copied"));
+  assert.equal(JSON.stringify(settingsValue((n) => shared[n], null)), JSON.stringify(settingsValue((n) => shared[n], null)), "the same values give the same text, so nothing is rewritten");
+  const back = fromSettings(v);
+  assert.deepEqual([back.mcpHires, back.send, back.talkDefault, back.get("office.hireLimit"), back.get("office.hireStart"), back.get("office.hireDefault")], [true, false, "space", 20, 4, "off"]);
+  assert.equal(fromSettings(null), null, "no document: the office is not running");
+  assert.equal(fromSettings({ v: 99 }), null, "a newer layout of the document is not guessed at");
+  const empty = settingsValue(() => undefined, null);
+  assert.deepEqual([empty.mcpHires, empty.hireLimit, empty.hireStart, empty.hireDefault, empty.talkDefault, empty.grants, empty.catalog.length], [false, 100, 3, "helpers", "family", null, 0], "the Settings defaults");
+}
+
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
 {
   const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");

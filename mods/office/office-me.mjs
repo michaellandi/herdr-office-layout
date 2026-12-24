@@ -6,7 +6,8 @@
 // The switches come from permissions.js, the same effectiveAll and treeBudget
 // the floor runs, fed the same inputs: the live terminals of the caller's tree
 // with their labels, the card records the office keeps in the shared document
-// office.grants, the Settings documents (helper limit, defaults), and which
+// office.grants and the Settings values (helper limit, defaults), as the floor
+// mirrors them into the core document office.settings (settingsdoc.js), and which
 // terminals are desks. The floor knows desks from panes; here a desk is a
 // terminal whose office.root label names itself, which the office writes on
 // every terminal it tracks (a promoted helper is its own root).
@@ -16,6 +17,7 @@ import { HC, OfficeError, getDoc, listIds, loadThread } from "./office-core.mjs"
 import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL } from "./permissions.js";
 import { parentAddress } from "./subtree.js";
 import { qualifyParent, threadState } from "./threads.js";
+import { SETTINGS_DOC, fromSettings } from "./settingsdoc.js";
 
 export const hcJson = (args) => {
   const r = spawnSync(HC, args, { encoding: "utf8", timeout: 10000 });
@@ -28,12 +30,14 @@ export const hcJson = (args) => {
   }
 };
 
-// A shared document's value, or undefined when it cannot be read.
-export function doc(name) {
+// The office's settings as the floor mirrors them into the core
+// (settingsdoc.js), or null when the office is not running on this core.
+export const NOT_OPEN = "the office isn't open (no office.settings document), so the card records and Settings are not known: showing labels and defaults only";
+export function officeSettings() {
   try {
-    return getDoc(name).value ?? undefined;
+    return fromSettings(getDoc(SETTINGS_DOC).value);
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -82,13 +86,9 @@ export function treeState(address) {
   const full = all.filter((t) => top(t.address) === root).map((t) => ({ ...t, ...(hcJson(["get", t.address, "--json"]) || {}) })).filter((t) => t.state === "live");
   const label = (t, k) => ((t && t.labels) || {})[k];
   const desks = new Set(full.filter((t) => label(t, LABEL.root) && qualifyParent(t.address, label(t, LABEL.root)) === t.address).map((t) => t.address));
-  const cache = new Map();
-  setLimitSource((name) => {
-    if (!cache.has(name)) cache.set(name, doc(name));
-    return cache.get(name);
-  });
-  const g = doc("office.grants");
-  const grants = g && typeof g === "object" ? g : null;
+  const settings = officeSettings();
+  setLimitSource(settings ? settings.get : () => undefined);
+  const grants = settings ? settings.grants : null;
   const me = full.find((t) => t.address === found.address) || found;
   const nameOf = (a) => {
     const t = full.find((x) => x.address === a) || byAddress.get(a);
@@ -110,7 +110,7 @@ export function treeState(address) {
     const limit = b.hire === "off" ? 0 : b.max;
     budget = { ...b, limit, left: Math.max(0, limit - b.used) };
   }
-  return { me, full, eff, e, unknown, budget, grants, desks, nameOf, label, parent };
+  return { me, full, eff, e, unknown, budget, grants, desks, nameOf, label, parent, settings };
 }
 
 // The caller's helpers at any depth (not itself, not desks below it), each with its depth.
@@ -141,7 +141,7 @@ export function officeMe(address) {
     machine: machineOf(me.address) || "this machine",
     space: { id: label(me, "herdr.space") || null, name: space || null, tab: tab || null },
   };
-  const tail = { labels: me.labels || {}, answer_for_me: doc("office.send") === true, threads: threadsOf(me.address, nameOf) };
+  const tail = { labels: me.labels || {}, answer_for_me: st.settings ? st.settings.send : null, threads: threadsOf(me.address, nameOf), ...(st.settings ? {} : { office: NOT_OPEN }) };
   if (st.unknown) {
     return { ...base, parent: { address: st.parent, name: nameOf(st.parent) }, unknown: st.unknown, hire: null, talk: null, tree_budget: null, ...tail };
   }

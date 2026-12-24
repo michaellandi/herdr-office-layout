@@ -1,0 +1,180 @@
+// helper_hire, helper_list and helper_done for the MCP server (office-mcp.mjs).
+// The caller is the terminal the agent runs in (HC_TERMINAL_ID); every check
+// uses the floor's own rules (permissions.js, through office-me.mjs), and a
+// hire starts the way the floor's + Hire does (hire.js), as a helper of the
+// caller instead of a desk.
+
+import { spawn, spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { HC, OfficeError, SAY_SCRIPT } from "./office-core.mjs";
+import { treeState, subtreeOf, flagsOf, hcJson, doc } from "./office-me.mjs";
+import { CATALOG_DOC, launchable, agentFor, hirePlan } from "./hire.js";
+import { MCP_DOC, mcpOn } from "./mcp.js";
+import { START_DOC, spaceMachine } from "./startpath.js";
+import { LABEL, ownForm } from "./permissions.js";
+
+const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
+const NAME = /^[a-z0-9_-]{1,32}$/;
+const WAITER = fileURLToPath(new URL("./hire-wait.mjs", import.meta.url));
+
+// The Herdr app home the hire's paths are written in, as the floor's appHome():
+// the folder the launcher ran office-say.mjs from (the install's link, not
+// the checkout it points at), else HERDR_APP_HOME, else the default.
+export function appHomeHere(argv1 = process.argv[1]) {
+  const tail = "/mods/office/office-say.mjs";
+  if (argv1 && String(argv1).endsWith(tail)) return String(argv1).slice(0, -tail.length);
+  if (process.env.HERDR_APP_HOME) return process.env.HERDR_APP_HOME;
+  const def = join(process.env.HOME || homedir(), ".config/herdr-app");
+  return existsSync(join(def, "mods/office/office-say")) ? def : dirname(dirname(dirname(SAY_SCRIPT)));
+}
+
+const statusOf = (t) => (t && t.status && typeof t.status === "object" ? t.status.state : t && t.status) || null;
+const ago = (ms) => {
+  if (!Number.isFinite(ms)) return null;
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+};
+const kindOf = (reason) => (!reason ? null : /limit|levels/.test(reason) ? "over_budget" : "not_allowed");
+
+// What the caller may still hire, or a refusal.
+function hireCheck(st) {
+  if (st.unknown) throw fail(st.unknown, "refused");
+  if (!st.e || st.e.perms.hire !== "helpers") throw fail(`your Hire switch is off (${st.e && st.e.depth ? `inherited from ${st.nameOf(st.e.from || st.e.root)}` : "on your own card"}), so you may not start helpers`, "hire_off");
+  if (!st.budget || st.budget.left <= 0) {
+    throw fail(`your tree's budget is used up: ${st.budget ? st.budget.used : "?"} of ${st.budget ? st.budget.limit : "?"} helpers under ${st.nameOf(st.e.root)}. Finish one with helper_done first`, "no_budget", { used: st.budget?.used, limit: st.budget?.limit });
+  }
+}
+
+// The server reaches the core on this computer only (office-core passes no `on`):
+// a caller on another machine uses office-say there, and its Threads stay there.
+function local(st) {
+  const space = st.label(st.me, "herdr.space") || "";
+  if (String(st.me.address).includes("/") || spaceMachine(space)) {
+    throw fail(`you run on another machine (${String(st.me.address).split("/")[0] || spaceMachine(space)}); the office MCP server works for this computer only. Use office-say and hc on your machine`, "remote");
+  }
+}
+
+const HIRE_ARGS = ["name", "task", "agent"];
+
+export function helperHire(caller, args) {
+  const extra = Object.keys(args).filter((k) => !HIRE_ARGS.includes(k));
+  if (extra.length) throw fail(`unknown argument ${extra.join(", ")}: helper_hire takes name, task and agent (a key such as kiro or claude), never a command`, "bad_input");
+  const name = typeof args.name === "string" ? args.name.trim() : "";
+  const task = typeof args.task === "string" ? args.task.trim() : "";
+  if (!NAME.test(name)) throw fail("name must be 1 to 32 of a-z, 0-9, - and _ (a short handle, such as fix-login)", "bad_input");
+  if (!task) throw fail("task is empty: say what the helper should do, which files, and what to leave alone", "bad_input");
+  const st = treeState(caller);
+  local(st);
+  hireCheck(st);
+  const sibling = st.full.find((t) => t.name === name && st.eff.get(t.address)?.parent === st.me.address);
+  if (sibling) throw fail(`you already have a live helper named ${name} (${sibling.address})`, "name_taken");
+  const other = hcJson(["get", name, "--json"]);
+  if (other && other.state === "live") throw fail(`the name ${name} is already used by a live terminal (${other.address})`, "name_taken");
+  // Which agent: one the office can start, by its catalog key; else the caller's own CLI.
+  const catalog = doc(CATALOG_DOC);
+  const can = launchable(catalog);
+  if (!can.length) throw fail("the office has no list of agents yet (open + Hire in the office once, so it can look them up)", "no_catalog");
+  let agent;
+  if (args.agent !== undefined) {
+    agent = can.find((a) => a.key === args.agent);
+    if (!agent) throw fail(`agent must be one the office can start: ${can.map((a) => a.key).join(", ")}`, "bad_agent", { agents: can.map((a) => a.key) });
+  } else {
+    agent = agentFor(catalog, [st.me.agent, ...((st.me.foreground && st.me.foreground.argv) || [])]);
+    if (!agent) throw fail(`cannot tell which agent you are; pass agent, one of ${can.map((a) => a.key).join(", ")}`, "bad_agent", { agents: can.map((a) => a.key) });
+  }
+  const spaceId = st.label(st.me, "herdr.space") || null;
+  const space = spaceId ? { id: spaceId, machine: spaceMachine(spaceId) } : null;
+  const plan = hirePlan(agent, { mcp: mcpOn(doc(MCP_DOC)), appHome: appHomeHere(), space, startPaths: doc(START_DOC) });
+  const cwd = plan.folder || st.me.cwd || null;
+  const runArgs = ["run", "--bg", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...plan.argv];
+  const r = spawnSync(HC, runArgs, { encoding: "utf8", timeout: 20000 });
+  let made = null;
+  try {
+    made = JSON.parse(r.stdout);
+  } catch {
+    made = null;
+  }
+  if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
+  // The desk it belongs to, as the office writes it, so office_me works for it at once.
+  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
+  // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget, send.js deliver).
+  const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: task } });
+  waiter.on("error", () => {});
+  waiter.unref();
+  return {
+    address: made.address,
+    name,
+    agent: agent.key,
+    folder: cwd,
+    folder_from: plan.from || "your own folder",
+    gets_server: plan.gets,
+    task: "typed in once the helper is idle (within 90 seconds); if it is still starting by then, send it again with hc send or in a thread",
+    budget_left: Math.max(0, st.budget.left - 1),
+  };
+}
+
+export function helperList(caller) {
+  const st = treeState(caller);
+  local(st);
+  if (st.unknown) throw fail(st.unknown, "refused");
+  const flags = flagsOf(st);
+  const helpers = subtreeOf(st).map(({ t, e, depth }) => {
+    const reason = flags.get(t.address) || null;
+    return {
+      address: t.address,
+      name: t.name || null,
+      parent: st.nameOf(e.parent),
+      depth,
+      agent: t.agent || null,
+      status: statusOf(t),
+      for: ago(t.status_ms),
+      ...(reason ? { flag: kindOf(reason), reason } : {}),
+    };
+  });
+  return { helpers, count: helpers.length, budget: st.budget ? { used: st.budget.used, limit: st.budget.limit, left: st.budget.left } : null };
+}
+
+export function helperDone(caller, args) {
+  const address = typeof args.address === "string" ? args.address.trim() : "";
+  if (!address) throw fail("address is empty", "bad_input");
+  const st = treeState(caller);
+  local(st);
+  if (st.unknown) throw fail(st.unknown, "refused");
+  if (address === st.me.address) throw fail("that is you; helper_done only ends your own helpers", "not_yours");
+  const mine = subtreeOf(st);
+  const hit = mine.find((x) => x.t.address === address || x.t.name === address);
+  if (!hit) throw fail(`${address} is not one of your helpers (only terminals below you, at any depth, can be ended here)`, "not_yours");
+  const target = hit.t.address;
+  // Its own helpers end with it unless they were started with --outlive-parent.
+  const below = [];
+  const walk = (a) => {
+    for (const x of mine) if (x.e.parent === a) { below.push(x.t.address); walk(x.t.address); }
+  };
+  walk(target);
+  spawnSync(HC, ["kill", target], { encoding: "utf8", timeout: 15000 });
+  const finished = (a) => (hcJson(["get", a, "--json"]) || {}).state !== "live";
+  for (let i = 0; i < 20 && ![target, ...below].every(finished); i += 1) spawnSync("sleep", ["0.25"]);
+  const removed = [];
+  const stillLive = [];
+  for (const a of [target, ...below]) {
+    if (!finished(a)) {
+      stillLive.push(a);
+      continue;
+    }
+    const r = spawnSync(HC, ["rm", a], { encoding: "utf8", timeout: 10000 });
+    if (r.status === 0) removed.push(a);
+  }
+  if (!removed.includes(target)) throw fail(`could not end ${target}: it is still running after hc kill`, "error");
+  return {
+    removed,
+    ...(below.length ? { its_helpers: below.map((a) => ({ address: a, name: st.nameOf(a) })) } : {}),
+    note: below.length
+      ? stillLive.length
+        ? `its helpers ended with it, except ${stillLive.join(", ")} (started to outlive its parent), which still runs`
+        : "its own helpers ended with it and were removed too"
+      : "it had no helpers of its own",
+  };
+}

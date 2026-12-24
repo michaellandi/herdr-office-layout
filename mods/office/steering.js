@@ -61,12 +61,11 @@ export const MCP_THREADS = [
 ];
 export const MCP_HELPERS = [
   HELPERS_STEERING[0],
-  HELPERS_STEERING[1],
-  "office_me tells you your Hire switch, helper limit, how much of your tree's budget is left, your Talk, and where each comes from. Ask it before you start helpers or message agents outside your tree.",
+  "office_me tells you your Hire switch, helper limit, how much of your tree's budget is left, your Talk, and where each comes from.",
+  "Start a helper with helper_hire (name, task, and optionally agent): it checks your Hire switch and budget first and types the task in once the helper is ready. helper_list shows your helpers and theirs; helper_done ADDRESS ends one and removes it.",
   HELPERS_STEERING[3],
-  HELPERS_STEERING[4],
-];
-export function mcpInstructions() {
+  "Without these tools, the same in a shell: hc run --bg --name SHORT AGENT \"TASK\" (only when your Hire switch is on), and hc rm ADDRESS when it is done.",
+];export function mcpInstructions() {
   return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");
 }
 

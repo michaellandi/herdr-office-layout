@@ -1,6 +1,7 @@
-// office_me: an agent's own configuration in this office, as its card shows
-// it. Read only: hc ls, hc get and doc.get, nothing written. Used by the MCP
-// server (office-mcp.mjs).
+// office_me, and the tree the helper tools work on: an agent's own
+// configuration in this office, as its card shows it. Read only: hc ls,
+// hc get and doc.get. Used by the MCP server (office-mcp.mjs) and by
+// office-helpers.mjs.
 //
 // The switches come from permissions.js, the same effectiveAll and treeBudget
 // the floor runs, fed the same inputs: the live terminals of the caller's tree
@@ -12,11 +13,11 @@
 
 import { spawnSync } from "node:child_process";
 import { HC, OfficeError, getDoc, listIds, loadThread } from "./office-core.mjs";
-import { effectiveAll, treeBudget, setLimitSource, TALK_WORDS, LABEL } from "./permissions.js";
+import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL } from "./permissions.js";
 import { parentAddress } from "./subtree.js";
 import { qualifyParent, threadState } from "./threads.js";
 
-const json = (args) => {
+export const hcJson = (args) => {
   const r = spawnSync(HC, args, { encoding: "utf8", timeout: 10000 });
   if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
   if (r.status !== 0) return null;
@@ -28,7 +29,7 @@ const json = (args) => {
 };
 
 // A shared document's value, or undefined when it cannot be read.
-function doc(name) {
+export function doc(name) {
   try {
     return getDoc(name).value ?? undefined;
   } catch {
@@ -41,11 +42,6 @@ const machineOf = (address) => {
   return i > 0 ? String(address).slice(0, i) : null;
 };
 
-const nameOf0 = (full, byAddress, a) => {
-  const t = full.find((x) => x.address === a) || byAddress.get(a);
-  return (t && t.name) || a;
-};
-
 // The threads `address` is a member of, owners by name.
 function threadsOf(address, nameOf) {
   const out = [];
@@ -56,13 +52,21 @@ function threadsOf(address, nameOf) {
   return out;
 }
 
-// `address` (the caller, from HC_TERMINAL_ID) and its tree, or an OfficeError.
-export function officeMe(address) {
-  const ls = json(["ls", "--json"]);
+// Everything about the caller's tree that the floor would use, read once:
+//   me       the caller's hc get record (with ls's where and status)
+//   full     the live terminals of its hc parent tree, with labels
+//   eff      effectiveAll(full, grants, { desks })
+//   e        the caller's entry in eff (null when unknown)
+//   unknown  a sentence when the caller has a parent but no office.root label:
+//            a helper or a promoted desk cannot be told apart, so nothing is guessed
+//   budget   treeBudget for the caller's desk, with `limit` and `left`
+//   nameOf, label, grants, desks
+export function treeState(address) {
+  const ls = hcJson(["ls", "--json"]);
   const all = Array.isArray(ls?.terminals) ? ls.terminals.filter((t) => t && t.address && t.state === "live") : [];
   const byAddress = new Map(all.map((t) => [t.address, t]));
-  const me = byAddress.get(address) || all.find((t) => t.name === address);
-  if (!me) throw new OfficeError(`${address} is not a live terminal`, "no_identity");
+  const found = byAddress.get(address) || all.find((t) => t.name === address);
+  if (!found) throw new OfficeError(`${address} is not a live terminal`, "no_identity");
   // The hc parent tree around the caller: its topmost ancestor and everything below.
   const top = (a) => {
     let cur = a;
@@ -73,79 +77,91 @@ export function officeMe(address) {
     }
     return cur;
   };
-  const root = top(me.address);
-  const tree = all.filter((t) => top(t.address) === root);
-  // Labels and created_ms (the card records are keyed on it) come from hc get.
-  const full = tree.map((t) => ({ ...t, ...(json(["get", t.address, "--json"]) || {}) })).filter((t) => t.state === "live");
-  const label = (t, k) => (t.labels || {})[k];
+  const root = top(found.address);
+  // Labels, created_ms (the card records are keyed on it) and status_ms come from hc get.
+  const full = all.filter((t) => top(t.address) === root).map((t) => ({ ...t, ...(hcJson(["get", t.address, "--json"]) || {}) })).filter((t) => t.state === "live");
+  const label = (t, k) => ((t && t.labels) || {})[k];
   const desks = new Set(full.filter((t) => label(t, LABEL.root) && qualifyParent(t.address, label(t, LABEL.root)) === t.address).map((t) => t.address));
   const cache = new Map();
   setLimitSource((name) => {
     if (!cache.has(name)) cache.set(name, doc(name));
     return cache.get(name);
   });
-  const self0 = full.find((t) => t.address === me.address) || me;
-  const parent0 = parentAddress(self0);
-  // A helper the person promoted to a desk has a pane, which only the floor
-  // sees; the office marks it with office.root. Without that label (an office
-  // that has not run since it started, another Herdr client) this terminal may
-  // be either: say so, and do not guess its switches from the parent.
-  if (parent0 && !label(self0, LABEL.root)) {
-    const [space0, tab0] = String(me.where || "").split(" / ");
-    return {
-      address: me.address,
-      name: me.name || null,
-      machine: machineOf(me.address) || "this machine",
-      space: { id: label(self0, "herdr.space") || null, name: space0 || null, tab: tab0 || null },
-      parent: { address: parent0, name: nameOf0(full, byAddress, parent0) },
-      unknown: `Your terminal has no ${LABEL.root} label, so it is not known whether you are a helper of ${nameOf0(full, byAddress, parent0)} or a desk of your own (a promoted helper). Your Hire, Talk and budget cannot be worked out until the office labels you; your card in the office shows them.`,
-      hire: null,
-      talk: null,
-      tree_budget: null,
-      labels: self0.labels || {},
-      answer_for_me: doc("office.send") === true,
-      threads: threadsOf(me.address, (a) => nameOf0(full, byAddress, a)),
-    };
-  }
   const g = doc("office.grants");
   const grants = g && typeof g === "object" ? g : null;
-  const eff = effectiveAll(full, grants, { desks });
-  const e = eff.get(me.address);
+  const me = full.find((t) => t.address === found.address) || found;
   const nameOf = (a) => {
     const t = full.find((x) => x.address === a) || byAddress.get(a);
     return (t && t.name) || a;
   };
-  const self = full.find((t) => t.address === me.address) || me;
-  const isDesk = !e || e.depth === 0;
-  const record = grants && self.created_ms != null && grants[me.address] && (grants[me.address].created == null || grants[me.address].created === self.created_ms) ? grants[me.address] : null;
-  const source = isDesk
-    ? (record && record.hire !== undefined ? "set on its own card" : "the office defaults (Settings: Default Hire, Default Talk, New cards allow)")
-    : `inherited from ${nameOf(e.from || e.root)}`;
-  const budget = treeBudget(full, grants, e ? e.root : me.address, { desks });
-  const limit = budget.hire === "off" ? 0 : budget.max;
+  const parent = parentAddress(me);
+  // A helper the person promoted to a desk has a pane, which only the floor
+  // sees; the office marks it with office.root. Without that label (an office
+  // that has not run since it started, another Herdr client) this terminal may
+  // be either: say so, and do not guess its switches from the parent.
+  const unknown = parent && !label(me, LABEL.root)
+    ? `Your terminal has no ${LABEL.root} label, so it is not known whether you are a helper of ${nameOf(parent)} or a desk of your own (a promoted helper). Your Hire, Talk and budget cannot be worked out until the office labels you; your card in the office shows them.`
+    : null;
+  const eff = effectiveAll(full, grants, { desks });
+  const e = unknown ? null : eff.get(me.address) || null;
+  let budget = null;
+  if (e) {
+    const b = treeBudget(full, grants, e.root, { desks });
+    const limit = b.hire === "off" ? 0 : b.max;
+    budget = { ...b, limit, left: Math.max(0, limit - b.used) };
+  }
+  return { me, full, eff, e, unknown, budget, grants, desks, nameOf, label, parent };
+}
+
+// The caller's helpers at any depth (not itself, not desks below it), each with its depth.
+export function subtreeOf(st) {
+  const out = [];
+  const visit = (address, depth) => {
+    for (const t of st.full) {
+      const e = st.eff.get(t.address);
+      if (!e || e.depth === 0 || e.parent !== address) continue;
+      out.push({ t, e, depth });
+      visit(t.address, depth + 1);
+    }
+  };
+  visit(st.me.address, 1);
+  return out;
+}
+
+// Why each over-budget or not-allowed agent in the caller's tree is flagged (violations, as the floor).
+export const flagsOf = (st) => violations(st.full, st.grants, { desks: st.desks });
+
+export function officeMe(address) {
+  const st = treeState(address);
+  const { me, e, label, nameOf, grants } = st;
   const [space, tab] = String(me.where || "").split(" / ");
-  const threads = threadsOf(me.address, nameOf);
-  return {
+  const base = {
     address: me.address,
     name: me.name || null,
     machine: machineOf(me.address) || "this machine",
-    space: { id: label(self, "herdr.space") || null, name: space || null, tab: tab || null },
+    space: { id: label(me, "herdr.space") || null, name: space || null, tab: tab || null },
+  };
+  const tail = { labels: me.labels || {}, answer_for_me: doc("office.send") === true, threads: threadsOf(me.address, nameOf) };
+  if (st.unknown) {
+    return { ...base, parent: { address: st.parent, name: nameOf(st.parent) }, unknown: st.unknown, hire: null, talk: null, tree_budget: null, ...tail };
+  }
+  const isDesk = !e || e.depth === 0;
+  const record = grants && me.created_ms != null && grants[me.address] && (grants[me.address].created == null || grants[me.address].created === me.created_ms) ? grants[me.address] : null;
+  const source = isDesk
+    ? (record && record.hire !== undefined ? "set on its own card" : "the office defaults (Settings: Default Hire, Default Talk, New cards allow)")
+    : `inherited from ${nameOf(e.from || e.root)}`;
+  const b = st.budget;
+  return {
+    ...base,
     desk: { address: e ? e.root : me.address, name: nameOf(e ? e.root : me.address), you: isDesk },
     parent: e && e.parent ? { address: e.parent, name: nameOf(e.parent) } : null,
     depth: e ? e.depth : 0,
     hire: { switch: e ? e.perms.hire : "off", limit: e ? e.perms.max : 0, from: source },
     talk: { switch: e ? e.perms.talk : "off", means: TALK_WORDS[e ? e.perms.talk : "off"], from: source },
-    tree_budget: {
-      desk: nameOf(e ? e.root : me.address),
-      used: budget.used,
-      limit,
-      left: Math.max(0, limit - budget.used),
-      over: budget.over.length,
-      you_are_over: budget.over.includes(me.address),
-    },
+    tree_budget: b
+      ? { desk: nameOf(e.root), used: b.used, limit: b.limit, left: b.left, over: b.over.length, you_are_over: b.over.includes(me.address) }
+      : null,
     ...(e && e.extra && e.extra.length ? { not_counted: e.extra } : {}),
-    labels: self.labels || {},
-    answer_for_me: doc("office.send") === true,
-    threads,
+    ...tail,
   };
 }

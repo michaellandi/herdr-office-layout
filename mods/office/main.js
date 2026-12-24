@@ -27,6 +27,7 @@ import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
 import { briefText, briefAction } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
+import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./update.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
@@ -48,7 +49,7 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules, drawKiroTools } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./schedule.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
@@ -69,6 +70,8 @@ const GRANT_STORE = "office.grants.v1";
 // anything by itself, whatever the old records and labels were. Until then the
 // extras are flagged, and the card says so.
 const ARMED_STORE = "office.armed.v1";
+// The program the update check runs (update.js curlArgs).
+const UPDATE_CURL = "curl";
 // The open split, so Collapse can put it back. The collapsed height itself
 // is a layout click (Herdr keeps those), not this file. The rail copy writes
 // it: local storage is per mod props, and the button lives on the rail.
@@ -286,6 +289,15 @@ export default class Office extends View {
       this.maxFor = null;
     }
     if (this.role === "hirelimit") this.startHireLimit(cx);
+    if (this.role === "update") this.startUpdate(cx);
+    // The installed version (mod.json), for the update notice. Read by every
+    // copy: Settings and the header compare it with the latest release.
+    if (!runningVersion() && !checking()) {
+      cx.spawn(async (cx2) => {
+        try { setRunningVersion(modVersion(await readTextFile(`${appHome()}/mods/office/mod.json`))); } catch { /* no notice */ }
+        cx2.notify();
+      });
+    }
     if (this.role === "kirotools") this.startKiroTools(cx);
     if (this.role === "settings" || this.role === "hire") this.kiroCheck(cx);
     if (this.role === "newspace") this.startNewSpaceForm(cx);
@@ -474,6 +486,12 @@ export default class Office extends View {
     }
     warm(cx);
     cx.timer.every(600000, (cx2) => warm(cx2));
+    // Updates: is a newer release out? A cheap look every minute; it asks
+    // GitHub only when the last answer is a day old (update.js checkDue).
+    this.updateTick(cx);
+    cx.timer.every(60000, (cx2) => this.updateTick(cx2));
+    // An Update whose reload restarted the office: show how it went.
+    this.resumeUpdate();
     cx.spawn(async (cx2) => {
       await this.refreshSlow();
       this.publish();
@@ -1722,14 +1740,148 @@ export default class Office extends View {
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
-  // Settings (the header's gear, drawSettings): three group headings, seven
-  // rows and two lines, drawn at K.
+  // Settings (the header's gear, drawSettings), drawn at K: five group heads
+  // (Answers, Hiring, Agents, Folders, Updates), ten rows, four rules, and the
+  // update row when a newer version is out. Opening it counts as seeing the
+  // notice, so the gear's dot goes away until the next version.
   openSettings() {
-    // Four group heads, eight rows, three rules: Answers, Hiring, Agents, Folders,
-    // and one line more when the Office MCP row shows "Kiro set up" (draw.js mcpRow).
+    // Five group heads, nine rows, four rules: Answers, Hiring, Agents, Folders,
+    // Updates; one line more when the Office MCP row shows "Kiro set up"
+    // (draw.js mcpRow), and the update row when a newer version is out.
     const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
-    const rows = 4 * 24 + 8 * 47 + 3 * 9 + 14 + (kiro ? 18 : 0);
+    const notice = this.updateNotice();
+    const rows = 5 * 24 + 9 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
+    if (notice.dot) setShared(UPDATE_DOC, seenDoc(shared(UPDATE_DOC)));
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
+  }
+
+  // The update notice for this copy (update.js noticeOf).
+  updateNotice() {
+    return noticeOf(shared(UPDATE_DOC), runningVersion(), { on: checkOn(shared(UPDATE_SWITCH_DOC)), demo: demoOn() });
+  }
+
+  // The floor, once a minute: ask GitHub for the latest release when the
+  // last answer is a day old. Never on the demo floor, never with the switch
+  // off, never while herdr-app check loads the mod. A failure is silent
+  // (logged once) and tried again in an hour.
+  updateTick(cx) {
+    if (!cx || this.role !== "floor" || checking() || demoOn() || this.updateAsking) return;
+    const doc = shared(UPDATE_DOC);
+    if (!checkDue(doc, Date.now(), { on: checkOn(shared(UPDATE_SWITCH_DOC)) })) return;
+    this.updateAsking = true;
+    cx.spawn(async (cx2) => {
+      let res = null;
+      try {
+        const r = await exec(UPDATE_CURL, curlArgs(RELEASES_URL, doc && doc.etag), { timeout: (CURL_TIMEOUT_S + 2) * 1000 });
+        res = r && r.code === 0 ? parseCurl(r.stdout) : null;
+      } catch {
+        res = null;
+      }
+      if ((!res || (res.status !== 200 && res.status !== 304)) && !this.updateLogged && typeof console !== "undefined") {
+        this.updateLogged = true;
+        console.log(`office: the update check did not get an answer${res ? ` (HTTP ${res.status})` : ""}; trying again later`);
+      }
+      setShared(UPDATE_DOC, nextDoc(shared(UPDATE_DOC), res, Date.now()));
+      this.updateAsking = false;
+      cx2.notify();
+    });
+  }
+
+  // Settings → Updates → Update: the office's own dialog (role "update").
+  openUpdate(result = false) {
+    if (!result) this.closePicker();
+    if (demoOn()) return;
+    openOverlay({ mod: "office", props: { role: "update", result }, kind: "dialog", width: 600, height: 520, frame: "none" });
+  }
+
+  // The dialog: first what it would run, or why it will not (updatePlan).
+  // With props.result it shows the last run (UPDATE_RUN_DOC) instead.
+  startUpdate(cx) {
+    this.upd = { state: "checking", plan: null, dir: null, pull: "", install: "", to: null, note: null };
+    const run = shared(UPDATE_RUN_DOC);
+    if (props()?.result === true && run && typeof run === "object") {
+      this.upd = { ...this.upd, state: run.state === "failed" ? "failed" : "done", pull: run.pull || "", install: run.install || "", to: run.to || null, from: run.from || null, note: run.note || null };
+      setShared(UPDATE_RUN_DOC, { ...run, shown: true });
+      return;
+    }
+    cx.spawn(async (cx2) => {
+      await this.planUpdate();
+      cx2.notify();
+    });
+  }
+
+  // Where the install links point: mods/office in the app home, resolved to
+  // its real path (pwd -P there), then that folder's git facts.
+  async planUpdate() {
+    const real = async (dir) => {
+      try {
+        const r = await exec("/bin/pwd", ["-P"], { cwd: dir, timeout: 3000 });
+        return r && r.code === 0 ? String(r.stdout || "").trim() : "";
+      } catch {
+        return "";
+      }
+    };
+    const home = appHome();
+    const homeReal = await real(home);
+    const dir = await real(`${home}/mods/office`);
+    const linked = !!dir && dir !== `${homeReal}/mods/office`;
+    const facts = linked ? await gatherFacts(exec, dir) : { linked: false };
+    this.upd.plan = updatePlan({ ...facts, linked });
+    this.upd.dir = facts.top || null;
+    this.upd.state = this.upd.plan.ok ? "ready" : "refused";
+  }
+
+  // Update, confirmed: the checks again, then the pull and the install, each
+  // run with argv and a timeout. The steps are kept in UPDATE_RUN_DOC, because
+  // install.sh --reload restarts the office (resumeUpdate shows the rest).
+  confirmUpdate(cx) {
+    if (!cx || !this.upd || this.upd.state !== "ready") return;
+    this.upd.state = "checking";
+    cx.notify();
+    cx.spawn(async (cx2) => {
+      await this.planUpdate();
+      if (this.upd.state !== "ready") return cx2.notify();
+      const top = this.upd.dir;
+      const [pullCmd, installCmd] = updateCommands(top, appHome());
+      const out = (r) => [String(r?.stdout || "").trim(), String(r?.stderr || "").trim()].filter(Boolean).join("\n");
+      const from = runningVersion();
+      this.upd.state = "running";
+      this.upd.from = from;
+      setShared(UPDATE_RUN_DOC, { state: "pulling", from, at: Date.now() });
+      cx2.notify();
+      let r = null;
+      try { r = await exec(pullCmd[0], pullCmd.slice(1), { timeout: 120000 }); } catch (e) { r = { code: 1, stdout: "", stderr: String(e && e.message || e) }; }
+      this.upd.pull = out(r) || "(no output)";
+      if (!r || r.code !== 0) return this.finishUpdate("failed", "git pull did not finish.", cx2);
+      let to = null;
+      try { to = modVersion(await readTextFile(`${top}/mods/office/mod.json`)); } catch { to = null; }
+      this.upd.to = to;
+      setShared(UPDATE_RUN_DOC, { state: "installing", from, to, pull: this.upd.pull, at: Date.now() });
+      cx2.notify();
+      try { r = await exec(installCmd[0], installCmd.slice(1), { timeout: 120000 }); } catch (e) { r = { code: 1, stdout: "", stderr: String(e && e.message || e) }; }
+      this.upd.install = out(r) || "(no output)";
+      if (!r || r.code !== 0) return this.finishUpdate("failed", "install.sh did not finish.", cx2);
+      this.finishUpdate("done", null, cx2);
+    });
+  }
+
+  finishUpdate(state, note, cx) {
+    this.upd.state = state;
+    this.upd.note = note;
+    setShared(UPDATE_RUN_DOC, { state, from: this.upd.from || null, to: this.upd.to || null, pull: this.upd.pull, install: this.upd.install, note, at: Date.now(), shown: true });
+    if (state === "done") setRunningVersion(this.upd.to || runningVersion());
+    if (cx) cx.notify();
+  }
+
+  // The floor at start: an Update that was cut short by its own reload
+  // (state "installing" a few minutes ago) is finished here, with what the
+  // new code says its version is.
+  resumeUpdate() {
+    const run = shared(UPDATE_RUN_DOC);
+    if (!run || typeof run !== "object" || run.shown || !Number.isFinite(run.at) || Date.now() - run.at > 10 * 60000) return;
+    if (run.state === "installing") setShared(UPDATE_RUN_DOC, { ...run, state: "done", install: run.install || "install.sh --reload restarted the office before its output could be shown.", at: Date.now() });
+    else if (run.state === "pulling") setShared(UPDATE_RUN_DOC, { ...run, state: "failed", note: "The office restarted during git pull. Check the checkout by hand.", at: Date.now() });
+    this.openUpdate(true);
   }
 
   // Settings' two on/off switches. Not on the demo floor, which never sends.
@@ -1740,6 +1892,8 @@ export default class Office extends View {
       setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
     } else if (which === "mcp") {
       setShared(MCP_DOC, !mcpOn(shared(MCP_DOC))); // true or false; unset was on
+    } else if (which === "updates") {
+      setShared(UPDATE_SWITCH_DOC, !checkOn(shared(UPDATE_SWITCH_DOC)));
     } else {
       setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
     }
@@ -3861,6 +4015,7 @@ export default class Office extends View {
     if (this.role === "hirelimit") return drawHireLimit(this);
     if (this.role === "kirotools") return drawKiroTools(this);
     if (this.role === "settings") return drawSettings(this);
+    if (this.role === "update") return drawUpdate(this);
     if (this.role === "schedules") return drawSchedules(this);
     if (this.role === "standup") return drawStandup(this);
     if (this.role === "access") return drawAccess(this);

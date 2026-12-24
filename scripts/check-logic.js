@@ -347,6 +347,150 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(layoutTree([]), []);
 }
 
+// Update notices (update.js): versions, when to ask, ETags, the notice and
+// dot, and every reason the Update button refuses.
+{
+  const U = await import("../mods/office/update.js");
+  // Versions.
+  assert.equal(U.compareVersions("1.4.0", "v1.5.0"), -1);
+  assert.equal(U.compareVersions("v1.10.0", "1.9.9"), 1, "numeric, not text");
+  assert.equal(U.compareVersions("1.5.0", "1.5.0"), 0);
+  assert.equal(U.compareVersions("1.5.0-rc.1", "1.5.0"), -1, "a prerelease is lower");
+  assert.equal(U.compareVersions("1.5.0-rc.2", "1.5.0-rc.10"), -1);
+  assert.equal(U.compareVersions("1.5.0-alpha", "1.5.0-alpha.1"), -1);
+  assert.equal(U.compareVersions("1.5.0-1", "1.5.0-alpha"), -1, "numbers sort before words");
+  assert.equal(U.compareVersions("1.5.0+build.9", "1.5.0"), 0, "build metadata is ignored");
+  assert.equal(U.compareVersions("1.5", "1.4.0"), null);
+  assert.equal(U.compareVersions("latest", "1.4.0"), null);
+  assert.equal(U.parseVersion("01.2.3"), null, "no leading zeros");
+  assert.ok(U.isNewer("1.5.0", "1.4.0"));
+  assert.ok(!U.isNewer("1.4.0", "1.4.0"));
+  assert.ok(!U.isNewer(undefined, "1.4.0"));
+  // The switch: unset means on, only an explicit false is off.
+  assert.equal(U.checkOn(undefined), true);
+  assert.equal(U.checkOn(null), true);
+  assert.equal(U.checkOn(true), true);
+  assert.equal(U.checkOn("false"), true);
+  assert.equal(U.checkOn(false), false);
+  // When to ask.
+  const now = 1_800_000_000_000;
+  assert.ok(U.checkDue(undefined, now), "never asked");
+  assert.ok(!U.checkDue({ checkedAt: now - U.DAY_MS + 1000 }, now), "asked today");
+  assert.ok(U.checkDue({ checkedAt: now - U.DAY_MS }, now), "a day old");
+  assert.ok(U.checkDue({ checkedAt: now + 2 * U.DAY_MS }, now), "a clock that went back counts as stale");
+  assert.ok(!U.checkDue(undefined, now, { on: false }), "switch off: never");
+  assert.ok(!U.checkDue(undefined, now, { demo: true }), "demo floor: never");
+  assert.ok(!U.checkDue({ checkedAt: now - 2 * U.DAY_MS, triedAt: now - 60000 }, now), "a failed try waits an hour");
+  assert.ok(U.checkDue({ checkedAt: now - 2 * U.DAY_MS, triedAt: now - U.RETRY_MS }, now));
+  // curl's argv: the ETag goes along, a bad one does not.
+  const a = U.curlArgs(U.RELEASES_URL, '"abc123"');
+  assert.deepEqual(a.slice(0, 4), ["-sS", "-m", "10", "-D"]);
+  assert.ok(a.includes('If-None-Match: "abc123"'));
+  assert.equal(a.at(-1), U.RELEASES_URL);
+  assert.ok(U.curlArgs(U.RELEASES_URL, 'W/"x"').includes('If-None-Match: W/"x"'));
+  assert.ok(!U.curlArgs(U.RELEASES_URL, null).some((x) => x.startsWith("If-None-Match")));
+  assert.ok(!U.curlArgs(U.RELEASES_URL, 'x"\r\nEvil: 1').some((x) => x.startsWith("If-None-Match")), "no header injection");
+  // Responses.
+  const body = JSON.stringify({ tag_name: "v1.5.0", html_url: "https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.5.0", draft: false, prerelease: false });
+  const ok = U.parseCurl(`HTTP/2 200 \r\nETag: W/"e1"\r\ncontent-type: application/json\r\n\r\n${body}`);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.etag, 'W/"e1"');
+  let doc = U.nextDoc(undefined, ok, now);
+  assert.deepEqual(doc, { latest: "1.5.0", url: "https://github.com/michaellandi/herdr-office-layout/releases/tag/v1.5.0", etag: 'W/"e1"', checkedAt: now, triedAt: now });
+  const nm = U.parseCurl('HTTP/2 304 \r\netag: W/"e1"\r\n\r\n');
+  assert.equal(nm.status, 304);
+  const later = U.nextDoc(doc, nm, now + U.DAY_MS);
+  assert.equal(later.latest, "1.5.0", "a 304 keeps the release");
+  assert.equal(later.etag, 'W/"e1"');
+  assert.equal(later.checkedAt, now + U.DAY_MS);
+  const failed = U.nextDoc(doc, null, now + 5);
+  assert.equal(failed.checkedAt, now, "a failure does not count as an answer");
+  assert.equal(failed.triedAt, now + 5);
+  assert.equal(U.nextDoc(doc, U.parseCurl("HTTP/2 403 \r\n\r\n{}"), now + 5).latest, "1.5.0", "rate limited: kept");
+  assert.equal(U.parseCurl("curl: (6) Could not resolve host"), null);
+  // Drafts, prereleases and odd tags are ignored.
+  assert.equal(U.releaseOf({ tag_name: "v1.6.0", draft: true }), null);
+  assert.equal(U.releaseOf({ tag_name: "v1.6.0", prerelease: true }), null);
+  assert.equal(U.releaseOf({ tag_name: "v1.6.0-rc.1" }), null);
+  assert.equal(U.releaseOf({ tag_name: "nightly" }), null);
+  assert.equal(U.releaseOf({ tag_name: "v1.6.0", html_url: "javascript:alert(1)" }).url, null, "only a github.com link");
+  const pre = U.parseCurl(`HTTP/2 200 \r\netag: "e2"\r\n\r\n${JSON.stringify({ tag_name: "v1.6.0-rc.1", prerelease: true })}`);
+  assert.equal(U.nextDoc(doc, pre, now + 9).latest, "1.5.0");
+  // The notice and the dot: once seen, quiet until the next version.
+  assert.deepEqual(U.noticeOf(doc, "1.4.0"), { available: true, version: "1.5.0", url: doc.url, dot: true });
+  doc = U.seenDoc(doc);
+  assert.equal(U.noticeOf(doc, "1.4.0").dot, false);
+  assert.equal(U.noticeOf(doc, "1.4.0").available, true, "the row stays in Settings");
+  assert.equal(U.noticeOf({ ...doc, latest: "1.6.0" }, "1.4.0").dot, true, "a newer one shows again");
+  assert.equal(U.noticeOf(doc, "1.5.0").available, false, "up to date");
+  assert.equal(U.noticeOf(doc, null).available, false, "version unknown: nothing");
+  assert.equal(U.noticeOf(doc, "1.4.0", { on: false }).available, false, "switch off");
+  assert.equal(U.noticeOf(doc, "1.4.0", { demo: true }).available, false, "demo floor");
+  assert.equal(U.modVersion('{"version":"1.4.0"}'), "1.4.0");
+  assert.equal(U.modVersion("not json"), null);
+  // The origin.
+  for (const url of ["https://github.com/michaellandi/herdr-office-layout", "https://github.com/michaellandi/herdr-office-layout.git", "git@github.com:michaellandi/herdr-office-layout.git", "ssh://git@github.com/michaellandi/herdr-office-layout.git"]) assert.ok(U.originMatches(url), url);
+  for (const url of ["https://github.com/someone/herdr-office-layout.git", "https://github.com/michaellandi/herdr-office-layout-fork", "/tmp/x/origin.git", "", "https://evil.example/michaellandi/herdr-office-layout"]) assert.ok(!U.originMatches(url), url);
+  // The plan, from fake git answers: each refusal, then ok.
+  const T = "/tmp/clone";
+  const good = { linked: true, top: T, origin: "https://github.com/michaellandi/herdr-office-layout.git", porcelain: "", branch: "main", head: "abc1234", upstream: "origin/main", fetched: true, ff: true, behind: "1" };
+  const reason = (f) => U.updatePlan(f).reason;
+  assert.equal(reason({ linked: false }), "not-linked");
+  assert.equal(reason({ ...good, top: "" }), "not-checkout");
+  assert.equal(reason({ ...good, origin: "https://github.com/someone/fork.git" }), "wrong-origin");
+  assert.equal(reason({ ...good, porcelain: " M mods/office/main.js" }), "dirty");
+  assert.equal(reason({ ...good, porcelain: "?? notes.txt" }), "dirty", "an untracked file counts");
+  assert.equal(reason({ ...good, branch: "" }), "detached");
+  assert.match(U.updatePlan({ ...good, branch: "" }).text, /abc1234/, "names the commit");
+  assert.equal(reason({ ...good, branch: "space-settings" }), "not-main");
+  assert.equal(reason({ ...good, upstream: "" }), "no-upstream");
+  assert.equal(reason({ ...good, upstream: "fork/main" }), "no-upstream");
+  assert.equal(reason({ ...good, fetched: false }), "no-fetch");
+  assert.equal(reason({ ...good, ff: false }), "no-ff");
+  const plan = U.updatePlan(good);
+  assert.equal(plan.ok, true);
+  assert.equal(plan.reason, null);
+  assert.equal(plan.behind, 1);
+  assert.deepEqual(plan.commands, [`git -C ${T} pull --ff-only`, `${T}/scripts/install.sh --reload`]);
+  for (const f of [{ ...good, porcelain: "x" }, { ...good, branch: "" }, { ...good, ff: false }]) assert.ok(U.updatePlan(f).manual.length > 0, "a refusal says what to run by hand");
+  assert.equal(U.updatePlan({ ...good, behind: "0" }).ok, true, "up to date still reinstalls");
+  // The commands are argv, not a shell string.
+  const [pull, install] = U.updateCommands(T, "/tmp/home");
+  assert.deepEqual(pull, ["git", "-C", T, "pull", "--ff-only"]);
+  assert.deepEqual(install, ["/usr/bin/env", "HERDR_APP_HOME=/tmp/home", "sh", `${T}/scripts/install.sh`, "--reload", T]);
+  // gatherFacts asks git in order and stops at the first refusal.
+  const fake = (answers) => {
+    const asked = [];
+    const exec = async (cmd, args) => {
+      asked.push(args.slice(2).join(" "));
+      const key = args.slice(2).join(" ");
+      const a2 = answers[key];
+      return a2 === undefined ? { code: 1, stdout: "" } : typeof a2 === "string" ? { code: 0, stdout: a2 } : a2;
+    };
+    return { exec, asked };
+  };
+  const base = { "rev-parse --show-toplevel": `${T}\n`, "config --get remote.origin.url": good.origin, "status --porcelain": "", "symbolic-ref -q --short HEAD": "main", "rev-parse --short HEAD": "abc1234", "rev-parse --abbrev-ref --symbolic-full-name @{u}": "origin/main", "fetch --quiet origin main": "", "merge-base --is-ancestor HEAD origin/main": "", "rev-list --count HEAD..origin/main": "1" };
+  let g = fake(base);
+  let f = await U.gatherFacts(g.exec, `${T}/mods/office`);
+  assert.equal(U.updatePlan({ ...f, linked: true }).ok, true);
+  assert.equal(f.top, T);
+  g = fake({ ...base, "symbolic-ref -q --short HEAD": { code: 1, stdout: "" } });
+  f = await U.gatherFacts(g.exec, T);
+  assert.equal(U.updatePlan({ ...f, linked: true }).reason, "detached");
+  assert.ok(!g.asked.includes("fetch --quiet origin main"), "nothing fetched for a detached checkout");
+  g = fake({ ...base, "merge-base --is-ancestor HEAD origin/main": { code: 1, stdout: "" } });
+  f = await U.gatherFacts(g.exec, T);
+  assert.equal(U.updatePlan({ ...f, linked: true }).reason, "no-ff");
+  g = fake({ ...base, "config --get remote.origin.url": "/tmp/somewhere.git" });
+  f = await U.gatherFacts(g.exec, T);
+  assert.equal(U.updatePlan({ ...f, linked: true }).reason, "wrong-origin");
+  assert.equal(g.asked.length, 2, "stops after the origin");
+  g = fake({});
+  f = await U.gatherFacts(g.exec, T);
+  assert.equal(U.updatePlan({ ...f, linked: true }).reason, "not-checkout");
+  console.log("updates ok");
+}
+
 // The helper limit (permissions.js): a shared document, default 100, that caps
 // every card's count. Lowering it cuts the numbers in force, never the records,
 // and the tree budget flags the extras; raising it gives them back.

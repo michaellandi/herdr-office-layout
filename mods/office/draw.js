@@ -29,6 +29,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
+import { UPDATE_SWITCH_DOC, checkOn } from "./update.js";
 import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
 
 const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
@@ -53,11 +54,17 @@ function themeButton(view, compact) {
 // Settings, at the far right (after ◐ and ⏰): the office's behaviour switches
 // (drawSettings). Icon only, the same skinned key as the look menu. Also on
 // the demo floor: the real switches, which the demo never uses.
+// A newer version that Settings has not shown yet puts a small dot on the
+// gear (update.js noticeOf); opening Settings clears it.
 function settingsButton(view) {
   const gear = "mods/office/gear.svg";
-  return skinKey(h_flex().id("settings-switch").tooltip("Settings").on_click((_e, cx) => view.openSettings(cx)), {},
-    (sk) => [svg(gear).size(13).text_color(sk.ink)],
-    (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft)));
+  const notice = typeof view.updateNotice === "function" ? view.updateNotice() : { dot: false };
+  const tip = notice.dot ? `Settings: v${notice.version} available` : "Settings";
+  const dot = () => div().absolute().top(3).right(3).size(6).rounded(3).bg(C.good);
+  return skinKey(h_flex().id("settings-switch").relative().tooltip(tip).on_click((_e, cx) => view.openSettings(cx)), {},
+    (sk) => [svg(gear).size(13).text_color(sk.ink), ...(notice.dot ? [dot()] : [])],
+    (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(svg(gear).size(13).text_color(C.soft))
+      .when(notice.dot, (e2) => e2.child(dot())));
 }
 
 // Schedules, left of Settings: prompts sent to a desk at set times
@@ -259,7 +266,26 @@ export function drawSettings(view) {
     .child(mcpRow(view))
     .child(line())
     .child(head("Folders"))
-    .child(defaultStartRow(view));
+    .child(defaultStartRow(view))
+    .child(line())
+    .child(head("Updates"))
+    .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
+    .child(updateRow(view));
+}
+
+// Settings → Updates, when a newer release is out: "v1.5.0 available ·
+// What's new" (the release page) and Update (drawUpdate). Nothing otherwise.
+function updateRow(view) {
+  const notice = typeof view.updateNotice === "function" ? view.updateNotice() : { available: false };
+  if (!notice.available) return div();
+  return h_flex().id("update-row").px(10).py(5).gap(8).items_center()
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(700).text_color(C.good).child(`v${notice.version} available`))
+      .when(!!notice.url, (el) => el.child(stop(div().id("update-whats-new").text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.text_color(C.ink)).tooltip(notice.url)
+        .on_click((_e, cx) => { cx.stop_propagation(); view.openInstall(notice.url, cx); }).child("What's new")))))
+    .child(skinKey(div().id("update-open").on_click((_e, cx) => { cx.stop_propagation(); view.openUpdate(); }), { go: true, under: C.card, h: 24, px: 10 },
+      (sk) => [skinText(sk, "Update", "xs", 700)],
+      (el) => el.px(10).h(24).flex().items_center().rounded(6).bg(C.accent).text_size(ts("xs")).font_weight(700).text_color(C.accentInk).cursor_pointer().child("Update")));
 }
 
 // The helper limit (permissions.js maxLimit): the most any card may allow,
@@ -3062,6 +3088,51 @@ export function drawSpaceSettings(view) {
 
 // Settings' Helper limit / New cards allow (a number) and Default Hire /
 // Default Talk (a choice). Cards already set keep their own values.
+// The Update dialog (main.js startUpdate): what it will run, or why not and
+// what to run by hand; then the commands' output and the new version.
+export function drawUpdate(view) {
+  const u = view.upd || { state: "checking" };
+  const root = v_flex().id("office-update").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  const mono = (lines, color = C.ink) => v_flex().id(`upd-${lines.length}-${String(lines[0] || "").length}`).p(8).gap(1).rounded(6).bg(C.input).border(1).border_color(C.line).overflow_y_scrollbar().max_h(150)
+    .children(lines.map((t) => div().font_family(MONO).text_size(ts("xs")).text_color(color).child(t || " ")));
+  const tail = (text) => String(text || "").split("\n").slice(-12);
+  const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, text, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  const label = (t) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(t);
+  const words = (t, color = C.soft) => div().text_size(ts("sm")).line_height(1.4).text_color(color).child(t);
+  const title = u.state === "done" ? "Updated" : u.state === "failed" ? "Update failed" : u.state === "refused" ? "Not updating" : "Update";
+  let body = v_flex().gap(8).flex_1().min_h(0);
+  if (u.state === "checking") body = body.child(words("Checking the checkout…"));
+  if (u.state === "ready" || u.state === "running") {
+    body = body.child(words(`${u.plan.text} The office runs, in ${u.dir}:`))
+      .child(mono(u.plan.commands.map((c) => `$ ${c}`)))
+      .child(words("Your terminals keep running; the office reloads at the end.", C.dim));
+    if (u.state === "running") body = body.child(words(u.pull ? "Installing…" : "Pulling…", C.good));
+  }
+  if (u.state === "refused") {
+    body = body.child(words(u.plan.text, C.bad))
+      .child(label("To update by hand"))
+      .child(mono(u.plan.manual.map((c) => `$ ${c}`)));
+  }
+  if (u.state === "done" || u.state === "failed") {
+    body = body
+      .child(words(u.state === "done" ? (u.to ? `Now on v${u.to}.` : "Done.") : (u.note || "It did not finish."), u.state === "done" ? C.good : C.bad))
+      .when(!!u.pull, (el) => el.child(label("git pull --ff-only")).child(mono(tail(u.pull))))
+      .when(!!u.install, (el) => el.child(label("install.sh --reload")).child(mono(tail(u.install))));
+  }
+  const buttons = h_flex().gap(8).justify_end()
+    .when(u.state === "ready", (el) => el.child(button("update-cancel", "Cancel", false, () => view.closeHire())).child(button("update-go", "Update", true, (cx) => view.confirmUpdate(cx))))
+    .when(u.state !== "ready" && u.state !== "running" && u.state !== "checking", (el) => el.child(button("update-close", "Close", u.state === "done", () => view.closeHire())));
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? title.toUpperCase() : title))
+      .child(skinKey(div().id("update-x").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .child(body)
+    .child(buttons);
+}
+
 export function drawHireLimit(view) {
   const root = v_flex().id("office-hirelimit").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();

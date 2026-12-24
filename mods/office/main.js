@@ -30,7 +30,7 @@ import { MCP_DOC, mcpOn } from "./mcp.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale } from "./kiromcp.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -1958,6 +1958,12 @@ export default class Office extends View {
     }
   }
 
+  // Is this terminal connected to the office MCP server (office.mcp, steering.js)?
+  hasMcp(address) {
+    const t = terminals().find((x) => x.address === address);
+    return !!(t && t.labels && t.labels[MCP_LABEL]);
+  }
+
   // What the card says about this agent and Threads (steering.js): whether
   // office-say check passed from its own shell, failed, or was never run.
   threadsHealthOf(address) {
@@ -2619,7 +2625,7 @@ export default class Office extends View {
         cx2.notify();
         return;
       }
-      const text = noticeText(said, after);
+      const text = noticeText(said, after, { mcp: this.hasMcp(address) });
       const who = this.personOf(address);
       if (text && shared("office.allowSend") === true && who && who.status !== "blocked") {
         await deliver((a) => hc(a), address, text, true);
@@ -2736,7 +2742,7 @@ export default class Office extends View {
   // a helper whose own card just changed was told by setPerm.
   noticeTreeChanges(cx) {
     this.effMemo = null;
-    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []));
+    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
     this.lastEff = next;
     if (shared("office.allowSend") !== true) return;
     for (const { address, text } of list) {

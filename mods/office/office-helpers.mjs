@@ -199,7 +199,7 @@ export function helperHire(caller, args) {
     gets_server: plan.gets,
     thread,
     thread_made: !args.thread,
-    task: "typed in once the helper is idle (within 90 seconds); if it is still starting by then, send it again with hc send or in a thread",
+    task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),
   };
 }

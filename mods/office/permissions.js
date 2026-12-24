@@ -510,7 +510,7 @@ export function labelPlan(terminals, grants, opts = {}) {
 // `eff` is effectiveAll's result; `skip` holds helpers whose own card just
 // changed (they were told already). Returns { list: [{ address, text }],
 // next } where `next` is the Map to pass in next time.
-export function treeNotices(prev, eff, skip = new Set()) {
+export function treeNotices(prev, eff, skip = new Set(), hasMcp = () => false) {
   const list = [];
   const next = new Map();
   for (const [address, e] of eff) {
@@ -518,7 +518,7 @@ export function treeNotices(prev, eff, skip = new Set()) {
     next.set(address, e.perms);
     const before = prev && prev.get(address);
     if (!before || skip.has(address)) continue;
-    const text = noticeText(before, e.perms);
+    const text = noticeText(before, e.perms, { mcp: !!hasMcp(address) });
     if (text) list.push({ address, text });
   }
   return { list, next };
@@ -564,17 +564,22 @@ export function pruneGrants(grants, terminals) {
 
 // The one-off notice an agent gets when a switch changes, or null when
 // nothing worth telling it changed.
-export function noticeText(before, after) {
+// `mcp`: the agent has the office MCP server (its terminal has office.mcp),
+// so it is pointed at helper_hire and thread_say; else at hc run and
+// office-say. Either way helpers report in a thread, never with hc send.
+export function noticeText(before, after, { mcp = false } = {}) {
   const lines = [];
   if (before.hire !== after.hire || (after.hire !== "off" && before.max !== after.max)) {
     lines.push(after.hire === "off"
       ? "You may no longer start helper agents. Do not start new ones; finish or end the ones you have."
-      : `You may now start up to ${after.max} helper agents with: hc run --bg --name <short-name> <agent> "<task>". Ask each to report with hc send $HC_TERMINAL_ID.`);
+      : mcp
+        ? `You may now start up to ${after.max} helper agents. Start them only with helper_hire, which checks your budget and gives each a thread to report in.`
+        : `You may now start up to ${after.max} helper agents with: hc run --bg --name SHORT AGENT "TASK". Have each report in a thread you start with office-say new "TOPIC" --to HELPER.`);
   }
   if (before.talk !== after.talk) {
     lines.push(after.talk === "off"
       ? "You may no longer message other agents, except to report to your parent."
-      : `You may now message ${TALK_WORDS[after.talk].toLowerCase()} with: hc send <address> "<message>".`);
+      : `You may now message ${TALK_WORDS[after.talk].toLowerCase()}: @mention them in a thread${mcp ? " with thread_say" : " with office-say say"}.`);
   }
   if (!lines.length) return null;
   return `<hc from="office">${lines.join(" ")} Your permissions are the office.* labels in: hc get $HC_TERMINAL_ID</hc>`;

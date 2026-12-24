@@ -225,6 +225,15 @@ console.log("helpers ok");
   // Notices: only on a change, and they say what to do.
   assert.equal(noticeText({ hire: "off", talk: "off", max: 2 }, { hire: "off", talk: "off", max: 2 }), null);
   assert.ok(/up to 3 helper agents/.test(noticeText({ hire: "off", talk: "off", max: 3 }, { hire: "helpers", talk: "off", max: 3 })));
+  // Helpers report in a thread, never with hc send; an agent with the office MCP server is sent to helper_hire.
+  const on = { hire: "helpers", talk: "family", max: 3 };
+  const off = { hire: "off", talk: "off", max: 3 };
+  const plain = noticeText(off, on);
+  const tools = noticeText(off, on, { mcp: true });
+  assert.ok(/hc run --bg --name SHORT AGENT/.test(plain) && /report in a thread you start with office-say new "TOPIC" --to HELPER/.test(plain), plain);
+  assert.ok(/only with helper_hire/.test(tools) && /thread to report in/.test(tools) && !/hc run/.test(tools), tools);
+  assert.ok(/thread with thread_say/.test(tools) && /thread with office-say say/.test(plain));
+  for (const t of [plain, tools]) assert.ok(!/hc send/.test(t) && !/<[a-z-]+>/.test(t), `no hc send and no bracket placeholders: ${t}`);
   assert.ok(/no longer message/.test(noticeText({ hire: "off", talk: "all", max: 2 }, { hire: "off", talk: "off", max: 2 })));
   assert.ok(!/block/i.test(inForce({ hire: "off", talk: "off", max: 2 }, "show")), "the card never claims a block");
   console.log("permissions ok");

@@ -687,6 +687,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(skipped.list.map((x) => x.address), ["b", "c"], "a helper whose own card changed was told already");
   assert.equal(treeNotices(revokedN.next, effectiveAll(chain, revoked)).list.length, 0, "told once");
   assert.equal(treeNotices(first.next, effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) })).list.length, 3, "a lower limit is announced too");
+  // Each helper's notice fits what it has: helper_hire with the office MCP server, else hc run and a thread.
+  const lower = { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) };
+  const per = treeNotices(first.next, effectiveAll(chain, lower), new Set(), (a) => a === "b").list;
+  const byA = Object.fromEntries(per.map((x) => [x.address, x.text]));
+  assert.ok(/only with helper_hire/.test(byA.b) && !/hc run/.test(byA.b), byA.b);
+  assert.ok(/hc run --bg/.test(byA.a) && /office-say new/.test(byA.a), byA.a);
+  assert.ok(per.every((x) => !/hc send \$HC_TERMINAL_ID/.test(x.text)), "no hc send report path");
 
   // A desk whose labels give more than its card is awaiting Keep or Undo: nothing below it is rewritten meanwhile.
   const dispute = chain.map((t) => (t.parent ? t : { ...t, labels: { ...fullLabels } }));

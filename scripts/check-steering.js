@@ -57,6 +57,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(/a thread to report in/.test(HELPERS_STEERING.join(" ")) && /new "TOPIC" --to HELPER/.test(HELPERS_STEERING.join(" ")), "the brief: give it a thread with office-say new");
   assert.ok(/hc send only when Threads are not available/.test(HELPERS_STEERING.join(" ")), "hc send only as a last resort");
   assert.ok(/gives it a thread to report in/.test(text) && /unless you pass thread/.test(text), "the instructions: helper_hire's thread");
+  assert.ok(/Start helpers only with helper_hire, never hc run, while you have it/.test(text), "helper_hire is the rule, hc run only without the tools");
   assert.ok(!MCP_HELPERS.includes(HELPERS_STEERING[2]) && /office_me/.test(text), "office_me in place of reading labels with hc get");
   for (const w of ["helper_hire", "helper_list", "helper_done ADDRESS", "hc run --bg --name SHORT AGENT", "hc rm ADDRESS"]) assert.ok(text.includes(w), `helpers: ${w}`);
   assert.ok(!text.includes("{say}") && !/office-say (new|say|show)/.test(text), "tools, not office-say commands");

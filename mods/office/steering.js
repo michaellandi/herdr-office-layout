@@ -65,9 +65,9 @@ export const MCP_THREADS = [
 export const MCP_HELPERS = [
   HELPERS_STEERING[0],
   "office_me tells you your Hire switch, helper limit, how much of your tree's budget is left, your Talk, and where each comes from.",
-  "Start a helper with helper_hire (name, task, and optionally agent and thread): it checks your Hire switch and budget, types the task in once the helper is ready, and gives it a thread to report in (a new one you own, unless you pass thread). helper_list shows your helpers; helper_done ADDRESS ends one.",
+  "Start helpers only with helper_hire, never hc run, while you have it. It checks your budget, types the task once the helper is ready, and gives it a thread to report in (a new one you own, unless you pass thread). helper_list shows your helpers; helper_done ADDRESS ends one.",
   "helper_hire says whether the helper has these tools (gets_server); its task ends with how to report, with thread_say or office-say. Give it an exact scope: what to do, which files, what to leave alone.",
-  "Without these tools, the same in a shell: hc run --bg --name SHORT AGENT \"TASK\" (only when your Hire switch is on), and hc rm ADDRESS when it is done.",
+  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" (when Hire is on), an office-say thread for it, and hc rm ADDRESS when done. Never have a helper report with hc send.",
 ];
 export function mcpInstructions() {
   return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");

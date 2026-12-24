@@ -105,6 +105,10 @@
       "lines": 100,
       "branches": 100
     },
+    "mods/office/lookup.js": {
+      "lines": 100,
+      "branches": 100
+    },
     "mods/office/main.js": {
       "lines": 0,
       "branches": 0
@@ -245,6 +249,10 @@
       "lines": 99.7,
       "branches": 97.8
     },
+    "mods/office/turncache.js": {
+      "lines": 100,
+      "branches": 100
+    },
     "mods/office/update.js": {
       "lines": 97,
       "branches": 81.8
@@ -263,7 +271,7 @@
     },
     "mods/office/working.js": {
       "lines": 100,
-      "branches": 88.8
+      "branches": 93.1
     }
   }
 }

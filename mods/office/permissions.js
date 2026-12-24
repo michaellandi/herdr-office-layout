@@ -72,8 +72,23 @@ const readDoc = (name) => {
   try { return limitSource(name); } catch { return undefined; }
 };
 
+// The Settings values, read once for a whole pass over the terminals
+// (effectiveAll, violations, treeState, labelPlan): readPerms asks for them
+// per terminal, several times each.
+let snap = null;
+export function withSettings(fn) {
+  if (snap) return fn();
+  const limit = cleanLimit(readDoc(LIMIT_DOC));
+  snap = { limit, start: cleanStart(readDoc(START_MAX_DOC), limit), hire: cleanHireDefault(readDoc(HIRE_DEFAULT_DOC)), talk: cleanTalkDefault(readDoc(TALK_DEFAULT_DOC)) };
+  try {
+    return fn();
+  } finally {
+    snap = null;
+  }
+}
+
 export function maxLimit() {
-  return cleanLimit(readDoc(LIMIT_DOC));
+  return snap ? snap.limit : cleanLimit(readDoc(LIMIT_DOC));
 }
 
 // A stored or typed start number, 1 through the limit; unset or bad: 3 (cut to the limit).
@@ -84,7 +99,7 @@ export function cleanStart(value, limit = maxLimit()) {
 }
 
 export function startMax() {
-  return cleanStart(readDoc(START_MAX_DOC));
+  return snap ? snap.start : cleanStart(readDoc(START_MAX_DOC));
 }
 
 export function cleanHireDefault(value) {
@@ -96,11 +111,11 @@ export function cleanTalkDefault(value) {
 }
 
 export function hireDefault() {
-  return cleanHireDefault(readDoc(HIRE_DEFAULT_DOC));
+  return snap ? snap.hire : cleanHireDefault(readDoc(HIRE_DEFAULT_DOC));
 }
 
 export function talkDefault() {
-  return cleanTalkDefault(readDoc(TALK_DEFAULT_DOC));
+  return snap ? snap.talk : cleanTalkDefault(readDoc(TALK_DEFAULT_DOC));
 }
 
 // A card's helper count, typed or stepped: 1 to the helper limit (and to
@@ -281,7 +296,8 @@ const words = (claims, ceiling) => {
 // undefined) the labels are taken at their word and an absent label means
 // "same as the parent". A parent that is missing or finished counts as all
 // off; a cycle ends the same way.
-export function effectiveAll(terminals, grants, opts = {}) {
+export const effectiveAll = (...args) => withSettings(() => effectiveAllPass(...args));
+function effectiveAllPass(terminals, grants, opts = {}) {
   const desks = opts.desks || new Set();
   const strict = grants !== undefined && grants !== null;
   const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
@@ -375,12 +391,15 @@ const byAge = (a, b) => (a.t.created_ms || 0) - (b.t.created_ms || 0) || String(
 // With `grants` (the card's records) the switches are the settled ones and a
 // helper counts as kept only if the card kept it. Without, the labels are
 // taken at their word (office.allowed=1 means kept).
-export function violations(terminals, grants, opts = {}) {
+export const violations = (...args) => withSettings(() => violationsPass(...args));
+function violationsPass(terminals, grants, opts = {}) {
   const strict = grants !== undefined && grants !== null;
   const cap = opts.cap || DEPTH_CAP;
   const desks = opts.desks || new Set();
   const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
-  const eff = effectiveAll(list, grants, { desks });
+  // opts.eff: effectiveAll's result for the same terminals, grants and desks,
+  // when the caller has it already (the floor's tick computes it once).
+  const eff = opts.eff || effectiveAll(list, grants, { desks });
   const kids = new Map();
   for (const t of list) {
     const parent = desks.has(t.address) ? null : parentAddress(t);
@@ -418,14 +437,8 @@ export function violations(terminals, grants, opts = {}) {
   return out;
 }
 
-// One desk's budget, for its card: how many live agents are in use below it
-// of the limit, and which are over (newest first spent last).
-export function treeBudget(terminals, grants, root, opts = {}) {
-  const strict = grants !== undefined && grants !== null;
-  const cap = opts.cap || DEPTH_CAP;
-  const desks = opts.desks || new Set();
-  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
-  const e = effectiveAll(list, grants, { desks }).get(root);
+// Each terminal's children (a desk is nobody's child), by parent address.
+function kidsOf(list, desks) {
   const kids = new Map();
   for (const t of list) {
     const parent = desks.has(t.address) ? null : parentAddress(t);
@@ -433,6 +446,42 @@ export function treeBudget(terminals, grants, root, opts = {}) {
     if (!kids.has(parent)) kids.set(parent, []);
     kids.get(parent).push(t);
   }
+  return kids;
+}
+
+// Everything the cards, the graph and the label writes read about the tree,
+// worked out once (the floor's tick): { eff, violations, budgetOf(root) }.
+// budgetOf is worked out per desk on first use and kept. Pure.
+export const treeState = (...args) => withSettings(() => treeStatePass(...args));
+function treeStatePass(terminals, grants, opts = {}) {
+  const desks = opts.desks || new Set();
+  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
+  const eff = effectiveAll(list, grants, { desks });
+  const kids = kidsOf(list, desks);
+  const flags = violations(list, grants, { ...opts, desks, eff });
+  const budgets = new Map();
+  return {
+    eff,
+    violations: flags,
+    budgetOf(root) {
+      if (!budgets.has(root)) budgets.set(root, treeBudget(list, grants, root, { ...opts, desks, eff, kids }));
+      return budgets.get(root);
+    },
+  };
+}
+
+// One desk's budget, for its card: how many live agents are in use below it
+// of the limit, and which are over (newest first spent last).
+export const treeBudget = (...args) => withSettings(() => treeBudgetPass(...args));
+function treeBudgetPass(terminals, grants, root, opts = {}) {
+  const strict = grants !== undefined && grants !== null;
+  const cap = opts.cap || DEPTH_CAP;
+  const desks = opts.desks || new Set();
+  const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
+  // opts.eff and opts.kids, as treeState shares them: worked out once for
+  // every desk instead of once per card.
+  const e = (opts.eff || effectiveAll(list, grants, { desks })).get(root);
+  const kids = opts.kids || kidsOf(list, desks);
   const kept = (c) => (strict ? !!(cardRecord(grants, c) || {}).allowed : (c.labels || {})[LABEL.allowed] === "1");
   const { within, deep } = below(kids, root, cap);
   const counted = within.filter((x) => !kept(x.t)).sort(byAge);
@@ -461,8 +510,10 @@ export function ownForm(address, other) {
 // parent's. Returns [{ address, args: ["office.hire=off", ...] }] for the
 // terminals whose labels differ (or are missing). A desk's switches are not
 // here: they are written when its card changes.
-export function labelPlan(terminals, grants, opts = {}) {
-  const eff = effectiveAll(terminals, grants, opts);
+export const labelPlan = (...args) => withSettings(() => labelPlanPass(...args));
+function labelPlanPass(terminals, grants, opts = {}) {
+  // opts.eff as in violations.
+  const eff = opts.eff || effectiveAll(terminals, grants, opts);
   const roots = new Map();
   const rootFor = (address, trail = new Set()) => {
     if (roots.has(address)) return roots.get(address);
@@ -518,6 +569,8 @@ export function treeNotices(prev, eff, skip = new Set(), hasMcp = () => false) {
     next.set(address, e.perms);
     const before = prev && prev.get(address);
     if (!before || skip.has(address)) continue;
+    // Most ticks nothing changed: no words to work out, and no label to look at.
+    if (before.hire === e.perms.hire && before.max === e.perms.max && before.talk === e.perms.talk) continue;
     const text = noticeText(before, e.perms, { mcp: !!hasMcp(address) });
     if (text) list.push({ address, text });
   }

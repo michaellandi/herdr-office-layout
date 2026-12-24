@@ -2,12 +2,12 @@ import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./demo-steps.js";
-import { agents, spaces, panes, terminals, demoOn, DEMO_READS } from "./source.js";
+import { agents, spaces, panes, terminals, demoOn, DEMO_READS, termOf, agentOf, paneOfTerminal, paneById, sharedOnce, setShared, run, hc, turnToken } from "./source.js";
 import { theme as appTheme } from "herdr";
 // pickFolder is read from here, so a Herdr without it still loads the mod.
 import * as herdrApi from "herdr";
 import {
-  props, run, shared, setShared, exec, hc, checking, layout, nextCommand, focused, window as osWindow,
+  props, shared, exec, checking, layout, nextCommand, focused, window as osWindow,
   machines, knownAgents, home, openOverlay, closeOverlay, setWindowTitle, setBadge, setAgentOrder, settings, notify, appHome, readTextFile,
 } from "herdr";
 import { openCommand } from "./links.js";
@@ -17,7 +17,7 @@ import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./r
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
-import { workingMembers } from "./working.js";
+import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
 import { INDEX_DOC, threadDoc, readIndex, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
@@ -41,7 +41,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, treeState, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -125,7 +125,7 @@ function disarmTree() {
 
 // Every copy of the mod reads the helper limit from its shared document
 // (permissions.js maxLimit).
-setLimitSource((doc) => shared(doc));
+setLimitSource((doc) => sharedOnce(doc));
 
 function readJson(key) {
   try {
@@ -526,12 +526,22 @@ export default class Office extends View {
     cx.notify();
   }
 
-  // Everyone with a desk: agents and plain terminals.
+  // Everyone with a desk: agents and plain terminals, once per turn (asked
+  // for many times a tick).
   everyone() {
-    return withShells(agents(), panes(), spaces());
+    const tok = turnToken();
+    if (this.everyoneMemo && this.everyoneMemo.tok === tok) return this.everyoneMemo.list;
+    const list = withShells(agents(), panes(), spaces());
+    this.everyoneMemo = { tok, list };
+    return list;
   }
 
+  // Casts, seats and status times for everyone, brought up to date once per
+  // turn (peopleNow and the tick both ask).
   ensure() {
+    const tok = turnToken();
+    if (this.ensuredFor === tok) return;
+    this.ensuredFor = tok;
     const list = this.everyone();
     const addresses = list.map((a) => a.address).filter(Boolean);
     this.casts = assignCasts(addresses, this.casts || {});
@@ -553,8 +563,18 @@ export default class Office extends View {
     this.since = since;
   }
 
+  // Everyone on the floor, worked out once per turn: the tick asks several
+  // times (publish, the clocks, the working list, the blocked reader).
   peopleNow() {
     this.ensure();
+    const tok = turnToken();
+    if (this.peopleMemo && this.peopleMemo.tok === tok) return this.peopleMemo.list;
+    const list = this.buildPeopleNow();
+    this.peopleMemo = { tok, list };
+    return list;
+  }
+
+  buildPeopleNow() {
     return buildPeople({
       agents: this.everyone(),
       spaces: spaces(),
@@ -644,9 +664,19 @@ export default class Office extends View {
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
-    this.publish();
-    this.readBlocked(cx);
-    this.watchHelpers(cx);
+    // The heavy parts each run as a task of their own: Herdr's script budget
+    // is per task, and on a busy machine with hundreds of terminals the whole
+    // tick in one task ran past it (and an interrupted task leaves its view
+    // showing "could not be re-rendered").
+    cx.timer.after(1, (cx2) => {
+      this.publish();
+      this.readBlocked(cx2);
+      cx2.notify();
+    });
+    cx.timer.after(2, (cx2) => {
+      this.watchHelpers(cx2);
+      cx2.notify();
+    });
     if (this.ticks % 2 === 0) this.readCommands(cx);
     if (this.ticks % 15 === 0) {
       cx.spawn(async (cx2) => {
@@ -2021,7 +2051,7 @@ export default class Office extends View {
   // A hire's pane showed up: give it the agent name and labels it was hired
   // with. False while its terminal is not there yet (try again next tick).
   finishHire(paneId, pending) {
-    const pane = panes().find((p) => p.pane === paneId);
+    const pane = paneById(paneId);
     if (pending.labels && pending.labels.length && !pane?.terminal) return false;
     if (pending.name) run("pane.rename", { pane: paneId, name: pending.name });
     if (pending.labels && pending.labels.length) {
@@ -2069,9 +2099,9 @@ export default class Office extends View {
     const left = [];
     for (const pending of list) {
       const pane = newHirePane(spaces(), panes(), pending);
-      const terminal = pane ? (panes().find((p) => p.pane === pane) || {}).terminal : null;
-      const agent = terminal ? agents().find((a) => a.address === terminal) : null;
-      const term = terminal ? terminals().find((t) => t.address === terminal) : null;
+      const terminal = pane ? (paneById(pane) || {}).terminal : null;
+      const agent = terminal ? agentOf(terminal) : null;
+      const term = terminal ? termOf(terminal) : null;
       // Decided now, not at hire time: an agent that connected to the office MCP
       // server (office.mcp, any CLI, such as Kiro with its global entry) is not typed the brief.
       const act = briefAction(pending, now, terminal ? { terminal, status: agent ? agent.status : null, labels: term ? term.labels : null } : null);
@@ -2145,7 +2175,7 @@ export default class Office extends View {
 
   // Is this terminal connected to the office MCP server (office.mcp, steering.js)?
   hasMcp(address) {
-    const t = terminals().find((x) => x.address === address);
+    const t = termOf(address);
     return !!(t && t.labels && t.labels[MCP_LABEL]);
   }
 
@@ -2153,7 +2183,7 @@ export default class Office extends View {
   // office-say check passed from its own shell, failed, or was never run.
   threadsHealthOf(address) {
     if (demoOn()) return { state: "ok", text: "works, checked just now" };
-    const t = terminals().find((x) => x.address === address);
+    const t = termOf(address);
     return threadsHealth(t && t.labels, Date.now());
   }
 
@@ -2392,7 +2422,7 @@ export default class Office extends View {
       const alone = (person.tabPanes ?? 1) <= 1 && !!tab && (!tab.named || tab.name === person.name);
       if (this.tabSync) this.tabSync.delete(person.pane);
       if (alone && this.tabSync) {
-        const pane = panes().find((p) => p.pane === person.pane);
+        const pane = paneById(person.pane);
         // Herdr's prompt does not say when it closes, so a cancelled rename is
         // only forgotten when this short window ends.
         this.tabSync.set(person.pane, { tab: person.tab, before: pane ? pane.name ?? null : null, until: Date.now() + 30000 });
@@ -2408,7 +2438,7 @@ export default class Office extends View {
     if (!this.tabSync || !this.tabSync.size) return;
     const now = Date.now();
     for (const [paneId, want] of this.tabSync) {
-      const pane = panes().find((p) => p.pane === paneId);
+      const pane = paneById(paneId);
       if (!pane || now > want.until) { this.tabSync.delete(paneId); continue; }
       const name = pane.name ?? null;
       if (name === want.before) continue;
@@ -2678,6 +2708,8 @@ export default class Office extends View {
   // they have been renamed). Office-only, kept with the other looks.
   pickLook(address, index, cx) {
     this.casts = pickCast(this.casts, address, index);
+    this.ensuredFor = null;
+    this.peopleMemo = null;
     this.ensure();
     writeJson(CAST_STORE, this.casts);
     if (cx) cx.notify();
@@ -2707,12 +2739,22 @@ export default class Office extends View {
   // per draw. The demo floor, and a floor that has not seeded its record
   // yet, take the labels at their word.
   effective() {
+    return this.treeNow().eff;
+  }
+
+  // The tree's switches, flags and budgets (permissions.js treeState), worked
+  // out once: by the floor's tick (watchHelpers), else on first use and kept
+  // for a moment. Cards, the graph and the label writes all read this one
+  // result; a change on a card drops it (effMemo = null), so it is worked out
+  // again at once.
+  treeNow() {
     const now = Date.now();
-    if (this.effMemo && now - this.effMemo.at < 400) return this.effMemo.map;
+    const keep = this.role === "floor" ? 2500 : 1000;
+    if (this.effMemo && now - this.effMemo.at < keep) return this.effMemo.tree;
     const grants = demoOn() ? null : cardGrants();
-    const map = effectiveAll(terminals(), grants, { desks: this.deskSet() });
-    this.effMemo = { at: now, map };
-    return map;
+    const tree = treeState(terminals(), grants || undefined, { desks: this.deskSet() });
+    this.effMemo = { at: now, tree };
+    return tree;
   }
 
   // One terminal's switches settled against the card's record and, for a
@@ -2721,7 +2763,7 @@ export default class Office extends View {
   settled(address) {
     const e = this.effective().get(address);
     if (!e) {
-      const t = terminals().find((x) => x.address === address);
+      const t = termOf(address);
       const perms = readPerms(t && t.labels);
       return { perms, said: perms, extra: [], ceiling: null, from: null, nested: false };
     }
@@ -2731,7 +2773,7 @@ export default class Office extends View {
   // The desk's budget for its card: how many agents are in use below it, at
   // any depth, of how many it may have, and how many are over.
   budgetOf(address) {
-    return treeBudget(terminals(), demoOn() ? null : cardGrants(), address, { desks: this.deskSet() });
+    return this.treeNow().budgetOf(address);
   }
 
   // Note the person's choice on the card: an agent's permissions, or (with
@@ -2739,7 +2781,7 @@ export default class Office extends View {
   recordGrant(address, perms, extra) {
     if (demoOn() || checking()) return;
     armTree();
-    const t = terminals().find((x) => x.address === address);
+    const t = termOf(address);
     // Before the floor's first seed, start from the labels as they are, so
     // the other agents keep what they had.
     const grants = { ...(cardGrants() || seedGrants(terminals())) };
@@ -2748,6 +2790,7 @@ export default class Office extends View {
       ? recordFor(t, perms, old.allowed ? { allowed: true, ...(extra || {}) } : extra)
       : { ...old, created: t && t.created_ms != null ? t.created_ms : null, ...(extra || {}) };
     saveGrants(grants);
+    this.effMemo = null;
   }
 
   // A helper's card narrowed some of its switches: keep only those fields in
@@ -2755,10 +2798,11 @@ export default class Office extends View {
   recordNarrow(address, limits) {
     if (demoOn() || checking()) return;
     armTree();
-    const t = terminals().find((x) => x.address === address);
+    const t = termOf(address);
     const grants = { ...(cardGrants() || seedGrants(terminals())) };
     grants[address] = recordLimits(t, cardRecord(grants, t), limits);
     saveGrants(grants);
+    this.effMemo = null;
   }
 
   // The card's Hire / Talk switches. Records the choice, writes the labels
@@ -2783,7 +2827,7 @@ export default class Office extends View {
       // With the helper limit lowered, the count in force is cut to it; a
       // change to another switch keeps the card's own number in its record,
       // so raising the limit again gives it back.
-      const old = demoOn() ? null : cardRecord(cardGrants() || {}, terminals().find((x) => x.address === address));
+      const old = demoOn() ? null : cardRecord(cardGrants() || {}, termOf(address));
       const keep = change.max === undefined && old && Number.isInteger(old.max) && old.max > after.max ? { ...after, max: old.max } : after;
       this.recordGrant(address, keep);
     }
@@ -2891,12 +2935,17 @@ export default class Office extends View {
       }
     }
     const desks = this.deskSet();
-    this.violations = violations(list, grants || undefined, { desks });
+    // The switches in force, worked out once for this tick: violations,
+    // labelPlan and effective() (the cards, treeNotices) all read the same.
+    const tree = treeState(list, grants || undefined, { desks });
+    const eff = tree.eff;
+    this.effMemo = { at: Date.now(), tree };
+    this.violations = tree.violations;
     // Labels follow the tree: each helper's labels say what it may do now, so
     // an agent reading hc get $HC_TERMINAL_ID sees the truth. A few per tick,
     // and a failed write waits half a minute before it is tried again.
     if (grants) {
-      this.syncHelperLabels(list, grants, desks, cx);
+      this.syncHelperLabels(list, grants, desks, cx, eff);
       this.noticeTreeChanges(cx);
     }
     const limit = maxLimit();
@@ -2925,8 +2974,9 @@ export default class Office extends View {
   // sending on (Answer for me), and never into an agent waiting on the
   // person. What was already in force at the first look is not announced, and
   // a helper whose own card just changed was told by setPerm.
+  // Called from watchHelpers, right after it worked the switches out for this
+  // tick (effMemo), so effective() reads that.
   noticeTreeChanges(cx) {
-    this.effMemo = null;
     const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
     this.lastEff = next;
     if (shared("office.allowSend") !== true) return;
@@ -2937,11 +2987,11 @@ export default class Office extends View {
     }
   }
 
-  syncHelperLabels(list, grants, desks, cx) {
+  syncHelperLabels(list, grants, desks, cx, eff) {
     if (!this.labelTry) this.labelTry = new Map();
     const now = Date.now();
     let started = 0;
-    for (const { address, args } of labelPlan(list, grants, { desks })) {
+    for (const { address, args } of labelPlan(list, grants, { desks, eff })) {
       if (started >= 6) break;
       const key = args.join(" ");
       const last = this.labelTry.get(address);
@@ -3208,12 +3258,12 @@ export default class Office extends View {
   // when that terminal is gone. Used to keep thread names after `hc rm`.
   liveThreadName(address) {
     if (!address || address === "you") return null;
-    const known = agents().find((a) => a.address === address);
+    const known = agentOf(address);
     if (known) {
       const casts = shared("office.cast") || this.casts || {};
-      return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
+      return { name: personName(known, paneOfTerminal(address), castByIndex(casts[address])), helper: false };
     }
-    const term = terminals().find((t) => t && t.address === address);
+    const term = termOf(address);
     if (!term) return null;
     return { name: String(term.name || ""), helper: !!term.parent };
   }
@@ -3429,20 +3479,19 @@ export default class Office extends View {
   }
 
 
-  // Which messages of a thread are drawn: the newest 40, 40 more after each
+  // Which messages of a thread are drawn: the newest MESSAGE_WINDOW, as many more after each
   // "Show older"; back to 40 when another thread is chosen. The end spacer's index in the list is endIndex.
   messageWindow(thread) {
     const n = thread.messages.length;
-    const want = (this.olderShown && this.olderShown[thread.id]) || 40;
-    const start = Math.max(0, n - want);
+    const start = windowStart(n, this.olderShown && this.olderShown[thread.id]);
     // The working row, when shown, sits before the end spacer.
-    const working = this.workingFor(thread).length ? 1 : 0;
+    const working = this.workingNow(thread).length ? 1 : 0;
     return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) + working };
   }
 
   showOlder(id, cx) {
     this.olderShown = this.olderShown || {};
-    this.olderShown[id] = ((this.olderShown[id]) || 40) + 40;
+    this.olderShown[id] = ((this.olderShown[id]) || MESSAGE_WINDOW) + MESSAGE_WINDOW;
     cx.notify();
   }
 
@@ -3642,9 +3691,9 @@ export default class Office extends View {
   // agent's status and since, else a terminal's status and the time this view
   // saw it turn to working.
   statusFor(address) {
-    const a = agents().find((x) => x.address === address);
+    const a = agentOf(address);
     if (a) return { status: a.status, since: Number.isFinite(a.since) ? a.since : this.workSeen[address] };
-    const t = terminals().find((x) => x && x.address === address);
+    const t = termOf(address);
     if (!t) return null;
     const status = typeof t.status === "string" ? t.status : t.status && t.status.state;
     const since = Number.isFinite(t.status_ms) ? t.status_ms : this.workSeen[address];
@@ -3653,6 +3702,12 @@ export default class Office extends View {
 
   workingFor(thread) {
     return thread ? workingMembers(thread, (a) => this.statusFor(a)) : [];
+  }
+
+  // Who is working on the shown thread, as watchWorking last worked it out
+  // (every 150 ms). What draw reads: a draw never looks statuses up itself.
+  workingNow(thread) {
+    return workingShown(this.workingWho, thread);
   }
 
   // Each tick: note who turned to working, and redraw when the row changes.
@@ -3668,6 +3723,7 @@ export default class Office extends View {
     }
     const who = this.workingFor(this.withPending(t));
     const key = `${t.id}:${who.join(",")}`;
+    this.workingWho = { id: t.id, who };
     if (key !== this.workKey) {
       // The row appearing, changing or going changes the list's height without
       // a new message. If the view was at the end, keep it there with the same

@@ -347,6 +347,163 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(layoutTree([]), []);
 }
 
+// Lookups over Herdr's lists (lookup.js indexBy, used by source.js termOf,
+// agentOf, paneOfTerminal and paneById): one Map instead of a find per member.
+{
+  const { indexBy } = await import("../mods/office/lookup.js");
+  const list = [{ address: "t1", n: 1 }, null, { address: "t2" }, { address: "t1", n: 2 }, { address: "" }, { name: "no address" }];
+  const m = indexBy(list, (x) => x.address);
+  assert.deepEqual([...m.keys()], ["t1", "t2"], "missing, empty and null are skipped");
+  assert.equal(m.get("t1").n, 1, "the first wins, as find does");
+  assert.equal(indexBy(null, (x) => x.address).size, 0);
+  assert.equal(indexBy([{ terminal: "t3", pane: "p1" }], (x) => x.terminal).get("t3").pane, "p1");
+  // 300 terminals and 32 members: one pass, then lookups.
+  const many = Array.from({ length: 300 }, (_, i) => ({ address: `t${i}` }));
+  const idx = indexBy(many, (x) => x.address);
+  for (let i = 0; i < 32; i++) assert.equal(idx.get(`t${i * 9}`), many.find((x) => x.address === `t${i * 9}`));
+  console.log("lookups ok");
+}
+
+// ps.js: the arguments of a row are split on first use, and the children map
+// is built once per table (the floor asks once per desk).
+{
+  const { parseProcessTable, descendantsOf } = await import("../mods/office/ps.js");
+  const text = ["  100     1  01:00:00 zsh -zsh", "  200   100  00:30 node node build.js --watch", "  300   200  00:05 npm npm test -- --run", "  400     1  00:01 sleep"].join("\n");
+  const t = parseProcessTable(text);
+  assert.deepEqual(t.get(300).argv, ["npm", "test", "--", "--run"]);
+  assert.deepEqual(t.get(400).argv, ["sleep"], "no arguments: the name");
+  assert.deepEqual(Object.keys(t.get(200)), ["pid", "ppid", "age", "name", "argv0", "argv"], "argv is still an own field");
+  const first = descendantsOf(t, [100]);
+  assert.deepEqual(first.map((r) => [r.pid, r.depth, r.argv[0]]), [[300, 1, "npm"], [200, 0, "node"]]);
+  assert.deepEqual(descendantsOf(t, [100]), first, "the same answer from the kept children map");
+  assert.deepEqual(descendantsOf(t, [200]).map((r) => r.pid), [300]);
+  console.log("process table ok");
+}
+
+// The once-per-turn cache (turncache.js): read once per turn, a new turn at
+// the turn's end (its microtasks) or after TURN_MS, and writes the office
+// makes itself never stale.
+{
+  const { makeTurnCache, TURN_MS } = await import("../mods/office/turncache.js");
+  assert.equal(TURN_MS, 1000);
+  let clock = 1000;
+  const ends = [];
+  const c = makeTurnCache({ now: () => clock, later: (fn) => ends.push(fn) });
+  let reads = 0;
+  const read = () => ++reads;
+  assert.equal(c.once("list:terminals", read), 1);
+  assert.equal(c.once("list:terminals", read), 1, "the same turn reads once");
+  assert.equal(reads, 1);
+  // The turn ends (its microtasks run): the next read asks again.
+  ends.shift()();
+  assert.equal(c.once("list:terminals", read), 2);
+  // A turn whose microtasks never ran still ends after TURN_MS.
+  clock += TURN_MS - 1;
+  assert.equal(c.once("list:terminals", read), 2, "under the cap: still this turn");
+  clock += 1;
+  assert.equal(c.once("list:terminals", read), 3, "at the cap: a new turn");
+  // An old turn's end does not end a newer turn.
+  ends.shift()();
+  assert.equal(c.once("list:terminals", read), 3);
+  // Derived Maps are built once per turn, and go with the lists.
+  let builds = 0;
+  const build = () => { builds++; return new Map([["t1", { address: "t1" }]]); };
+  c.keyed("termOf", build); c.keyed("termOf", build);
+  assert.equal(builds, 1);
+  // A write the office makes (source.js setShared) forgets that value only.
+  let limit = 100, other = "x";
+  assert.equal(c.once("shared:office.hireLimit", () => limit), 100);
+  assert.equal(c.once("shared:office.other", () => other), "x");
+  limit = 4; other = "y";
+  c.forget("shared:office.hireLimit");
+  assert.equal(c.once("shared:office.hireLimit", () => limit), 4, "a write is seen in the same turn");
+  assert.equal(c.once("shared:office.other", () => other), "x", "other values stay this turn's");
+  // A command or hc call (source.js run, hc) forgets the lists and their Maps, not the shared values.
+  const n = reads;
+  c.forgetLists((k) => k.startsWith("list:"));
+  assert.equal(c.once("list:terminals", read), n + 1, "a terminal started or ended this turn is seen");
+  c.keyed("termOf", build);
+  assert.equal(builds, 2, "the Maps are rebuilt from the new lists");
+  assert.equal(c.once("shared:office.other", () => "z"), "x");
+  // A turn token (source.js turnToken) is one object per turn, and a new one
+  // once the lists are forgotten, so what a view keeps under it goes too.
+  const tok1 = c.once("list:turn", () => ({}));
+  assert.equal(c.once("list:turn", () => ({})), tok1);
+  c.forgetLists((k) => k.startsWith("list:"));
+  assert.notEqual(c.once("list:turn", () => ({})), tok1);
+  ends.splice(0).forEach((f) => f());
+  const tok2 = c.once("list:turn", () => ({}));
+  ends.splice(0).forEach((f) => f());
+  assert.notEqual(c.once("list:turn", () => ({})), tok2, "a new turn, a new token");
+  // Forgetting with no turn open is harmless.
+  const d = makeTurnCache({ now: () => 0, later: () => {} });
+  d.forget("x"); d.forgetLists();
+  assert.equal(d.once("x", () => 7), 7);
+  console.log("turn cache ok");
+}
+
+// violations and labelPlan take a precomputed effectiveAll (opts.eff), so the
+// floor's tick works the switches out once: the same answers either way.
+{
+  const P = await import("../mods/office/permissions.js");
+  const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
+  const D = T("d", null, { [P.LABEL.hire]: "helpers", [P.LABEL.max]: "2", [P.LABEL.talk]: "family" }, 1);
+  const list = [D, T("h1", "d", {}, 2), T("h2", "d", {}, 3), T("h3", "d", {}, 4), T("h4", "h1", {}, 5)];
+  const grants = { d: P.recordFor(D, { hire: "helpers", max: 2, talk: "family" }) };
+  const desks = new Set(["d"]);
+  const eff = P.effectiveAll(list, grants, { desks });
+  assert.deepEqual([...P.violations(list, grants, { desks, eff })], [...P.violations(list, grants, { desks })]);
+  assert.deepEqual(P.labelPlan(list, grants, { desks, eff }), P.labelPlan(list, grants, { desks }));
+  assert.ok(P.violations(list, grants, { desks, eff }).size > 0, "the extras are still flagged");
+  // treeState: the same switches, flags and budgets, worked out once.
+  const st = P.treeState(list, grants, { desks });
+  assert.deepEqual([...st.eff.entries()].map(([k, v]) => [k, v.perms]), [...eff.entries()].map(([k, v]) => [k, v.perms]));
+  assert.deepEqual([...st.violations], [...P.violations(list, grants, { desks })]);
+  assert.deepEqual(st.budgetOf("d"), P.treeBudget(list, grants, "d", { desks }));
+  assert.equal(st.budgetOf("d"), st.budgetOf("d"), "a desk's budget is worked out once and kept");
+  assert.deepEqual(st.budgetOf("nobody"), P.treeBudget(list, grants, "nobody", { desks }));
+  // Without card records the labels are taken at their word, as before.
+  assert.deepEqual([...P.treeState(list, undefined, { desks }).violations], [...P.violations(list, undefined, { desks })]);
+  assert.equal(P.treeState(null, grants).violations.size, 0);
+  // treeNotices only looks at a helper whose switches changed.
+  let asked = 0;
+  const eff2 = P.effectiveAll(list, grants, { desks });
+  const prev = P.treeNotices(new Map(), eff2).next;
+  const same = P.treeNotices(prev, eff2, new Set(), () => { asked++; return false; });
+  assert.deepEqual(same.list, []);
+  assert.equal(asked, 0, "nothing changed: no label is looked at");
+  const narrowed = { ...grants, d: P.recordFor(D, { hire: "off", max: 2, talk: "family" }) };
+  const changed = P.treeNotices(prev, P.effectiveAll(list, narrowed, { desks }), new Set(), () => { asked++; return false; });
+  assert.ok(changed.list.length > 0 && asked > 0, "a change is told, as before");
+  console.log("shared switches ok");
+}
+
+// The working row a draw reads (working.js workingShown): the timer's result
+// for the shown thread only.
+{
+  const { workingShown, workingMembers } = await import("../mods/office/working.js");
+  const thread = { id: "th-1", from: "t1", members: ["t1", "t2", "t3"], messages: [{ from: "t1", kind: "ask", text: "go @t2", at: 5000 }] };
+  const status = { t2: { status: "working", since: 6000 }, t3: { status: "idle", since: 1 } };
+  const who = workingMembers(thread, (a) => status[a] || null);
+  assert.deepEqual(who, ["t2"]);
+  assert.deepEqual(workingShown({ id: "th-1", who }, thread), ["t2"]);
+  assert.deepEqual(workingShown({ id: "th-2", who }, thread), [], "another thread's result is not drawn");
+  assert.deepEqual(workingShown(null, thread), []);
+  assert.deepEqual(workingShown({ id: "th-1", who }, null), []);
+  assert.deepEqual(workingShown({ id: "th-1" }, thread), []);
+  // The message window: the newest MESSAGE_WINDOW, more per Show older.
+  const { windowStart, MESSAGE_WINDOW } = await import("../mods/office/working.js");
+  assert.equal(MESSAGE_WINDOW, 30);
+  assert.equal(windowStart(420), 390);
+  assert.equal(windowStart(420, 60), 360);
+  assert.equal(windowStart(10), 0, "a short thread is drawn whole");
+  assert.equal(windowStart(420, 1000), 0);
+  assert.equal(windowStart(0), 0);
+  assert.equal(windowStart(null, null), 0);
+  assert.equal(windowStart(420, 0), 390, "a bad count asks for the default");
+  console.log("working row ok");
+}
+
 // Update notices (update.js): versions, when to ask, ETags, the notice and
 // dot, and every reason the Update button refuses.
 {

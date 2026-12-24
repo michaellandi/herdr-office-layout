@@ -2,12 +2,12 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
+import { shared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { KIRO_DOC, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
-import { agents, spaces, panes, terminals } from "./source.js";
+import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
@@ -24,7 +24,7 @@ import { personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
-import { workingLabel } from "./working.js";
+import { workingLabel, MESSAGE_WINDOW } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
@@ -504,15 +504,15 @@ function threadsButton(view) {
 function speaker(name, saved = null) {
   if (name === "you") return { label: "you", plain: "you", art: null };
   const casts = shared("office.cast") || {};
-  const known = agents().find((a) => a.address === name);
+  const known = agentOf(name);
   const cast = known ? castByIndex(casts[name]) : CAST[fnv(String(name)) % CAST.length];
   if (known) {
-    const plain = personName(known, panes().find((p) => p.terminal === name), cast);
+    const plain = personName(known, paneOfTerminal(name), cast);
     return { label: plain, plain, art: `${cast.id}-sit` };
   }
   // No desk: a helper (a terminal started with `hc run`) is in terminals() with
   // the name it was given, not in agents().
-  const term = terminals().find((t) => t && t.address === name);
+  const term = termOf(name);
   if (term) {
     const plain = String(term.name || name);
     return { label: term.parent ? `Helper: ${plain}` : plain, plain, art: `${cast.id}-sit` };
@@ -525,9 +525,9 @@ function speaker(name, saved = null) {
 function liveMember(address) {
   if (!address || address === "you") return null;
   const casts = shared("office.cast") || {};
-  const known = agents().find((a) => a.address === address);
-  if (known) return { name: personName(known, panes().find((p) => p.terminal === address), castByIndex(casts[address])), helper: false };
-  const term = terminals().find((t) => t && t.address === address);
+  const known = agentOf(address);
+  if (known) return { name: personName(known, paneOfTerminal(address), castByIndex(casts[address])), helper: false };
+  const term = termOf(address);
   if (!term) return null;
   return { name: String(term.name || ""), helper: !!term.parent };
 }
@@ -884,7 +884,7 @@ function consoleRow(view, m, i, thread) {
   const mine = m.from === "you";
   const col = memberColor(thread, m.from);
   const who = speaker(m.from, savedName(thread, m));
-  const term = mine ? null : terminals().find((t) => t && t.address === m.from);
+  const term = mine ? null : termOf(m.from);
   const helper = term ? !!term.parent : m.helper === true;
   // The name bar: the plain name in uppercase, a small "helper" tag after it.
   const name = h_flex().flex_none().max_w(180).h(22).px(8).gap(5).items_center().bg(col)
@@ -976,11 +976,11 @@ export function resizable(view, root) {
 // The dimmed hint is the same kind of thing for every row: a helper says
 // "helper of <parent>", anything else its tab, else its address.
 function mentionHint(address) {
-  const term = terminals().find((t) => t && t.address === address);
+  const term = termOf(address);
   if (term && term.parent) return `helper of ${speaker(String(term.parent)).plain}`;
-  const agent = agents().find((a) => a.address === address);
+  const agent = agentOf(address);
   if (agent && agent.tab_name) return String(agent.tab_name);
-  const pane = panes().find((p) => p.terminal === address);
+  const pane = paneOfTerminal(address);
   if (pane) {
     for (const sp of spaces()) {
       const tab = (sp.tabs || []).find((t) => t.id === pane.tab);
@@ -999,7 +999,7 @@ export function mentionCandidates(thread) {
   for (const p of panes()) if (p.terminal) add(p.terminal);
   for (const t of terminals()) if (t && t.address && (!t.state || t.state === "live")) add(t.address);
   const parentOf = (a) => {
-    const t = terminals().find((x) => x && x.address === a);
+    const t = termOf(a);
     return t && t.parent ? String(t.parent) : null;
   };
   const members = (thread?.members || []).filter((m) => live.includes(m));
@@ -1201,7 +1201,7 @@ const threadMeta = (chosen) => {
 // working since. A dot per member in their colour, the label, then three
 // pulsing dots (native frames, so no render work while they pulse).
 function workingRow(view, chosen) {
-  const who = view.workingFor(chosen);
+  const who = view.workingNow(chosen);
   const names = who.map((a) => String(speaker(a).plain || a));
   const f = frameOf()?.frame;
   const mono = f === "neon" || f === "crt";
@@ -1271,9 +1271,9 @@ const messagesList = (view, chosen, start) => {
     .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
-      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, 40)} older (${start} hidden)`)))))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, MESSAGE_WINDOW)} older (${start} hidden)`)))))
     .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
-    .when(view.workingFor(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
+    .when(view.workingNow(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
     .child(div().id("thread-end").flex_none().h(4)));
 };
 
@@ -1537,7 +1537,7 @@ function floorToggle(view) {
 }
 
 export function drawPane(view) {
-  const pane = panes().find((p) => p.pane === view.paneId);
+  const pane = paneById(view.paneId);
   if (!pane) return div().id("office-pane-empty");
   const meta = (shared("office.meta") || {})[pane.terminal] || {};
   const st = pane.status ? statusOf(pane.status === "working" || pane.status === "blocked" || pane.status === "done" || pane.status === "idle" ? pane.status : "unsure") : null;
@@ -2127,7 +2127,7 @@ function treeBlockPx(address) {
 function permsBlockPx(address, narrow = false) {
   const info = (shared("office.helpers") || {})[address];
   if (!info) return 0;
-  const t = terminals().find((x) => x && x.address === address);
+  const t = termOf(address);
   const msg = info.notAllowed || (t && t.status === "blocked" && info.ask) ? (narrow ? 2 * MSG_ROW_PX : MSG_ROW_PX) + 2 : 0;
   // In a narrow window the switches take two lines, and the buttons a row of their own.
   const perms = info.perms ? (narrow ? 2 * PERMS_ROW_PX + 4 : PERMS_ROW_PX + 4) : 0;
@@ -2178,7 +2178,7 @@ export function openHelperView(address, narrow = false) {
 function helperViewData(view) {
   const address = view.helperAddress;
   const info = (shared("office.helpers") || {})[address] || {};
-  const t = terminals().find((x) => x && x.address === address) || null;
+  const t = termOf(address) || null;
   const h = {
     address,
     status: t && !t.status ? "shell" : officeStatus(t ? t.status : null),
@@ -2621,6 +2621,14 @@ const BACKDROP_H = 900;
 const VIEWSCREEN_PAD = 150;
 const VIEWSCREEN_RATIO = 5.5;
 
+// What decides the floor's scale: the pane's size, the look's arrangement,
+// the room and lounge sizes, and who sits where (each person's address and
+// status, by room). Not the time, so wandering does not search again.
+function scaleKey(view, model) {
+  const rooms = (model.groups || []).map((g) => `${g.id}:${(g.people || []).map((p) => `${p.address}/${p.status}/${(p.helpers || []).length}`).join(",")}`).join("|");
+  return [view.width, view.height, arrangement(), arcDepthNow(), hasArt("viewscreen") ? 1 : 0, view.themeId(), JSON.stringify(view.roomShares || {}), view.loungeW ?? "", view.loungeSeats ? view.loungeSeats.size : 0, rooms].join("~");
+}
+
 export function drawFloor(model, view) {
   // Layout works in unscaled units; the builders scale everything. At the
   // normal size K, unless the pane is too short for the office: then the
@@ -2638,9 +2646,14 @@ export function drawFloor(model, view) {
   // its pane, only the terminals grow.
   const room = view.height;
   const fits = (k) => { const sc = lay(k); return { sc, ok: sc.contentH * k <= room + 1 }; };
-  let k = K;
-  let best = fits(K);
-  if (!best.ok) {
+  // The search lays the floor out up to nine times; its answer depends only
+  // on what scaleKey covers, so it is kept until that changes and a frame
+  // lays out once.
+  const key = scaleKey(view, model);
+  const kept = view.scaleMemo && view.scaleMemo.key === key ? view.scaleMemo.k : null;
+  let k = kept ?? K;
+  let best = fits(k);
+  if (kept === null && !best.ok) {
     let lo = MIN_K;
     let hi = K;
     let found = null;
@@ -2651,6 +2664,7 @@ export function drawFloor(model, view) {
     }
     if (found) { k = found.k; best = found.t; } else { k = MIN_K; best = fits(MIN_K); }
   }
+  view.scaleMemo = { key, k };
   k = setScale(k);
   // The tokens below are named for the look they are drawn for (lookkey.js), and what each person
   // remembers of their last walk belongs to the old look: a switch starts them in place.

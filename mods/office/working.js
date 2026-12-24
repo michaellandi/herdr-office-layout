@@ -20,6 +20,13 @@ export function workingMembers(thread, statusFor) {
   });
 }
 
+// The working row as the view's timer last worked it out ({ id, who }, from
+// workingMembers): its members while it is for the thread shown, else none.
+// What a draw reads, so a draw never looks statuses up itself. Pure.
+export function workingShown(cached, thread) {
+  return thread && cached && cached.id === thread.id && Array.isArray(cached.who) ? cached.who : [];
+}
+
 // "Bo is working", "Bo and mentions are working", "Bo, mentions and Fen are
 // working", "Bo, mentions and 2 others are working". No ellipsis: the row's
 // pulsing dots are the ellipsis.
@@ -30,4 +37,17 @@ export function workingLabel(names) {
   if (n === 2) return `${names[0]} and ${names[1]} are working`;
   if (n === 3) return `${names[0]}, ${names[1]} and ${names[2]} are working`;
   return `${names[0]}, ${names[1]} and ${n - 2} others are working`;
+}
+
+// How many of a thread's newest messages the view draws, and how many more
+// each "Show older" adds: a frame's work grows with what is drawn, not with
+// the thread's length.
+export const MESSAGE_WINDOW = 30;
+
+// The first message drawn, for a thread of `count` messages of which `shown`
+// (unset: MESSAGE_WINDOW) were asked for. Pure.
+export function windowStart(count, shown) {
+  const n = Math.max(0, Number(count) || 0);
+  const want = Number.isFinite(shown) && shown > 0 ? shown : MESSAGE_WINDOW;
+  return Math.max(0, n - want);
 }

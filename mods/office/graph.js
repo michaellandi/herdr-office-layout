@@ -10,9 +10,9 @@
 
 import { div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
-import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
+import { shared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
-import { agents, spaces, panes, terminals, demoOn } from "./source.js";
+import { agents, spaces, panes, terminals, demoOn, setShared, run } from "./source.js";
 import { C, statusOf, officeStatus, art } from "./theme.js";
 import { truncate, formatDuration, safeId } from "./text.js";
 import { castByIndex, castIndex } from "./identity.js";
@@ -343,7 +343,9 @@ function graphData(view) {
   const deskSet = new Set(paneList.map((p) => p && p.terminal).filter(Boolean));
   let flagged = new Map();
   try {
-    flagged = violations(terms, g || undefined, { desks: deskSet });
+    // The floor's own result when this is the floor's view (worked out once a
+    // tick), else worked out here and kept a moment (main.js treeNow).
+    flagged = typeof view.treeNow === "function" ? view.treeNow().violations : violations(terms, g || undefined, { desks: deskSet });
   } catch {
     flagged = new Map();
   }

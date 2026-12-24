@@ -3136,3 +3136,22 @@ console.log("exit ok");
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("claude resume ok");
 }
+
+// The mark after an agent's name (permissions.js nameMark, drawn by
+// draw.js permMarks): no + for Hire and no ⇄ for Talk, whatever the
+// switches; " ?" only when its labels give it more than the card set.
+{
+  const { nameMark, HIRE, TALK } = await import("../mods/office/permissions.js");
+  const fsm = await import("node:fs");
+  for (const hire of HIRE) for (const talk of TALK) for (const outside of [[], ["hire: helpers"], undefined, null]) {
+    const mark = nameMark(outside, { hire, talk, max: 3 });
+    assert.equal(mark.includes("+"), false, `no + for ${hire}/${talk}`);
+    assert.equal(mark.includes("⇄"), false, `no ⇄ for ${hire}/${talk}`);
+    assert.equal(mark, Array.isArray(outside) && outside.length ? " ?" : "");
+  }
+  const draw = fsm.readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  const body = draw.slice(draw.indexOf("function permMarks("), draw.indexOf("function nameTag("));
+  assert.ok(body.includes("nameMark("), "permMarks uses nameMark");
+  assert.equal(/" \+"|" ⇄"|"⇄"/.test(body), false, "permMarks adds no hire or talk mark");
+  console.log("name mark ok");
+}

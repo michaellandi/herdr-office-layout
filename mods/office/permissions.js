@@ -380,7 +380,9 @@ export function violations(terminals, grants, opts = {}) {
   const cap = opts.cap || DEPTH_CAP;
   const desks = opts.desks || new Set();
   const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
-  const eff = effectiveAll(list, grants, { desks });
+  // opts.eff: effectiveAll's result for the same terminals, grants and desks,
+  // when the caller has it already (the floor's tick computes it once).
+  const eff = opts.eff || effectiveAll(list, grants, { desks });
   const kids = new Map();
   for (const t of list) {
     const parent = desks.has(t.address) ? null : parentAddress(t);
@@ -462,7 +464,8 @@ export function ownForm(address, other) {
 // terminals whose labels differ (or are missing). A desk's switches are not
 // here: they are written when its card changes.
 export function labelPlan(terminals, grants, opts = {}) {
-  const eff = effectiveAll(terminals, grants, opts);
+  // opts.eff as in violations.
+  const eff = opts.eff || effectiveAll(terminals, grants, opts);
   const roots = new Map();
   const rootFor = (address, trail = new Set()) => {
     if (roots.has(address)) return roots.get(address);

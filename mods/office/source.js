@@ -7,6 +7,8 @@
 
 import * as herdr from "herdr";
 import { demoStep } from "./demo-steps.js";
+import { indexBy } from "./lookup.js";
+import { makeTurnCache } from "./turncache.js";
 
 export const demoOn = () => herdr.shared("office.demo") === true;
 
@@ -107,7 +109,43 @@ const DEMO_TERMINALS = [
   { address: "d1s", parent: "d1", state: "live", status: null, program: program("kiro", "Kiro"), labels: {} },
 ];
 
-export const terminals = () => (demoOn() ? DEMO_TERMINALS : (typeof herdr.terminals === "function" ? herdr.terminals() : []));
-export const agents = () => (demoOn() ? demoAgents() : herdr.agents());
-export const spaces = () => (demoOn() ? spacesNow() : herdr.spaces());
-export const panes = () => (demoOn() ? demoPanes() : herdr.panes());
+// Herdr's lists and shared values, read once per turn of the script and looked
+// up through Maps (turncache.js says why, and what that can make stale).
+const cache = makeTurnCache();
+const demoKey = (k) => (demoOn() ? `${k}-demo` : k);
+const readTerminals = () => (demoOn() ? DEMO_TERMINALS : (typeof herdr.terminals === "function" ? herdr.terminals() : []));
+export const terminals = () => cache.once(demoKey("list:terminals"), readTerminals);
+export const agents = () => cache.once(demoKey("list:agents"), () => (demoOn() ? demoAgents() : herdr.agents()));
+export const spaces = () => cache.once(demoKey("list:spaces"), () => (demoOn() ? spacesNow() : herdr.spaces()));
+export const panes = () => cache.once(demoKey("list:panes"), () => (demoOn() ? demoPanes() : herdr.panes()));
+
+// A shared document, read once per turn: the Settings values are asked for
+// per terminal (readPerms, maxLimit, startMax, the defaults), several times a tick.
+export const sharedOnce = (name) => cache.once(`shared:${name}`, () => herdr.shared(name));
+
+// Writes go through here, so a read later in the same turn sees the new value.
+export function setShared(name, value) {
+  const r = herdr.setShared(name, value);
+  cache.forget(`shared:${name}`);
+  return r;
+}
+
+// A command or an hc call can start, end, move or label a terminal: the lists
+// are read again after one (and an hc call's own turn ends at its await).
+const isList = (k) => k.startsWith("list:");
+export function run(...args) {
+  try { return herdr.run(...args); } finally { cache.forgetLists(isList); }
+}
+export async function hc(args) {
+  cache.forgetLists(isList);
+  try { return await herdr.hc(args); } finally { cache.forgetLists(isList); }
+}
+
+// Lookups by address (or pane id) over this turn's lists, each built once:
+// a Map instead of a find per member, message or helper.
+const keyed = (name, list, key) => cache.keyed(demoKey(name), () => indexBy(list(), key));
+export const termOf = (address) => (address ? keyed("termOf", terminals, (x) => x.address).get(address) || null : null);
+export const agentOf = (address) => (address ? keyed("agentOf", agents, (x) => x.address).get(address) || null : null);
+export const paneOfTerminal = (address) => (address ? keyed("paneOfTerminal", panes, (x) => x.terminal).get(address) || null : null);
+export const paneById = (id) => (id ? keyed("paneById", panes, (x) => x.pane).get(id) || null : null);
+

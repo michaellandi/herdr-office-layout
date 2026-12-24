@@ -10,9 +10,9 @@
 
 import { div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
-import { run, shared, setShared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
+import { shared, openOverlay, closeOverlay, props, machines, settings } from "herdr";
 import { K } from "./scale.js";
-import { agents, spaces, panes, terminals, demoOn } from "./source.js";
+import { agents, spaces, panes, terminals, demoOn, setShared, run } from "./source.js";
 import { C, statusOf, officeStatus, art } from "./theme.js";
 import { truncate, formatDuration, safeId } from "./text.js";
 import { castByIndex, castIndex } from "./identity.js";

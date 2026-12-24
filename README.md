@@ -12,7 +12,7 @@ It is a Herdr mod (QuickJS and GPUI), not a terminal pane or a web view. The ter
 
 ## Install
 
-You need the [Herdr desktop app](https://herdr.dev/download/). Open it once, so `~/.config/herdr-app` and the `herdr-app` command exist.
+You need the [Herdr desktop app](https://herdr.dev/download/). Open it once, so `~/.config/herdr-app` and the `herdr-app` command exist. Threads and the office tools need Node.js 16 or newer, here and on any other machine you use from Herdr.
 
 ```sh
 git clone https://github.com/michaellandi/herdr-office-layout.git
@@ -112,10 +112,12 @@ Agents can use typed tools instead of a shell. An MCP server that the launcher s
 - `office_me`: the agent's own Hire, helper limit, budget left and Talk, as its card shows them.
 - `helper_hire`, `helper_list` and `helper_done`: start, list and end its own helpers under the same rules as the card. A coordinator's helpers all report in one team thread (`office_me` shows it) unless it passes `thread` to split the work; with `team: true`, a helper coordinates its part in a team thread of its own and posts one summary in its coordinator's.
 
-The server works on this computer only, and nothing is written into your projects.
+The server runs on the agent's own machine, and nothing is written into your projects.
 
 - **Claude Code**: with **Office MCP for new hires** on (the default), a Claude hire from **+ Hire** starts with the server and its tools allowed.
 - **Kiro**, once for every session: the Hire screen offers **Set up**, which shows and runs `kiro-cli mcp add --scope global --name herdr-office ...` for you; Settings then says "Kiro set up", with **Remove**.
+
+**Other machines.** A space on another machine gets the same tools, against that machine's own Threads. The office copies them there (`~/.local/share/herdr-office/`) once that machine has Node.js 16 or newer. Until then it says so in that machine's room, on its desk cards and on the Hire screen. The Threads view lists every machine's threads with a machine badge. A thread between an agent here and one there is kept there, and its messages reach agents here while the office is open. Kiro there gets the same **Set up**, run on that machine. A thread across two other machines is not supported yet.
 
 Claude hires also come back after a Herdr restart, in the same conversation (Claude Code started by hand needs a small shell function). Setup by hand, the first-call approval and the shell function are in [docs/details.md](docs/details.md#office-tools-for-agents).
 

@@ -51,12 +51,13 @@ function hireCheck(st) {
   }
 }
 
-// The server reaches the core on this computer only (office-core passes no `on`):
-// a caller on another machine uses office-say there, and its Threads stay there.
+// A server works with the core of the machine it runs on: a caller whose
+// address names another machine is started there, by the office's copy on
+// that machine (remote.js), never from here.
 function local(st) {
   const space = st.label(st.me, "herdr.space") || "";
   if (String(st.me.address).includes("/") || spaceMachine(space)) {
-    throw fail(`you run on another machine (${String(st.me.address).split("/")[0] || spaceMachine(space)}); the office MCP server works for this computer only. Use office-say and hc on your machine`, "remote");
+    throw fail(`you run on another machine (${String(st.me.address).split("/")[0] || spaceMachine(space)}); this server works with this computer's core. Use the office tools copied to your machine (its own office-say mcp)`, "remote");
   }
 }
 

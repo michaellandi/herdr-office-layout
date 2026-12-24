@@ -536,9 +536,9 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.deepEqual(l.helpers.map((h) => h.name).sort(), ['fix-a', 'rev-c']);
   assert.ok(l.helpers.every((h) => h.parent === 'ben' && h.depth === 1 && h.status === 'idle' && !h.flag));
   assert.deepEqual(l.budget, { used: 4, limit: 4, left: 0 });
-  // A remote caller (an address with a machine) is refused: the server only works on this computer.
+  // A caller named with a machine is refused here: the copy on that machine serves it, against its own core.
   const far = client('studio/t3', { ...env, FAKE_HC_TERMINALS: JSON.stringify({ ...tree, 'studio/t3': { name: 'far', labels: { 'office.root': 'studio/t3' }, created: 3 } }) });
-  assert.match(await err(far, 'helper_hire', { name: 'h', task: 'x' }, 'remote'), /this computer only/);
+  assert.match(await err(far, 'helper_hire', { name: 'h', task: 'x' }, 'remote'), /this computer's core/);
   far.close();
   // The person lowers the limit to 3: the newest helper is over, as on the card.
   const dj = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));

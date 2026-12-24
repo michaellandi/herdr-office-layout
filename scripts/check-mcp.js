@@ -386,7 +386,9 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   const ben = as('t2');
   const space = { id: 'sp1', machine: null };
   // A Claude hire with Office MCP on: the same argv and folder as the floor's + Hire (hire.js hirePlan).
-  const c1 = await ben.call('helper_hire', { name: 'rev-c', task: 'Review src/cache.ts. Report in a thread.', agent: 'claude' });
+  await err(ben, 'helper_hire', { name: 'rev-c', task: 'x', agent: 'claude', thread: 'th-nope' }, 'unknown_thread');
+  const mine = data(await ben.call('thread_new', { topic: 'Cache review', text: 'Starting the review.', kind: 'note' })).id;
+  const c1 = await ben.call('helper_hire', { name: 'rev-c', task: 'Review src/cache.ts. Report in a thread.', agent: 'claude', thread: mine });
   assert.ok(!c1.isError, JSON.stringify(c1));
   const plan = hirePlan(catalog[1], { mcp: true, appHome: '/h/app', space, startPaths });
   assert.deepEqual(plan.argv.slice(0, 3), ['sh', '/h/app/mods/office/claude-resume', 'claude'], 'a Claude hire goes through claude-resume (resume.js)');
@@ -397,6 +399,9 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.ok(existsSync(`${own}/kept.log`), 'started with --keep, so it comes back after a core restart');
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
+  assert.deepEqual([data(c1).thread, data(c1).thread_made], [mine, false], 'the thread passed in');
+  const joined = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${mine}`].value;
+  assert.ok(joined.members.includes(data(c1).address), 'the helper joins the passed thread');
   assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1' }, 'labelled with its desk only: a herdr.space label makes Herdr open a tab, and the helper a desk');
   await err(ben, 'helper_hire', { name: 'rev-c', task: 'again', agent: 'claude' }, 'name_taken');
   await err(ben, 'helper_hire', { name: 'Bad Name', task: 'x' }, 'bad_input');
@@ -425,10 +430,17 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   // The task is typed in once the helper is idle.
   for (let i = 0; i < 100 && sends().length < 2; i += 1) await new Promise((r) => setTimeout(r, 50));
   const byTo = Object.fromEntries(sends().map((x) => [x.to, x.text]));
-  assert.equal(byTo[data(c1).address], 'Review src/cache.ts. Report in a thread.\n', 'a helper with the server gets the task as is');
-  const k = byTo[data(k1).address];
-  assert.ok(k.startsWith('How to report: if you have no herdr-office thread_ tools, post in the thread named below with /h/app/mods/office/office-say say THREAD_ID result'), k);
-  assert.ok(k.includes('hc send t2 "TEXT"') && k.endsWith('\n\nFix the flaky login test.\n'), 'then hc send to the caller, then the task');
+  // Every hire's task ends with where and how to report: its thread, with the tools or office-say.
+  const say = '/h/app/mods/office/office-say';
+  const line = (id) => `Report in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
+  assert.equal(byTo[data(c1).address], `Review src/cache.ts. Report in a thread.\n\n${line(data(c1).thread)}\n`);
+  assert.equal(byTo[data(k1).address], `Fix the flaky login test.\n\n${line(data(k1).thread)}\n`);
+  assert.ok(Object.values(byTo).every((t) => !/hc send/.test(t)), 'never hc send to report');
+  // No thread given: a new one, owned by the caller, with the helper in it.
+  assert.equal(data(k1).thread_made, true);
+  const made = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${data(k1).thread}`].value;
+  assert.deepEqual([made.from, made.members, made.topic], ['t2', ['t2', data(k1).address], 'fix-a: Fix the flaky login test.']);
+  assert.ok(JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))['office.threads'].value.ids.includes(data(k1).thread), 'listed');
   // helper_list: the caller's own subtree.
   const l = data(await ben.call('helper_list', {}));
   assert.deepEqual(l.helpers.map((h) => h.name).sort(), ['fix-a', 'rev-c']);

@@ -50,7 +50,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(text.includes(THREADS_STEERING[1]), "what Threads are, word for word");
   assert.ok(THREADS_STEERING.at(-1).startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member."), "the shared reach line");
   assert.ok(MCP_THREADS.some((l) => l.startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member.")));
-  for (const i of [0, 3]) assert.ok(MCP_HELPERS.includes(HELPERS_STEERING[i]), `helpers line ${i} is shared`);
+  for (const i of [0]) assert.ok(MCP_HELPERS.includes(HELPERS_STEERING[i]), `helpers line ${i} is shared`);
+  // Helpers report in Threads, not hc send: neither the brief nor the instructions make hc send the way to report.
+  const helpers = [...HELPERS_STEERING, ...MCP_HELPERS].join("\n");
+  assert.ok(!helpers.includes("hc send $HC_TERMINAL_ID"), "no hc send $HC_TERMINAL_ID report path");
+  assert.ok(/a thread to report in/.test(HELPERS_STEERING.join(" ")) && /new "TOPIC" --to HELPER/.test(HELPERS_STEERING.join(" ")), "the brief: give it a thread with office-say new");
+  assert.ok(/hc send only when Threads are not available/.test(HELPERS_STEERING.join(" ")), "hc send only as a last resort");
+  assert.ok(/gives it a thread to report in/.test(text) && /unless you pass thread/.test(text), "the instructions: helper_hire's thread");
   assert.ok(!MCP_HELPERS.includes(HELPERS_STEERING[2]) && /office_me/.test(text), "office_me in place of reading labels with hc get");
   for (const w of ["helper_hire", "helper_list", "helper_done ADDRESS", "hc run --bg --name SHORT AGENT", "hc rm ADDRESS"]) assert.ok(text.includes(w), `helpers: ${w}`);
   assert.ok(!text.includes("{say}") && !/office-say (new|say|show)/.test(text), "tools, not office-say commands");

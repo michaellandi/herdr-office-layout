@@ -6,7 +6,7 @@
 // agent's PATH. Hire sends it once, when the agent starts, and never on a
 // resume (a resumed agent is not hired again).
 
-import { THREADS_STEERING, HELPERS_STEERING, MCP_STEERING, fillSay } from "./steering.js";
+import { THREADS_STEERING, HELPERS_STEERING, MCP_STEERING, MCP_LABEL, fillSay } from "./steering.js";
 
 export const THREADS_BRIEF = THREADS_STEERING;
 
@@ -33,4 +33,26 @@ export function briefTarget(pending, now, found) {
   if (!pending || now - (pending.at || 0) > BRIEF_WAIT_MS) return null;
   if (!found || !found.terminal) return "wait";
   return found.status === "idle" ? found.terminal : "wait";
+}
+
+// What to do with a pending hire brief, decided when it would be sent:
+//   { do: "wait", idleAt? }  not ready (keep idleAt on the record)
+//   { do: "drop" }           too old, or no agent
+//   { do: "skip", terminal } the agent connected to the office MCP server
+//                            (office.mcp label): its instructions carry the
+//                            brief, so it is not typed, only labelled briefed
+//   { do: "send", terminal } type it
+// The MCP server can connect a moment after the agent first goes idle, so the
+// brief waits MCP_GRACE_MS after the first idle before it is typed.
+// `found` is { terminal, status, labels }.
+export const MCP_GRACE_MS = 3000;
+export function briefAction(pending, now, found) {
+  const t = briefTarget(pending, now, found);
+  if (t === null) return { do: "drop" };
+  const mcp = !!(found && found.labels && found.labels[MCP_LABEL]);
+  if (t === "wait") return { do: "wait", ...(pending && pending.idleAt ? { idleAt: pending.idleAt } : {}) };
+  if (mcp) return { do: "skip", terminal: t };
+  const idleAt = pending.idleAt || now;
+  if (now - idleAt < MCP_GRACE_MS) return { do: "wait", idleAt };
+  return { do: "send", terminal: t };
 }

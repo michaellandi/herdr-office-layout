@@ -10,7 +10,8 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HC, OfficeError, SAY_SCRIPT } from "./office-core.mjs";
+import { HC, OfficeError, SAY_SCRIPT, update, loadThread, createThread } from "./office-core.mjs";
+import { threadDoc, readThread, rememberName, validId } from "./threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
@@ -58,7 +59,7 @@ function local(st) {
   }
 }
 
-const HIRE_ARGS = ["name", "task", "agent"];
+const HIRE_ARGS = ["name", "task", "agent", "thread"];
 
 // A command as an absolute path: as given when it has a slash, else the first
 // executable file of that name in `path` (colon separated). Null when none.
@@ -80,10 +81,14 @@ export function resolveCommand(cmd, path) {
   return null;
 }
 
-// The first line of a task for a helper that did not get the MCP server (so
-// no thread_ tools, unless it has the server another way): how to report.
-export const reportLine = (say, caller) =>
-  `How to report: if you have no herdr-office thread_ tools, post in the thread named below with ${say} say THREAD_ID result "TEXT" --state done (use - as the text for long reports); if no thread is named, use hc send ${caller} "TEXT".`;
+// The last line of every hired helper's task: where and how to report, so the
+// caller never writes it. Both ways, since a Kiro helper may have the tools
+// from a global entry the office cannot see.
+export const reportLine = (say, id) =>
+  `Report in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
+
+// A thread topic for a helper: its name and the task's first line, 80 at most.
+export const helperTopic = (name, task) => `${name}: ${String(task).split("\n")[0].trim()}`.replace(/\s+/g, " ").slice(0, 80).trim();
 
 function spaceOf(st, address) {
   let cur = address;
@@ -103,6 +108,10 @@ export function helperHire(caller, args) {
   const task = typeof args.task === "string" ? args.task.trim() : "";
   if (!NAME.test(name)) throw fail("name must be 1 to 32 of a-z, 0-9, - and _ (a short handle, such as fix-login)", "bad_input");
   if (!task) throw fail("task is empty: say what the helper should do, which files, and what to leave alone", "bad_input");
+  // A thread the caller names must exist; else one is made once the helper runs.
+  if (args.thread !== undefined && (typeof args.thread !== "string" || !validId(args.thread) || !loadThread(args.thread))) {
+    throw fail(`no thread ${args.thread}: pass the id of an existing thread, or leave thread out and one is made`, "unknown_thread");
+  }
   const st = treeState(caller);
   local(st);
   if (!st.settings) throw fail(`${NOT_OPEN}. Hiring needs the office's agent list and settings: open the office, or use hc run`, "office_closed");
@@ -155,9 +164,28 @@ export function helperHire(caller, args) {
   // Not herdr.space: Herdr opens a tab for a terminal labelled with a space, which
   // would make the helper a desk. Its space is found through its parent instead.
   spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
-  // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget, send.js deliver).
-  // A helper without the server's tools is told how to report, ahead of its task.
-  const typed = plan.gets ? task : `${reportLine(sayPath(home), st.me.address)}\n\n${task}`;
+  // Its thread: the one the caller passed (the helper joins it), else a new one the caller owns.
+  let thread = args.thread;
+  if (thread) {
+    update(threadDoc(thread), (v) => {
+      const t = readThread(v);
+      if (t && !t.members.includes(made.address)) t.members.push(made.address);
+      if (t) rememberName(t, made.address, name, true);
+      return t || v;
+    });
+  } else {
+    const t = createThread({ topic: helperTopic(name, task), from: st.me.address, to: [made.address] });
+    rememberName(t, made.address, name, true);
+    update(threadDoc(t.id), (v) => {
+      const r = readThread(v);
+      if (r) rememberName(r, made.address, name, true);
+      return r || v;
+    });
+    thread = t.id;
+  }
+  // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget,
+  // send.js deliver), and ends with where and how to report.
+  const typed = `${task}\n\n${reportLine(sayPath(home), thread)}`;
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
   waiter.on("error", () => {});
   waiter.unref();
@@ -169,6 +197,8 @@ export function helperHire(caller, args) {
     folder_from: plan.from || "your own folder",
     command: program,
     gets_server: plan.gets,
+    thread,
+    thread_made: !args.thread,
     task: "typed in once the helper is idle (within 90 seconds); if it is still starting by then, send it again with hc send or in a thread",
     budget_left: Math.max(0, st.budget.left - 1),
   };

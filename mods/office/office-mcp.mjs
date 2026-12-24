@@ -50,13 +50,14 @@ export const TOOLS = [
   },
   {
     name: "helper_hire",
-    description: "Start a helper agent under you, as the office's + Hire does: the agent's own settings, no trust flags, in your space's start folder. Checks your Hire switch and your tree's budget first and refuses with the reason. The task is typed in once the helper is idle. Returns its address, name and the budget left. This computer only: an agent on another machine is refused and uses office-say and hc there.",
+    description: "Start a helper agent under you, as the office's + Hire does: the agent's own settings, no trust flags, in your space's start folder. Checks your Hire switch and your tree's budget first and refuses with the reason. The task is typed in once the helper is idle, ending with how to report in its thread (a new one you own, or the one you pass). Returns its address, name, thread and the budget left. This computer only: an agent on another machine is refused and uses office-say and hc there.",
     inputSchema: {
       type: "object",
       properties: {
         name: str("A short handle for the helper: 1 to 32 of a-z, 0-9, - and _, unique among live terminals.", { pattern: "^[a-z0-9_-]{1,32}$" }),
         task: str("Its first prompt: an exact scope (what to do, which files, what to leave alone) and how to report back.", { minLength: 1 }),
         agent: str("Which agent to start, by the office's agent key (such as kiro or claude). Default: the same CLI you are."),
+        thread: str("A thread of yours for it to report in (it joins). Default: a new thread you own, with the helper in it; its id is returned."),
       },
       required: ["name", "task"],
       additionalProperties: false,

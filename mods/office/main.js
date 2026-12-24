@@ -25,7 +25,7 @@ import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./ide
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
-import { briefText, briefTarget } from "./brief.js";
+import { briefText, briefAction } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
@@ -1890,9 +1890,13 @@ export default class Office extends View {
       const pane = newHirePane(spaces(), panes(), pending);
       const terminal = pane ? (panes().find((p) => p.pane === pane) || {}).terminal : null;
       const agent = terminal ? agents().find((a) => a.address === terminal) : null;
-      const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
-      if (target === "wait") left.push(pending);
-      else if (target) this.sendBrief(target, pending.mcp === true);
+      const term = terminal ? terminals().find((t) => t.address === terminal) : null;
+      // Decided now, not at hire time: an agent that connected to the office MCP
+      // server (office.mcp, any CLI, such as Kiro with its global entry) is not typed the brief.
+      const act = briefAction(pending, now, terminal ? { terminal, status: agent ? agent.status : null, labels: term ? term.labels : null } : null);
+      if (act.do === "wait") left.push(act.idleAt ? { ...pending, idleAt: act.idleAt } : pending);
+      else if (act.do === "skip") hc(["label", String(act.terminal), `${BRIEFED_LABEL}=${Date.now()}`]).catch(() => {});
+      else if (act.do === "send") this.sendBrief(act.terminal, pending.mcp === true);
     }
     setShared("office.hireBriefs", left);
   }

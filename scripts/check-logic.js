@@ -1003,6 +1003,19 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
+  // Decided at send time: an agent with the office MCP server (office.mcp) is not typed the brief.
+  const { briefAction, MCP_GRACE_MS } = await import("../mods/office/brief.js");
+  const idle = { terminal: "t9", status: "idle", labels: {} };
+  const withMcp = { terminal: "t9", status: "idle", labels: { "office.mcp": "5" } };
+  assert.deepEqual(briefAction(p0, 2000, withMcp), { do: "skip", terminal: "t9" }, "the server's instructions carry it (Kiro's global entry, Claude, any CLI)");
+  assert.deepEqual(briefAction(p0, 2000, idle), { do: "wait", idleAt: 2000 }, "first idle: wait a moment for the server to connect");
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2000 + MCP_GRACE_MS - 1, idle), { do: "wait", idleAt: 2000 });
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2500, withMcp), { do: "skip", terminal: "t9" }, "connected during the wait");
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2000 + MCP_GRACE_MS, idle), { do: "send", terminal: "t9" }, "no server: the brief is typed");
+  assert.deepEqual(briefAction(p0, 2000, { terminal: "t9", status: "working", labels: {} }), { do: "wait" }, "not idle yet");
+  assert.deepEqual(briefAction(p0, 2000, null), { do: "wait" });
+  assert.deepEqual(briefAction(p0, 1000 + BRIEF_WAIT_MS + 1, withMcp), { do: "drop" });
+  assert.ok(MCP_GRACE_MS < BRIEF_WAIT_MS);
 }
 
 // Office MCP for new hires (mcp.js): off by default; on, a local Claude hire gets the server for that launch

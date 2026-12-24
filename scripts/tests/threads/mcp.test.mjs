@@ -198,7 +198,7 @@ describe("thread_say", () => {
     const c = withThread();
     await session(c, "t2", async (s) => {
       const cases = [
-        [{ kind: "note", text: "x" }, "bad_input", /no thread id: pass id \(HERDR_THREAD is not set\)/],
+        [{ kind: "note", text: "x" }, "bad_input", /no thread id: pass id \((.*, and )?HERDR_THREAD is not set\)/],
         [{ id: "", kind: "note", text: "x" }, "bad_input", /no thread id/],
         [{ id: "Bad Id", kind: "note", text: "x" }, "unknown_thread", /is not a thread id/],
         [{ id: 5, kind: "note", text: "x" }, "unknown_thread", /is not a thread id/],

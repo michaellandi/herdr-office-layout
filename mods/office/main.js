@@ -36,7 +36,7 @@ import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./steering.js";
-import { descendants } from "./subtree.js";
+import { descendants, freeHelpers } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
 import { exitCommit, exitPlan } from "./exit.js";
@@ -3243,7 +3243,9 @@ export default class Office extends View {
     const { list, next } = treeNotices(this.lastEff, eff, new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
     this.lastEff = next;
     // The wide-team nudge for hires made with hc run (helper_hire says it in its result).
-    const wide = wideNotices(this.lastWide, eff, WIDE_TEAM, (n) => `<hc from="office">${wideNote(n, { mcp: false })}</hc>`, (a) => this.hasMcp(a));
+    // It names the direct helper idle longest, if any (idle.js), so reuse is one step.
+    const list0 = terminals();
+    const wide = wideNotices(this.lastWide, eff, WIDE_TEAM, (n, address) => `<hc from="office">${wideNote(n, { mcp: false, idle: freeHelpers(list0, address, Date.now())[0] || null })}</hc>`, (a) => this.hasMcp(a));
     this.lastWide = wide.next;
     if (shared("office.allowSend") !== true) return;
     for (const { address, text } of [...list, ...wide.list]) {

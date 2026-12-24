@@ -253,7 +253,12 @@ describe("the wide-team nudge", () => {
     assert.match(S.wideNote(6), /^You now have 6 direct helpers\. For the next job, reuse an idle one \(helper_list\) or hire it with team: true/);
     assert.match(S.wideNote(8, { mcp: false }), /^You now have 8 direct helpers\. For the next job, reuse an idle one, or give it to one helper that runs it as its own team/);
     assert.doesNotMatch(S.wideNote(8, { mcp: false }), /helper_list|team: true/);
-    for (const t of [S.wideNote(6), S.wideNote(6, { mcp: false })]) {
+    // With an idle direct helper, it is named: reuse in one step.
+    assert.equal(S.wideNote(6, { idle: { address: "t5", name: "parse-tests" } }), "You now have 6 direct helpers. t5 parse-tests is idle: send it the next job with thread_say in your team thread instead of hiring.");
+    assert.equal(S.wideNote(7, { mcp: false, idle: { address: "t5", name: "parse-tests" } }), "You now have 7 direct helpers. t5 parse-tests is idle: send it the next job in your team thread (office-say say, mentioning it) instead of hiring.");
+    assert.equal(S.wideNote(6, { idle: { address: "t5" } }), "You now have 6 direct helpers. t5 is idle: send it the next job with thread_say in your team thread instead of hiring.", "no name: the address alone");
+    assert.equal(S.wideNote(6, { idle: {} }), S.wideNote(6), "no address: the team: true advice");
+    for (const t of [S.wideNote(6), S.wideNote(6, { mcp: false }), S.wideNote(6, { idle: { address: "t5", name: "x" } }), S.wideNote(6, { mcp: false, idle: { address: "t5", name: "x" } })]) {
       assert.ok(!/[<>]/.test(t));
       for (const w of [/\bmax\b/i, /at most/i, /limit/i, /refus/i, /\bmust\b/i, /cannot/i]) assert.doesNotMatch(t, w);
     }

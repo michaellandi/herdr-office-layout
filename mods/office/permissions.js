@@ -583,12 +583,13 @@ export function treeNotices(prev, eff, skip = new Set(), hasMcp = () => false) {
 // and not for an agent with the office MCP server (`hasMcp`), told by
 // helper_hire. `prev` is the last tick's { address: count }.
 export function wideNotices(prev, eff, threshold, text, hasMcp = () => false) {
+  // text(n, address): the notice for `address` at n direct helpers.
   const next = new Map();
   for (const [, e] of eff) if (e.depth > 0 && e.parent && !e.orphan) next.set(e.parent, (next.get(e.parent) || 0) + 1);
   const list = [];
   if (prev) {
     for (const [address, n] of next) {
-      if (n >= threshold && (prev.get(address) || 0) < threshold && !hasMcp(address)) list.push({ address, text: text(n) });
+      if (n >= threshold && (prev.get(address) || 0) < threshold && !hasMcp(address)) list.push({ address, text: text(n, address) });
     }
   }
   return { list, next };

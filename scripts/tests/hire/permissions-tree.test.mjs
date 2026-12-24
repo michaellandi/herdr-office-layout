@@ -431,6 +431,10 @@ test("wideNotices: once when a desk's live direct helpers reach the threshold, n
   // Finished helpers are not live, so not counted.
   const gone = fan(6).map((t) => (t.address === "t7" ? { ...t, state: "finished" } : t)).filter((t) => t.state === "live");
   assert.deepEqual(P.wideNotices(before, P.effectiveAll(gone), 6, text).list, []);
+  // The text is asked per address, so it can name that agent's own idle helper.
+  const seen = [];
+  P.wideNotices(before, P.effectiveAll(fan(6)), 6, (n, a) => { seen.push([n, a]); return "x"; });
+  assert.deepEqual(seen, [[6, "t1"]]);
   // An agent with the office MCP server is told by helper_hire instead.
   assert.deepEqual(P.wideNotices(before, P.effectiveAll(fan(6)), 6, text, (a) => a === "t1").list, []);
 });

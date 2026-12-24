@@ -110,3 +110,40 @@ export function layoutTree(entries) {
     return { ...e, guides, of: e.depth > 1 && e.parent && above !== e.parent ? e.parent : null };
   });
 }
+
+// Idle direct helpers (kept here, not in a module of their own, so the copy on
+// another machine, REMOTE_FILES in remote.js, needs no new file): the ones free for a new job, for the wide-team nudge
+// (helper_hire's note, helper_list, and the floor's notice for hc run hires).
+// Pure: callers pass the terminals as hc or Herdr report them.
+//
+// Free means live, a direct helper of `parent`, its agent not working and not
+// blocked, and its last job finished: status done or idle, and started at
+// least HIRE_GRACE_MS ago, since a helper that was just hired is idle only
+// until its task is typed in (hire-wait.mjs waits up to 90 seconds).
+
+export const HIRE_GRACE_MS = 90 * 1000;
+
+// A status as one word: hc gives an object ({ state }) for agents, Herdr a string.
+export const statusWord = (t) => {
+  const s = t && t.status && typeof t.status === "object" ? t.status.state : t && t.status;
+  return typeof s === "string" ? s : null;
+};
+
+export function isFree(t, now) {
+  if (!t || (t.state && t.state !== "live")) return false;
+  const s = statusWord(t);
+  if (s !== "done" && s !== "idle") return false;
+  const created = Number(t.created_ms);
+  return !Number.isFinite(created) || now - created >= HIRE_GRACE_MS;
+}
+
+// How long it has been free, in ms (since its status last changed), or null.
+export const idleFor = (t, now) => (Number.isFinite(Number(t && t.status_ms)) ? Math.max(0, now - Number(t.status_ms)) : null);
+
+// The free direct helpers of `parent`, longest idle first (unknown last, then by address).
+export function freeHelpers(terminals, parent, now) {
+  return (terminals || [])
+    .filter((t) => t && t.address && parentAddress(t) === parent && isFree(t, now))
+    .map((t) => ({ address: t.address, name: t.name || null, idle_ms: idleFor(t, now) }))
+    .sort((a, b) => (b.idle_ms ?? -1) - (a.idle_ms ?? -1) || String(a.address).localeCompare(String(b.address)));
+}

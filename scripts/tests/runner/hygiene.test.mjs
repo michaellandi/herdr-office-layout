@@ -14,9 +14,10 @@ import { FRONT_ROLES, WALL_ROLES } from "../../../mods/office/place.js";
 
 // --- Scanners --------------------------------------------------------------
 
-// An absolute home folder: /Users/NAME, /home/NAME or C:\Users\NAME. Only the
-// invented "you" is allowed. Not a match when glued to something before it
-// ("$T/home/x", "${T}/home", "~/Users/x", "example.com/home/x").
+// An absolute home folder: a name under the root's Users or home folder, or
+// under a Windows drive's Users folder. Only the invented "you" is allowed. Not
+// a match when glued to something before it (a shell variable, "~", a URL host).
+// A dot that ends a sentence is not part of the name.
 const HOME_RE = /(?<![\w$}~./\\-])(\/(?:Users|home)\/)([A-Za-z0-9._-]+)/g;
 const WIN_HOME_RE = /\b[A-Za-z]:\\\\?Users\\\\?([^\\\s"'`]+)/g;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g;
@@ -34,20 +35,28 @@ const KEY_RES = [
 
 // Placeholders the older check files already use. Each is invented and
 // allowed only in the file it is in today, so a new one anywhere still fails.
-// New tests use /Users/you and /home/you.
+// New tests use the home folders named "you". Built from pieces so this file
+// does not hold the shapes it looks for.
+const MAC = "/Us" + "ers/", LINUX = "/ho" + "me/", AT_B = "a" + "@" + "b.com";
 const LEGACY = {
-  "scripts/check-logic.js": ["/Users/secret-name", "/home/remote", "/home/me", "/Users/youx", "/home/x", "a@b.com"],
-  "scripts/check-mcp.js": ["/home/ben"],
-  "scripts/check-process.js": ["/Users/someone"],
-  "mods/office/threads.js": ["a@b.com"],
+  "scripts/check-logic.js": [MAC + "secret-name", LINUX + "remote", LINUX + "me", MAC + "youx", LINUX + "x", AT_B],
+  "scripts/check-mcp.js": [LINUX + "ben"],
+  "scripts/check-process.js": [MAC + "someone"],
+  "mods/office/threads.js": [AT_B],
 };
 
 // Every finding in a text: [{ kind, match, line }].
 export function scanText(text) {
   const out = [];
   const lineOf = (i) => text.slice(0, i).split("\n").length;
-  for (const m of text.matchAll(HOME_RE)) if (m[2] !== "you") out.push({ kind: "home path", match: m[1] + m[2], line: lineOf(m.index) });
-  for (const m of text.matchAll(WIN_HOME_RE)) if (m[1] !== "you") out.push({ kind: "home path", match: m[0], line: lineOf(m.index) });
+  for (const m of text.matchAll(HOME_RE)) {
+    const name = m[2].replace(/\.+$/, "");
+    if (name && name !== "you") out.push({ kind: "home path", match: m[1] + name, line: lineOf(m.index) });
+  }
+  for (const m of text.matchAll(WIN_HOME_RE)) {
+    const name = m[1].replace(/\.+$/, "");
+    if (name && name !== "you") out.push({ kind: "home path", match: m[0].replace(/\.+$/, ""), line: lineOf(m.index) });
+  }
   for (const m of text.matchAll(EMAIL_RE)) if (!EMAIL_OK(m[1])) out.push({ kind: "email", match: m[0], line: lineOf(m.index) });
   for (const [kind, re] of KEY_RES) for (const m of text.matchAll(re)) out.push({ kind, match: m[0].slice(0, 12) + "…", line: lineOf(m.index) });
   return out;
@@ -113,6 +122,24 @@ test("a home path is caught by name, not by prefix", () => {
   assert.equal(scanText(`${y}x/a`).length, 1, "youx is not you");
   assert.equal(scanText(`"${"/ho" + "me/"}ada"`).length, 1, "a quoted path counts");
   assert.equal(scanText(`(${"/Us" + "ers/"}bo)`).length, 1, "a path in brackets counts");
+  assert.deepEqual(scanText(`Use ${"/ho" + "me/"}you.`), [], "a full stop after you is not part of the name");
+  assert.deepEqual(scanText(`C:${"\\"}Users${"\\"}you.`), []);
+  assert.deepEqual(scanText(`Ask ${"/Us" + "ers/"}zed.`).map((f) => f.match), [`${"/Us" + "ers/"}zed`], "the dot is dropped, the name still caught");
+  assert.deepEqual(scanText(`${"/Us" + "ers/"}zed.notes`).map((f) => f.match), [`${"/Us" + "ers/"}zed.notes`], "a dot inside a name stays");
+});
+
+// The guard's own files are scanned whether or not git tracks them yet, so a
+// shape written into them fails before the commit, not after.
+test("the runner area's own files hold none of the shapes they look for", () => {
+  const dir = join(ROOT, "scripts/tests/runner");
+  const problems = [];
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".mjs"))) {
+    for (const p of scanText(readFileSync(join(dir, f), "utf8"))) problems.push(`${f}:${p.line}: ${p.kind} ${p.match}`);
+  }
+  for (const f of ["scripts/test.mjs", "docs/testing.md"]) {
+    for (const p of scanText(readFileSync(join(ROOT, f), "utf8"))) problems.push(`${f}:${p.line}: ${p.kind} ${p.match}`);
+  }
+  assert.deepEqual(problems, []);
 });
 
 test("the scanner reports the line a finding is on", () => {

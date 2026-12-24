@@ -129,6 +129,10 @@ export function subtreeOf(st) {
   return out;
 }
 
+// How many live helpers the caller started itself (its direct helpers; not
+// theirs, not finished or removed ones, not desks).
+export const directCount = (st) => subtreeOf(st).filter((x) => x.depth === 1).length;
+
 // Why each over-budget or not-allowed agent in the caller's tree is flagged (violations, as the floor).
 export const flagsOf = (st) => violations(st.full, st.grants, { desks: st.desks });
 
@@ -177,6 +181,7 @@ export function officeMe(address) {
     desk: { address: e ? e.root : me.address, name: nameOf(e ? e.root : me.address), you: isDesk },
     parent: e && e.parent ? { address: e.parent, name: nameOf(e.parent) } : null,
     depth: e ? e.depth : 0,
+    direct_helpers: directCount(st),
     hire: { switch: e ? e.perms.hire : "off", limit: e ? e.perms.max : 0, from: source },
     talk: { switch: e ? e.perms.talk : "off", means: TALK_WORDS[e ? e.perms.talk : "off"], from: source },
     tree_budget: b

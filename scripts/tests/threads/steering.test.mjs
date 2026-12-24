@@ -221,3 +221,41 @@ describe("health on the card", () => {
     assert.equal(S.needsSteering({ [S.BRIEFED_LABEL]: "" }), true, "an empty label is no label");
   });
 });
+
+describe("DEPTH_LINE: when to go deeper", () => {
+  test("one line, word for word, in the instructions and the typed brief, and nowhere without hiring lines", () => {
+    assert.equal(S.MCP_HELPERS.filter((l) => l === S.DEPTH_LINE).length, 1);
+    assert.equal(S.HELPERS_STEERING.filter((l) => l === S.DEPTH_LINE).length, 1);
+    assert.ok(S.mcpInstructions().includes(S.DEPTH_LINE));
+    assert.ok(!S.THREADS_STEERING.includes(S.DEPTH_LINE));
+    assert.ok(!S.skillMarkdown("/x/office-say").includes(S.DEPTH_LINE));
+    assert.ok(!S.steeringText("/x/office-say").includes(S.DEPTH_LINE));
+  });
+
+  test("guidance, not a cap: split by the work's parts, a team when asked, a soft 'about 5' with team: true, no limit words", () => {
+    const l = S.DEPTH_LINE;
+    assert.match(l, /^Split by the work's own parts; don't pair them to fit a count\. /);
+    assert.match(l, /If the person asks for a team, hire one\./);
+    assert.match(l, /Past about 5 direct helpers, give the next part to one helper with team: true/);
+    assert.match(l, /its own team/);
+    assert.doesNotMatch(l, /keep small tasks to yourself/i, "it read as leave to skip a team the person asked for");
+    for (const w of [/\bmax\b/i, /maximum/i, /at most/i, /never more than/i, /no more than/i, /limit/i, /refus/i, /\bmust\b/i, /\bonly\b/i]) assert.doesNotMatch(l, w);
+  });
+
+  test("the instructions keep a margin under Kiro's 2048 with the line in", () => {
+    assert.ok(S.mcpInstructions().length <= 2000, `${S.mcpInstructions().length} characters`);
+  });
+});
+
+describe("the wide-team nudge", () => {
+  test("one threshold, and a note that names the count, reuse and team: true (or, typed, no tool)", () => {
+    assert.equal(S.WIDE_TEAM, 6);
+    assert.match(S.wideNote(6), /^You now have 6 direct helpers\. For the next job, reuse an idle one \(helper_list\) or hire it with team: true/);
+    assert.match(S.wideNote(8, { mcp: false }), /^You now have 8 direct helpers\. For the next job, reuse an idle one, or give it to one helper that runs it as its own team/);
+    assert.doesNotMatch(S.wideNote(8, { mcp: false }), /helper_list|team: true/);
+    for (const t of [S.wideNote(6), S.wideNote(6, { mcp: false })]) {
+      assert.ok(!/[<>]/.test(t));
+      for (const w of [/\bmax\b/i, /at most/i, /limit/i, /refus/i, /\bmust\b/i, /cannot/i]) assert.doesNotMatch(t, w);
+    }
+  });
+});

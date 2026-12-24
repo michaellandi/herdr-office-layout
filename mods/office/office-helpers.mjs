@@ -12,10 +12,10 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread } from "./office-core.mjs";
 import { rememberName, validId } from "./threads.js";
-import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
+import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN, directCount } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
-import { sayPath, THREAD_LABEL, REPORT_LABEL } from "./steering.js";
+import { sayPath, THREAD_LABEL, REPORT_LABEL, WIDE_TEAM, wideNote } from "./steering.js";
 import { DEPTH_CAP } from "./subtree.js";
 import { LABEL, ownForm } from "./permissions.js";
 
@@ -230,6 +230,9 @@ export function helperHire(caller, args) {
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
   waiter.on("error", () => {});
   waiter.unref();
+  // Trees get flat by accumulation: from WIDE_TEAM live direct helpers on (this
+  // one counted), the result says so. Advisory: the hire has happened.
+  const direct = directCount(st) + 1;
   return {
     address: made.address,
     name,
@@ -244,6 +247,8 @@ export function helperHire(caller, args) {
     thread_from: threadFrom === "given" ? "the thread you passed" : threadFrom === "yours" ? "your report thread (office.thread)" : "a new team thread you own; later hires use it too",
     task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),
+    direct_helpers: direct,
+    ...(direct >= WIDE_TEAM ? { note: wideNote(direct) } : {}),
   };
 }
 

@@ -171,6 +171,16 @@ export function ratchet(thresholds, rows) {
   };
 }
 
+// The minimums with a 0/0 entry for each module that has none yet, so a new
+// module passes the "every module has a minimum" test in the --update-coverage
+// run that then raises it to what was measured. Existing entries are kept.
+export function withNewModules(thresholds, modules) {
+  const mods = { ...((thresholds && thresholds.modules) || {}) };
+  let added = 0;
+  for (const f of modules) if (!mods[f]) { mods[f] = { lines: 0, branches: 0 }; added += 1; }
+  return { added, thresholds: { ...(thresholds || {}), modules: Object.fromEntries(Object.keys(mods).sort().map((k) => [k, mods[k]])) } };
+}
+
 // A markdown table (it reads fine in a terminal too): the measured numbers, the
 // minimums, and a mark on the rows that fail. Ends with a total over loaded modules.
 export function coverageTable(rows, thresholds) {
@@ -249,6 +259,16 @@ async function main() {
   if (!opts.coverage) {
     if (tests.length && !step("scripts/tests/", [process.execPath, "--test", MODULE_FLAG, ...tests])) failed.push("scripts/tests/");
   } else {
+    const thresholdPath = join(ROOT, THRESHOLDS);
+    if (opts.update) {
+      const before = existsSync(thresholdPath) ? JSON.parse(readFileSync(thresholdPath, "utf8")) : { modules: {} };
+      const { added, thresholds: seeded } = withNewModules(before, mods);
+      if (added) {
+        mkdirSync(dirname(thresholdPath), { recursive: true });
+        writeFileSync(thresholdPath, JSON.stringify(seeded, null, 2) + "\n");
+        console.log(`\n${THRESHOLDS}: ${added} new module(s) start at 0`);
+      }
+    }
     const tmp = mkdtempSync(join(tmpdir(), "office-cov-"));
     try {
       const lcovFile = join(tmp, "lcov.info");
@@ -262,7 +282,6 @@ async function main() {
       if (!ok) failed.push("tests (coverage run)");
       const lcov = existsSync(lcovFile) ? parseLcov(readFileSync(lcovFile, "utf8")) : new Map();
       const rows = coverageRows(mods, lcov);
-      const thresholdPath = join(ROOT, THRESHOLDS);
       let thresholds = existsSync(thresholdPath) ? JSON.parse(readFileSync(thresholdPath, "utf8")) : { modules: {} };
       if (opts.update && ok) {
         thresholds = ratchet(thresholds, rows);

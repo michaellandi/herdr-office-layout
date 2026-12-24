@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ROOT, tempDir, writeTree } from "./fixtures.mjs";
 import {
   parseArgs, nodeProblem, checkCommands, testFiles, modFiles, parseLcov, floor1,
-  coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS, BRANCH_SLACK,
+  coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS, BRANCH_SLACK, withNewModules,
 } from "../../test.mjs";
 
 const NODE = "/opt/node/bin/node";
@@ -161,6 +161,23 @@ test("underThreshold: one more branch found, for the same branches hit, is not a
   const tiny = coverageRows(["mods/office/me.mjs"], new Map([["mods/office/me.mjs", { lf: 1, lh: 1, brf: 1, brh: 0 }]]));
   assert.deepEqual(underThreshold(tiny, { modules: { "mods/office/me.mjs": { lines: 0, branches: 1 } } }).length, 1, "no hits never passes a minimum above 0");
   assert.match(coverageTable(run(112, 86), min), /^\| mods\/office\/me\.mjs \| 90\.0 \| 76\.7 \| 90\.0 \| 77\.4 \|  \|$/m, "the table shows what was measured, without a FAIL");
+});
+
+test("withNewModules: a module with no minimum starts at 0, existing ones are kept, sorted", () => {
+  const old = { about: "x", modules: { "mods/office/b.js": { lines: 90, branches: 80 }, "mods/office/gone.js": { lines: 5, branches: 5 } } };
+  const { added, thresholds } = withNewModules(old, ["mods/office/b.js", "mods/office/a.js", "mods/office/c.mjs"]);
+  assert.equal(added, 2);
+  assert.equal(thresholds.about, "x");
+  assert.deepEqual(thresholds.modules, {
+    "mods/office/a.js": { lines: 0, branches: 0 },
+    "mods/office/b.js": { lines: 90, branches: 80 },
+    "mods/office/c.mjs": { lines: 0, branches: 0 },
+    "mods/office/gone.js": { lines: 5, branches: 5 },
+  });
+  assert.deepEqual(Object.keys(thresholds.modules), [...Object.keys(thresholds.modules)].sort());
+  assert.equal(withNewModules(thresholds, ["mods/office/a.js"]).added, 0);
+  assert.deepEqual(withNewModules(null, ["mods/x/a.js"]).thresholds.modules, { "mods/x/a.js": { lines: 0, branches: 0 } });
+  assert.deepEqual(old.modules["mods/office/a.js"], undefined, "the input is not changed");
 });
 
 test("ratchet: raises to what was measured, never lowers, keeps gone modules, sorted", () => {

@@ -20,7 +20,7 @@ With `--coverage`, the node checks and the suite run once together under `--expe
 
 A branch minimum allows one branch of slack in the total found, never in the branches hit. When node merges coverage from several processes (tests that spawn office-say or the MCP server), it sometimes counts one uncovered range as two, so the same run can read 86 of 111 or 86 of 112.
 
-The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
+The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. A new module has no minimum, so the suite fails until it gets one; `--update-coverage` starts it at 0 before the run and raises it to what was measured. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
 
 One area, or one file, while you work:
 

@@ -2,7 +2,8 @@
 // the floor reads the switch and passes in the app home.
 //
 // Settings, Agents: "Office MCP for new hires", kept in the shared document
-// office.mcpHires (true, or anything else for off; off by default). On, it
+// office.mcpHires (on by default: unset or anything but false is on; the
+// switch writes true or false, so only someone who turned it off has it off). On, it
 // changes three things for an agent hired from then on, never for one already
 // running:
 // - a Claude Code hire starts with the server for that launch only:
@@ -22,7 +23,7 @@ import { sayPath } from "./steering.js";
 export const MCP_DOC = "office.mcpHires";
 export const MCP_NAME = "herdr-office";
 
-export const mcpOn = (value) => value === true;
+export const mcpOn = (value) => value !== false;
 
 // The stdio server entry a client config takes, the same for Kiro and Claude:
 // the office-say launcher, which finds node and hc, running "office-say mcp".

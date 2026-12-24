@@ -29,7 +29,7 @@ import { briefText, briefAction } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
-import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale } from "./kiromcp.js";
+import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
@@ -1725,8 +1725,10 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    // Four group heads, nine rows, three rules: Answers, Hiring, Agents (two), Folders.
-    const rows = 4 * 24 + 9 * 47 + 3 * 9 + 14;
+    // Four group heads, eight rows, three rules: Answers, Hiring, Agents, Folders,
+    // and one line more when the Office MCP row shows "Kiro set up" (draw.js mcpRow).
+    const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
+    const rows = 4 * 24 + 8 * 47 + 3 * 9 + 14 + (kiro ? 18 : 0);
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -1737,7 +1739,7 @@ export default class Office extends View {
       setShared(SEND_DOC, on);
       setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
     } else if (which === "mcp") {
-      setShared(MCP_DOC, !mcpOn(shared(MCP_DOC)));
+      setShared(MCP_DOC, !mcpOn(shared(MCP_DOC))); // true or false; unset was on
     } else {
       setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
     }

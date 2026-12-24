@@ -12,6 +12,7 @@
 
 import { LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, cleanLimit, cleanStart, cleanHireDefault, cleanTalkDefault } from "./permissions.js";
 import { storedStartPaths } from "./startpath.js";
+import { mcpOn } from "./mcp.js";
 
 export const SETTINGS_DOC = "office.settings";
 export const SETTINGS_V = 1;
@@ -44,7 +45,7 @@ export function settingsValue(read, grants) {
   const limit = cleanLimit(read(LIMIT_DOC));
   return {
     v: SETTINGS_V,
-    mcpHires: read("office.mcpHires") === true,
+    mcpHires: mcpOn(read("office.mcpHires")),
     send: read("office.send") === true,
     hireLimit: limit,
     hireStart: cleanStart(read(START_MAX_DOC), limit),

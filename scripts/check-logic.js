@@ -1032,7 +1032,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/steering.js");
   const { briefText } = await import("../mods/office/brief.js");
   assert.equal(MCP_DOC, "office.mcpHires");
-  assert.ok(!mcpOn(undefined) && !mcpOn("true") && mcpOn(true), "only true is on");
+  assert.ok(mcpOn(undefined) && mcpOn(null) && mcpOn(true), "on by default: unset is on, and true");
+  assert.ok(!mcpOn(false), "only an explicit false is off (the person turned it off)");
   const claude = { key: "claude", run: ["claude"] };
   const kiro = { key: "kiro", run: ["kiro-cli", "chat"] };
   const home = "/h/.config/herdr-app";
@@ -1107,7 +1108,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(fromSettings(null), null, "no document: the office is not running");
   assert.equal(fromSettings({ v: 99 }), null, "a newer layout of the document is not guessed at");
   const empty = settingsValue(() => undefined, null);
-  assert.deepEqual([empty.mcpHires, empty.hireLimit, empty.hireStart, empty.hireDefault, empty.talkDefault, empty.grants, empty.catalog.length], [false, 100, 3, "helpers", "family", null, 0], "the Settings defaults");
+  assert.deepEqual([settingsValue(() => false, null).mcpHires, settingsValue((n) => (n === "office.mcpHires" ? false : undefined), null).mcpHires], [false, false], "off only when turned off");
+  assert.deepEqual([empty.mcpHires, empty.hireLimit, empty.hireStart, empty.hireDefault, empty.talkDefault, empty.grants, empty.catalog.length], [true, 100, 3, "helpers", "family", null, 0], "the Settings defaults: Office MCP for new hires on");
 }
 
 // kiromcp.js: Kiro gets the office tools only from a global kiro-cli entry; the office asks kiro-cli and warns.
@@ -1135,6 +1137,11 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a remote space: this computer only");
   assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: [{ key: "kiro", installed: false }], remote: false, status: missing }), null, "no Kiro");
   for (const st of ["ok", "checking", "no-kiro", "error"]) assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: st } }), null, st);
+  // Settings: only "Kiro set up" in the Office MCP row's subtitle, and nothing otherwise.
+  assert.equal(K.kiroSettingsNote({ state: "ok" }, cat), "Kiro set up");
+  for (const st of [{ state: "missing" }, { state: "checking" }, { state: "no-kiro" }, { state: "error" }, null]) assert.equal(K.kiroSettingsNote(st, cat), null, JSON.stringify(st));
+  assert.equal(K.kiroSettingsNote({ state: "ok" }, [{ key: "kiro", installed: false }]), null, "no Kiro installed: nothing");
+  assert.equal(K.kiroSettingsNote({ state: "ok" }, null), null);
   assert.match(K.kiroStatusText({ state: "ok" }), /^Set up/);
   assert.match(K.kiroStatusText({ state: "missing" }), /^Not set up/);
   const add = K.kiroConfirmText("add", "/h/app");

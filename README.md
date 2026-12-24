@@ -124,14 +124,14 @@ Agents can use typed tools instead of a shell: `thread_list`, `thread_show`, `th
 
 The server works on this computer only: it talks to this computer's Herdr core, and the office gives the server to no hire on another machine. Agents on another machine use office-say there, and their Threads stay on that machine.
 
-- **Kiro**, once, for every session: **Set up** in Settings, Agents (or on the Hire screen, which warns when Office MCP for new hires is on and Kiro would not get the tools) shows and runs this command for you. By hand (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
+- **Kiro**, once, for every session: **Set up** on the Hire screen, which warns when Office MCP for new hires is on and Kiro would not get the tools, shows and runs this command for you. Once it is set up, Settings says so in the Office MCP row ("Kiro set up"), with a plain **Remove**. By hand (the scope is required: without it `mcp add` writes the current folder's `.kiro/settings/mcp.json`):
 
   ```sh
   kiro-cli mcp add --scope global --name herdr-office --command sh --args ~/.config/herdr-app/mods/office/office-say --args mcp
   ```
 
   The entry is global, so every kiro-cli session starts the server, also outside Herdr; there it offers no tools and stays quiet. **Remove** takes it out again. The first call asks for approval. Pick **Create allow rule**, scope **user**, then change the rule's `match` in `~/.kiro/settings/permissions.yaml` to `herdr-office/*` so all six tools are covered. In a `--no-interactive` run, pass `--trust-tools='@herdr-office/*'`.
-- **Claude Code**: turn on **Office MCP for new hires** in Settings, and a Claude hire starts with the server for that launch (`--mcp-config`) and its tools allowed. To start one yourself: `claude --mcp-config='{"mcpServers":{"herdr-office":{"command":"sh","args":["'"$HOME"'/.config/herdr-app/mods/office/office-say","mcp"]}}}' --allowedTools=mcp__herdr-office`.
+- **Claude Code**: with **Office MCP for new hires** (Settings, on by default), a Claude hire starts with the server for that launch (`--mcp-config`) and its tools allowed. To start one yourself: `claude --mcp-config='{"mcpServers":{"herdr-office":{"command":"sh","args":["'"$HOME"'/.config/herdr-app/mods/office/office-say","mcp"]}}}' --allowedTools=mcp__herdr-office`.
 
 ## Agent graphs
 
@@ -169,7 +169,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | New cards allow (`office.hireStart`) | Settings | 3 | the helpers a new card starts with, 1 up to the Helper limit; cards already set keep their number |
 | Default Hire (`office.hireDefault`) | Settings | helpers | Hire on a new card: `off` or `helpers`; cards already set keep their own |
 | Default Talk (`office.talkDefault`) | Settings | family | Talk on a new card: `off`, `family`, `space` or `all`; cards already set keep their own |
-| Office MCP for new hires (`office.mcpHires`) | Settings, Agents | off | a Claude Code hire starts with the office's Threads MCP server and its tools allowed, and gets the server's instructions instead of the typed hire brief; other hires' typed brief says to use the `thread_` tools when the agent has them; agents already running are not changed |
+| Office MCP for new hires (`office.mcpHires`) | Settings, Agents | on | a Claude Code hire starts with the office's Threads MCP server and its tools allowed, and gets the server's instructions instead of the typed hire brief; other hires' typed brief says to use the `thread_` tools when the agent has them; agents already running are not changed |
 | Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | Schedules (`office.schedules`) | ⏰ in the header | none | prompts sent to a desk at set times, while Herdr is open |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |

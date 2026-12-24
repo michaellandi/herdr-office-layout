@@ -11,13 +11,16 @@
 // What it can make stale, and why that is fine: within one turn a value is
 // read once, so a change Herdr makes during the turn is only seen in the next
 // one. Herdr changes its lists between turns (a turn is synchronous script
-// work), and a turn ends at its microtasks or after maxMs at the latest, so a
+// work), and a turn ends at its microtasks (or after maxMs at the latest), so a
 // reader is at most one turn behind, as it would be with any read at the start
 // of the turn. Changes the office makes itself are never stale: writing a
 // shared value forgets that value (forget), and running a command or hc
 // (which can start, end or label a terminal) forgets the lists (forgetLists).
 
-export const TURN_MS = 100;
+// The longest a turn lasts when its microtasks never run. A long synchronous
+// run (a tick over hundreds of terminals on a busy machine) stays one turn up
+// to this, instead of reading every list again partway through.
+export const TURN_MS = 1000;
 
 // { once, keyed, forget, forgetLists }. `now()` is the clock in ms; `later(fn)`
 // runs fn once the current turn is over (a microtask).

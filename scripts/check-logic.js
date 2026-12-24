@@ -364,12 +364,28 @@ import("../mods/office/people.js").then(({ withShells }) => {
   console.log("lookups ok");
 }
 
+// ps.js: the arguments of a row are split on first use, and the children map
+// is built once per table (the floor asks once per desk).
+{
+  const { parseProcessTable, descendantsOf } = await import("../mods/office/ps.js");
+  const text = ["  100     1  01:00:00 zsh -zsh", "  200   100  00:30 node node build.js --watch", "  300   200  00:05 npm npm test -- --run", "  400     1  00:01 sleep"].join("\n");
+  const t = parseProcessTable(text);
+  assert.deepEqual(t.get(300).argv, ["npm", "test", "--", "--run"]);
+  assert.deepEqual(t.get(400).argv, ["sleep"], "no arguments: the name");
+  assert.deepEqual(Object.keys(t.get(200)), ["pid", "ppid", "age", "name", "argv0", "argv"], "argv is still an own field");
+  const first = descendantsOf(t, [100]);
+  assert.deepEqual(first.map((r) => [r.pid, r.depth, r.argv[0]]), [[300, 1, "npm"], [200, 0, "node"]]);
+  assert.deepEqual(descendantsOf(t, [100]), first, "the same answer from the kept children map");
+  assert.deepEqual(descendantsOf(t, [200]).map((r) => r.pid), [300]);
+  console.log("process table ok");
+}
+
 // The once-per-turn cache (turncache.js): read once per turn, a new turn at
 // the turn's end (its microtasks) or after TURN_MS, and writes the office
 // makes itself never stale.
 {
   const { makeTurnCache, TURN_MS } = await import("../mods/office/turncache.js");
-  assert.equal(TURN_MS, 100);
+  assert.equal(TURN_MS, 1000);
   let clock = 1000;
   const ends = [];
   const c = makeTurnCache({ now: () => clock, later: (fn) => ends.push(fn) });
@@ -409,6 +425,16 @@ import("../mods/office/people.js").then(({ withShells }) => {
   c.keyed("termOf", build);
   assert.equal(builds, 2, "the Maps are rebuilt from the new lists");
   assert.equal(c.once("shared:office.other", () => "z"), "x");
+  // A turn token (source.js turnToken) is one object per turn, and a new one
+  // once the lists are forgotten, so what a view keeps under it goes too.
+  const tok1 = c.once("list:turn", () => ({}));
+  assert.equal(c.once("list:turn", () => ({})), tok1);
+  c.forgetLists((k) => k.startsWith("list:"));
+  assert.notEqual(c.once("list:turn", () => ({})), tok1);
+  ends.splice(0).forEach((f) => f());
+  const tok2 = c.once("list:turn", () => ({}));
+  ends.splice(0).forEach((f) => f());
+  assert.notEqual(c.once("list:turn", () => ({})), tok2, "a new turn, a new token");
   // Forgetting with no turn open is harmless.
   const d = makeTurnCache({ now: () => 0, later: () => {} });
   d.forget("x"); d.forgetLists();
@@ -429,6 +455,26 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual([...P.violations(list, grants, { desks, eff })], [...P.violations(list, grants, { desks })]);
   assert.deepEqual(P.labelPlan(list, grants, { desks, eff }), P.labelPlan(list, grants, { desks }));
   assert.ok(P.violations(list, grants, { desks, eff }).size > 0, "the extras are still flagged");
+  // treeState: the same switches, flags and budgets, worked out once.
+  const st = P.treeState(list, grants, { desks });
+  assert.deepEqual([...st.eff.entries()].map(([k, v]) => [k, v.perms]), [...eff.entries()].map(([k, v]) => [k, v.perms]));
+  assert.deepEqual([...st.violations], [...P.violations(list, grants, { desks })]);
+  assert.deepEqual(st.budgetOf("d"), P.treeBudget(list, grants, "d", { desks }));
+  assert.equal(st.budgetOf("d"), st.budgetOf("d"), "a desk's budget is worked out once and kept");
+  assert.deepEqual(st.budgetOf("nobody"), P.treeBudget(list, grants, "nobody", { desks }));
+  // Without card records the labels are taken at their word, as before.
+  assert.deepEqual([...P.treeState(list, undefined, { desks }).violations], [...P.violations(list, undefined, { desks })]);
+  assert.equal(P.treeState(null, grants).violations.size, 0);
+  // treeNotices only looks at a helper whose switches changed.
+  let asked = 0;
+  const eff2 = P.effectiveAll(list, grants, { desks });
+  const prev = P.treeNotices(new Map(), eff2).next;
+  const same = P.treeNotices(prev, eff2, new Set(), () => { asked++; return false; });
+  assert.deepEqual(same.list, []);
+  assert.equal(asked, 0, "nothing changed: no label is looked at");
+  const narrowed = { ...grants, d: P.recordFor(D, { hire: "off", max: 2, talk: "family" }) };
+  const changed = P.treeNotices(prev, P.effectiveAll(list, narrowed, { desks }), new Set(), () => { asked++; return false; });
+  assert.ok(changed.list.length > 0 && asked > 0, "a change is told, as before");
   console.log("shared switches ok");
 }
 

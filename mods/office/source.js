@@ -119,6 +119,10 @@ export const agents = () => cache.once(demoKey("list:agents"), () => (demoOn() ?
 export const spaces = () => cache.once(demoKey("list:spaces"), () => (demoOn() ? spacesNow() : herdr.spaces()));
 export const panes = () => cache.once(demoKey("list:panes"), () => (demoOn() ? demoPanes() : herdr.panes()));
 
+// An object that stands for the current turn (and changes when the lists are
+// forgotten): a view keeps what it worked out from the lists under it.
+export const turnToken = () => cache.once("list:turn", () => ({}));
+
 // A shared document, read once per turn: the Settings values are asked for
 // per terminal (readPerms, maxLimit, startMax, the defaults), several times a tick.
 export const sharedOnce = (name) => cache.once(`shared:${name}`, () => herdr.shared(name));

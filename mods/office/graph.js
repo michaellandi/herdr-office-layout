@@ -343,7 +343,9 @@ function graphData(view) {
   const deskSet = new Set(paneList.map((p) => p && p.terminal).filter(Boolean));
   let flagged = new Map();
   try {
-    flagged = violations(terms, g || undefined, { desks: deskSet });
+    // The floor's own result when this is the floor's view (worked out once a
+    // tick), else worked out here and kept a moment (main.js treeNow).
+    flagged = typeof view.treeNow === "function" ? view.treeNow().violations : violations(terms, g || undefined, { desks: deskSet });
   } catch {
     flagged = new Map();
   }

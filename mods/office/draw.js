@@ -2643,6 +2643,14 @@ const BACKDROP_H = 900;
 const VIEWSCREEN_PAD = 150;
 const VIEWSCREEN_RATIO = 5.5;
 
+// What decides the floor's scale: the pane's size, the look's arrangement,
+// the room and lounge sizes, and who sits where (each person's address and
+// status, by room). Not the time, so wandering does not search again.
+function scaleKey(view, model) {
+  const rooms = (model.groups || []).map((g) => `${g.id}:${(g.people || []).map((p) => `${p.address}/${p.status}/${(p.helpers || []).length}`).join(",")}`).join("|");
+  return [view.width, view.height, arrangement(), arcDepthNow(), hasArt("viewscreen") ? 1 : 0, view.themeId(), JSON.stringify(view.roomShares || {}), view.loungeW ?? "", view.loungeSeats ? view.loungeSeats.size : 0, rooms].join("~");
+}
+
 export function drawFloor(model, view) {
   // Layout works in unscaled units; the builders scale everything. At the
   // normal size K, unless the pane is too short for the office: then the
@@ -2660,9 +2668,14 @@ export function drawFloor(model, view) {
   // its pane, only the terminals grow.
   const room = view.height;
   const fits = (k) => { const sc = lay(k); return { sc, ok: sc.contentH * k <= room + 1 }; };
-  let k = K;
-  let best = fits(K);
-  if (!best.ok) {
+  // The search lays the floor out up to nine times; its answer depends only
+  // on what scaleKey covers, so it is kept until that changes and a frame
+  // lays out once.
+  const key = scaleKey(view, model);
+  const kept = view.scaleMemo && view.scaleMemo.key === key ? view.scaleMemo.k : null;
+  let k = kept ?? K;
+  let best = fits(k);
+  if (kept === null && !best.ok) {
     let lo = MIN_K;
     let hi = K;
     let found = null;
@@ -2673,6 +2686,7 @@ export function drawFloor(model, view) {
     }
     if (found) { k = found.k; best = found.t; } else { k = MIN_K; best = fits(MIN_K); }
   }
+  view.scaleMemo = { key, k };
   k = setScale(k);
   // The tokens below are named for the look they are drawn for (lookkey.js), and what each person
   // remembers of their last walk belongs to the old look: a switch starts them in place.

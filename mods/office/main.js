@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { K, setScale } from "./scale.js";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./demo-steps.js";
-import { agents, spaces, panes, terminals, demoOn, DEMO_READS, termOf, agentOf, paneOfTerminal, paneById, sharedOnce, setShared, run, hc } from "./source.js";
+import { agents, spaces, panes, terminals, demoOn, DEMO_READS, termOf, agentOf, paneOfTerminal, paneById, sharedOnce, setShared, run, hc, turnToken } from "./source.js";
 import { theme as appTheme } from "herdr";
 // pickFolder is read from here, so a Herdr without it still loads the mod.
 import * as herdrApi from "herdr";
@@ -40,7 +40,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, treeState, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -523,12 +523,22 @@ export default class Office extends View {
     cx.notify();
   }
 
-  // Everyone with a desk: agents and plain terminals.
+  // Everyone with a desk: agents and plain terminals, once per turn (asked
+  // for many times a tick).
   everyone() {
-    return withShells(agents(), panes(), spaces());
+    const tok = turnToken();
+    if (this.everyoneMemo && this.everyoneMemo.tok === tok) return this.everyoneMemo.list;
+    const list = withShells(agents(), panes(), spaces());
+    this.everyoneMemo = { tok, list };
+    return list;
   }
 
+  // Casts, seats and status times for everyone, brought up to date once per
+  // turn (peopleNow and the tick both ask).
   ensure() {
+    const tok = turnToken();
+    if (this.ensuredFor === tok) return;
+    this.ensuredFor = tok;
     const list = this.everyone();
     const addresses = list.map((a) => a.address).filter(Boolean);
     this.casts = assignCasts(addresses, this.casts || {});
@@ -550,8 +560,18 @@ export default class Office extends View {
     this.since = since;
   }
 
+  // Everyone on the floor, worked out once per turn: the tick asks several
+  // times (publish, the clocks, the working list, the blocked reader).
   peopleNow() {
     this.ensure();
+    const tok = turnToken();
+    if (this.peopleMemo && this.peopleMemo.tok === tok) return this.peopleMemo.list;
+    const list = this.buildPeopleNow();
+    this.peopleMemo = { tok, list };
+    return list;
+  }
+
+  buildPeopleNow() {
     return buildPeople({
       agents: this.everyone(),
       spaces: spaces(),
@@ -641,9 +661,19 @@ export default class Office extends View {
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
-    this.publish();
-    this.readBlocked(cx);
-    this.watchHelpers(cx);
+    // The heavy parts each run as a task of their own: Herdr's script budget
+    // is per task, and on a busy machine with hundreds of terminals the whole
+    // tick in one task ran past it (and an interrupted task leaves its view
+    // showing "could not be re-rendered").
+    cx.timer.after(1, (cx2) => {
+      this.publish();
+      this.readBlocked(cx2);
+      cx2.notify();
+    });
+    cx.timer.after(2, (cx2) => {
+      this.watchHelpers(cx2);
+      cx2.notify();
+    });
     if (this.ticks % 2 === 0) this.readCommands(cx);
     if (this.ticks % 15 === 0) {
       cx.spawn(async (cx2) => {
@@ -2649,6 +2679,8 @@ export default class Office extends View {
   // they have been renamed). Office-only, kept with the other looks.
   pickLook(address, index, cx) {
     this.casts = pickCast(this.casts, address, index);
+    this.ensuredFor = null;
+    this.peopleMemo = null;
     this.ensure();
     writeJson(CAST_STORE, this.casts);
     if (cx) cx.notify();
@@ -2678,12 +2710,22 @@ export default class Office extends View {
   // per draw. The demo floor, and a floor that has not seeded its record
   // yet, take the labels at their word.
   effective() {
+    return this.treeNow().eff;
+  }
+
+  // The tree's switches, flags and budgets (permissions.js treeState), worked
+  // out once: by the floor's tick (watchHelpers), else on first use and kept
+  // for a moment. Cards, the graph and the label writes all read this one
+  // result; a change on a card drops it (effMemo = null), so it is worked out
+  // again at once.
+  treeNow() {
     const now = Date.now();
-    if (this.effMemo && now - this.effMemo.at < 400) return this.effMemo.map;
+    const keep = this.role === "floor" ? 2500 : 1000;
+    if (this.effMemo && now - this.effMemo.at < keep) return this.effMemo.tree;
     const grants = demoOn() ? null : cardGrants();
-    const map = effectiveAll(terminals(), grants, { desks: this.deskSet() });
-    this.effMemo = { at: now, map };
-    return map;
+    const tree = treeState(terminals(), grants || undefined, { desks: this.deskSet() });
+    this.effMemo = { at: now, tree };
+    return tree;
   }
 
   // One terminal's switches settled against the card's record and, for a
@@ -2702,7 +2744,7 @@ export default class Office extends View {
   // The desk's budget for its card: how many agents are in use below it, at
   // any depth, of how many it may have, and how many are over.
   budgetOf(address) {
-    return treeBudget(terminals(), demoOn() ? null : cardGrants(), address, { desks: this.deskSet() });
+    return this.treeNow().budgetOf(address);
   }
 
   // Note the person's choice on the card: an agent's permissions, or (with
@@ -2719,6 +2761,7 @@ export default class Office extends View {
       ? recordFor(t, perms, old.allowed ? { allowed: true, ...(extra || {}) } : extra)
       : { ...old, created: t && t.created_ms != null ? t.created_ms : null, ...(extra || {}) };
     saveGrants(grants);
+    this.effMemo = null;
   }
 
   // A helper's card narrowed some of its switches: keep only those fields in
@@ -2730,6 +2773,7 @@ export default class Office extends View {
     const grants = { ...(cardGrants() || seedGrants(terminals())) };
     grants[address] = recordLimits(t, cardRecord(grants, t), limits);
     saveGrants(grants);
+    this.effMemo = null;
   }
 
   // The card's Hire / Talk switches. Records the choice, writes the labels
@@ -2864,9 +2908,10 @@ export default class Office extends View {
     const desks = this.deskSet();
     // The switches in force, worked out once for this tick: violations,
     // labelPlan and effective() (the cards, treeNotices) all read the same.
-    const eff = effectiveAll(list, grants || undefined, { desks });
-    this.effMemo = { at: Date.now(), map: eff };
-    this.violations = violations(list, grants || undefined, { desks, eff });
+    const tree = treeState(list, grants || undefined, { desks });
+    const eff = tree.eff;
+    this.effMemo = { at: Date.now(), tree };
+    this.violations = tree.violations;
     // Labels follow the tree: each helper's labels say what it may do now, so
     // an agent reading hc get $HC_TERMINAL_ID sees the truth. A few per tick,
     // and a failed write waits half a minute before it is tried again.

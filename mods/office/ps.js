@@ -33,9 +33,17 @@ export function parseProcessTable(text, { self = null } = {}) {
     // Split on whitespace and nothing cleverer, for the reason in the header: a
     // half-token cannot survive the allowlist, and a reassembled one might. The name
     // comes from `ucomm` instead, which has no arguments in it to be confused with.
+    // The table is the whole machine (a thousand rows or more) and only the
+    // rows below a desk are ever read, so the arguments are split on first use.
     const name = m[4];
-    const argv = m[5].trim() ? m[5].trim().split(/\s+/) : [name];
-    rows.set(pid, { pid, ppid, age: parseElapsed(m[3]), name, argv0: name, argv });
+    const rest = m[5];
+    let argv = null;
+    const row = { pid, ppid, age: parseElapsed(m[3]), name, argv0: name };
+    Object.defineProperty(row, "argv", {
+      enumerable: true,
+      get: () => (argv || (argv = rest.trim() ? rest.trim().split(/\s+/) : [name])),
+    });
+    rows.set(pid, row);
   }
   return rows;
 }
@@ -43,14 +51,24 @@ export function parseProcessTable(text, { self = null } = {}) {
 // Every process below `roots`, deepest first, so the innermost job is reached before
 // the shell that started it. `roots` are the pids herdr reported for one pane, and
 // that is what confines this to one desk's own subtree.
-export function descendantsOf(table, roots) {
-  if (!(table instanceof Map) || !table.size) return [];
-  const children = new Map();
+// Each table's children by parent, built once: the floor asks once per desk.
+const CHILDREN = new WeakMap();
+function childrenOf(table) {
+  let children = CHILDREN.get(table);
+  if (children) return children;
+  children = new Map();
   for (const row of table.values()) {
     const kin = children.get(row.ppid);
     if (kin) kin.push(row);
     else children.set(row.ppid, [row]);
   }
+  CHILDREN.set(table, children);
+  return children;
+}
+
+export function descendantsOf(table, roots) {
+  if (!(table instanceof Map) || !table.size) return [];
+  const children = childrenOf(table);
   const seen = new Set((Array.isArray(roots) ? roots : []).filter((pid) => Number.isInteger(pid)));
   let frontier = [...seen];
   const out = [];

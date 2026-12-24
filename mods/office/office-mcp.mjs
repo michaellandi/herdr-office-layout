@@ -172,11 +172,8 @@ function speaker(env) {
 function reportThreadOf(env) {
   const me = String(env.HC_TERMINAL_ID || "").trim();
   if (!me) return undefined;
-  try {
-    return reportThreadLabel(terminal(me)?.labels) || undefined;
-  } catch {
-    return undefined;
-  }
+  // terminal() is null for an unknown or unreachable terminal; it does not throw.
+  return reportThreadLabel(terminal(me)?.labels) || undefined;
 }
 
 function threadId(args, env) {

@@ -1242,7 +1242,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
     "office.secret": "not copied",
   };
   const v = settingsValue((n) => shared[n], { t1: { created: 1, hire: "helpers", max: 3, talk: "family", note: "dropped" }, t2: { created: 2, allowed: true } });
-  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "send", "startPaths", "talkDefault", "v"]);
+  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "names", "send", "startPaths", "talkDefault", "v"]);
   assert.deepEqual(v.catalog, [{ key: "kiro", name: "Kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true }], "only what a hire needs");
   assert.deepEqual(v.grants, { t1: { created: 1, hire: "helpers", talk: "family", max: 3 }, t2: { created: 2, allowed: true } });
   assert.ok(!JSON.stringify(v).includes("not copied"));

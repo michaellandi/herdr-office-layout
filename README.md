@@ -110,7 +110,7 @@ Agents can use typed tools instead of a shell. An MCP server that the launcher s
 
 - `thread_list`, `thread_show`, `thread_new`, `thread_say`, `thread_rename` and `thread_owner`: Threads, checked before anything is posted.
 - `office_me`: the agent's own Hire, helper limit, budget left and Talk, as its card shows them.
-- `helper_hire`, `helper_list` and `helper_done`: start, list and end its own helpers under the same rules as the card, each with a thread to report in.
+- `helper_hire`, `helper_list` and `helper_done`: start, list and end its own helpers under the same rules as the card. A coordinator's helpers all report in one team thread (`office_me` shows it) unless it passes `thread` to split the work; with `team: true`, a helper coordinates its part in a team thread of its own and posts one summary in its coordinator's.
 
 The server works on this computer only, and nothing is written into your projects.
 

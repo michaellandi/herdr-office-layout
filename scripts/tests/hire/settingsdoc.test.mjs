@@ -15,7 +15,7 @@ test("the document name is one hc accepts", () => {
 
 test("settingsValue with nothing set is the defaults", () => {
   const v = settingsValue(reader({}), null);
-  assert.deepEqual(v, { v: SETTINGS_V, mcpHires: true, send: false, hireLimit: 100, hireStart: 3, hireDefault: "helpers", talkDefault: "family", startPaths: {}, grants: null, catalog: [] });
+  assert.deepEqual(v, { v: SETTINGS_V, mcpHires: true, send: false, hireLimit: 100, hireStart: 3, hireDefault: "helpers", talkDefault: "family", startPaths: {}, grants: null, catalog: [], names: {} });
 });
 
 test("settingsValue: Office MCP for new hires is off only for exactly false; Answer for me is on only for exactly true", () => {
@@ -79,7 +79,7 @@ test("settingsValue is JSON safe and holds nothing outside its fields", () => {
   const v = settingsValue(reader({ "office.catalog": catalog, token: "should-not-appear" }), { t1: { created: 1, hire: "off" } });
   assert.deepEqual(JSON.parse(JSON.stringify(v)), v);
   assert.doesNotMatch(JSON.stringify(v), /should-not-appear/);
-  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "send", "startPaths", "talkDefault", "v"]);
+  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "names", "send", "startPaths", "talkDefault", "v"]);
 });
 
 test("fromSettings reads the document back, for the programs outside the app", () => {
@@ -114,4 +114,12 @@ test("fromSettings is forgiving about missing or bad fields", () => {
   assert.equal(fromSettings({ v: 1, grants: "x" }).grants, null);
   assert.equal(fromSettings({ v: 1, catalog: {} }).catalog.length, 0);
   assert.equal(fromSettings({ v: 1, talkDefault: "nobody" }).talkDefault, "family");
+});
+
+test("settingsValue: desk names as the floor shows them, cleaned, and read back", () => {
+  const v = settingsValue(reader({}), null, { t1: "  Ada  ", t2: "x".repeat(60), t3: "", t4: 7, t5: null });
+  assert.deepEqual(v.names, { t1: "Ada", t2: "x".repeat(40) }, "trimmed, cut to 40, empty and non-strings dropped");
+  assert.deepEqual(settingsValue(reader({}), null, "nope").names, {});
+  assert.deepEqual(fromSettings(v).names, { t1: "Ada", t2: "x".repeat(40) });
+  assert.deepEqual(fromSettings({ ...v, names: undefined }).names, {}, "a document from before names reads as none");
 });

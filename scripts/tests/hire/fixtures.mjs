@@ -38,7 +38,7 @@ export const catalog = [
 ];
 
 // office.settings as the floor writes it.
-export const settingsDoc = (shared = {}, grants = null) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
+export const settingsDoc = (shared = {}, grants = null, names = {}) => ({ value: settingsValue((n) => shared[n], grants, names), version: 1 });
 
 // A throwaway folder, removed by cleanup().
 export function scratch(prefix = "hol-hire-") {

@@ -594,7 +594,7 @@ test('one report thread per coordinator: team thread, inheritance, a split, and 
   assert.ok(l.threads.find((t) => t.id === team).report_thread);
   const { teamTopic } = await import('../mods/office/office-helpers.mjs');
   assert.equal(teamTopic('ada', 'x'), "ada's team");
-  assert.equal(teamTopic('', 'Look up three things.\nDetails'), 'Look up three things.', 'an unnamed coordinator: the first task\'s first line');
+  assert.equal(teamTopic(['', null, 't7'], 'Look up three things.\nDetails'), "t7's team", 'an unnamed coordinator: its address, not the task');
   // An explicit id still wins.
   assert.equal(data(await ada.call('thread_show', { id: side })).id, side);
   for (const c of opened) c.close();

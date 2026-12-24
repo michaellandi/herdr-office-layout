@@ -62,11 +62,24 @@ function local(st) {
 
 const HIRE_ARGS = ["name", "task", "agent", "thread", "team"];
 
-// A coordinator's team thread topic: "NAME's team", or, for an unnamed one,
-// the first line of the first task it hands out (80 characters at most).
-export const teamTopic = (name, task) => (String(name || "").trim()
-  ? `${String(name).trim()}'s team`
-  : String(task || "").split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 80) || "Team");
+// A coordinator's team thread topic: "NAME's team" for the first of `names`
+// that is set (the caller passes its floor name, hc name, tab name and
+// address, in that order). Only with none of them, "Team: " and the first few
+// words of the first task it hands out.
+export function teamTopic(names, task) {
+  const name = (Array.isArray(names) ? names : [names]).map((n) => String(n ?? "").replace(/\s+/g, " ").trim()).find(Boolean);
+  if (name) return `${name.slice(0, 40)}'s team`;
+  const words = String(task || "").split("\n")[0].trim().split(/\s+/).filter(Boolean);
+  return words.length ? `Team: ${words.slice(0, 6).join(" ")}${words.length > 6 ? " …" : ""}` : "Team";
+}
+
+// The names a caller's team thread may be named after, best first: its name on
+// the floor (office.settings names, for a desk), its hc name, its tab's name
+// (where is "space / tab"; a bare number is an unnamed tab), its address.
+export function callerNames(me, settings) {
+  const tab = String(me?.where || "").split(" / ")[1] || "";
+  return [settings?.names?.[me?.address], me?.name, /^\d*$/.test(tab.trim()) ? "" : tab, me?.address];
+}
 
 // A command as an absolute path: as given when it has a slash, else the first
 // executable file of that name in `path` (colon separated). Null when none.
@@ -190,7 +203,7 @@ export function helperHire(caller, args) {
       thread = own;
       threadFrom = "yours";
     } else {
-      thread = createThread({ topic: teamTopic(st.me.name, task), from: st.me.address, to: [] }).id;
+      thread = createThread({ topic: teamTopic(callerNames(st.me, st.settings), task), from: st.me.address, to: [] }).id;
       spawnSync(HC, ["label", st.me.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
       threadFrom = "made";
     }
@@ -206,7 +219,7 @@ export function helperHire(caller, args) {
   // summary in (office.report).
   let team = null;
   if (args.team === true) {
-    team = createThread({ topic: teamTopic(name, task), from: made.address, to: [] }).id;
+    team = createThread({ topic: teamTopic([name, made.address], task), from: made.address, to: [] }).id;
     spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${team}`, `${REPORT_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
   } else {
     spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });

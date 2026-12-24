@@ -37,7 +37,7 @@ export const TERMINALS = {
 };
 
 // office.settings as the floor mirrors it (settingsdoc.js), from shared values.
-export const settingsDoc = (shared = {}, grants = null) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
+export const settingsDoc = (shared = {}, grants = null, names = {}) => ({ value: settingsValue((n) => shared[n], grants, names), version: 1 });
 
 // An hc wrapper around fake-hc.mjs. FAKE_HC_MODE picks a misbehaviour:
 //   (unset)        pass through

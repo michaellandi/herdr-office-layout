@@ -2063,7 +2063,9 @@ export default class Office extends View {
   // keeps shared values in the app home, where they cannot see them.
   mirrorSettings() {
     if (demoOn() || this.settingsBusy) return;
-    const value = settingsValue((name) => shared(name), cardGrants());
+    // Each desk's floor name (pane name, else its cast name), for team thread topics.
+    const names = Object.fromEntries(this.peopleNow().map((person) => [person.address, person.name]));
+    const value = settingsValue((name) => shared(name), cardGrants(), names);
     const text = JSON.stringify(value);
     if (text === this.settingsSent) return;
     this.settingsBusy = true;

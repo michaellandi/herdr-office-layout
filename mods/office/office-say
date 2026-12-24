@@ -9,21 +9,43 @@
 # HC_BIN when hc is found off PATH.
 # Commands: see the top of office-say.mjs, or run: office-say help
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# The files need Node.js 16 or newer (NODE_MIN in remote.js; package.json here
+# makes them ES modules). A node that is older is passed over, so an old one
+# first on PATH does not hide a newer one in nvm.
+min=16
+old=
+ok() {
+  v=$("$1" --version 2>/dev/null </dev/null) || return 1
+  m=${v#v}
+  m=${m%%.*}
+  case $m in ''|*[!0-9]*) return 1 ;; esac
+  [ "$m" -ge "$min" ] && return 0
+  old=$v
+  return 1
+}
 # On another machine the office copies these files there and names the node it
 # found (one new enough, maybe outside PATH) in .node: that one comes first.
 n=
 if [ -f "$dir/.node" ]; then
-  n=$(head -n 1 "$dir/.node")
-  [ -x "$n" ] || n=
+  c=$(head -n 1 "$dir/.node")
+  [ -x "$c" ] && ok "$c" && n=$c
 fi
-[ -n "$n" ] || n=$(command -v node 2>/dev/null)
 if [ -z "$n" ]; then
+  c=$(command -v node 2>/dev/null)
+  [ -n "$c" ] && ok "$c" && n=$c
+fi
+if [ -z "$n" ]; then
+  # The last new enough one: nvm's folders sort oldest first.
   for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do
-    [ -x "$c" ] && n=$c
+    [ -x "$c" ] && ok "$c" && n=$c
   done
 fi
 if [ -z "$n" ]; then
-  echo "office-say: node not found (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  if [ -n "$old" ]; then
+    echo "office-say: needs Node.js $min or newer, found $old (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  else
+    echo "office-say: node not found (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  fi
   exit 127
 fi
 # Keep an HC_BIN the caller already set (tests use a stand-in). Otherwise find

@@ -3468,7 +3468,12 @@ console.log("exit ok");
   const os = await import("node:os");
   const path = await import("node:path");
   const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
   assert.deepEqual(RM.nodeVersion("v18.20.8\n"), [18, 20, 8]);
+  // The launcher passes over the same old nodes the floor warns about.
+  const launcherText = fs.readFileSync(new URL("../mods/office/office-say", import.meta.url), "utf8");
+  assert.equal(Number((launcherText.match(/^min=(\d+)$/m) || [])[1]), RM.NODE_MIN, "office-say's min is NODE_MIN");
+  assert.equal(JSON.parse(fs.readFileSync(new URL("../mods/office/package.json", import.meta.url), "utf8")).type, "module");
   assert.equal(RM.nodeVersion("bash: node: not found"), null);
   assert.equal(RM.nodeOk(`v${RM.NODE_MIN}.0.0`), true);
   assert.equal(RM.nodeOk(`v${RM.NODE_MIN - 1}.9.9`), false);
@@ -3515,6 +3520,23 @@ console.log("exit ok");
   const found = RM.parseProbe(run({}).stdout);
   assert.deepEqual(found.nodes.map((n) => n.version), ["v14.21.3", "v18.20.8"]);
   assert.deepEqual(RM.pickNode(found), { state: "ok", path: path.join(tmp, ".nvm/versions/node/v18.20.8/bin/node"), version: "v18.20.8" });
+  // The launcher: an old node first on PATH is passed over for a new enough one
+  // in nvm; with only old ones it says which it found and starts nothing.
+  const tmp2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-launch-")));
+  const oldBin = path.join(tmp2, "oldbin");
+  fs.mkdirSync(oldBin);
+  fs.writeFileSync(path.join(oldBin, "node"), "#!/bin/sh\necho v14.21.3\n", { mode: 0o755 });
+  const launcher = fileURLToPath(new URL("../mods/office/office-say", import.meta.url));
+  const only = spawnSync("sh", [launcher, "help"], { encoding: "utf8", env: { PATH: `${oldBin}:/usr/bin:/bin`, HOME: tmp2 } });
+  assert.equal(only.status, 127);
+  assert.match(only.stderr, /needs Node\.js 16 or newer, found v14\.21\.3/);
+  const good = path.join(tmp2, ".nvm/versions/node/v22.0.0/bin");
+  fs.mkdirSync(good, { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(good, "node"));
+  const passed = spawnSync("sh", [launcher, "help"], { encoding: "utf8", env: { PATH: `${oldBin}:/usr/bin:/bin`, HOME: tmp2 } });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.match(passed.stdout, /Threads/);
+  fs.rmSync(tmp2, { recursive: true, force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("remote node ok");
 }
@@ -3531,7 +3553,7 @@ console.log("exit ok");
   const { fileURLToPath } = await import("node:url");
   const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
   // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
-  const need = new Set(["office-say", "claude-resume", "mod.json"]);
+  const need = new Set(["office-say", "claude-resume", "mod.json", "package.json"]);
   const todo = ["office-say.mjs", "office-mcp.mjs", "hire-wait.mjs"];
   while (todo.length) {
     const f = todo.pop();
@@ -3568,7 +3590,7 @@ mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
   assert.deepEqual([...new Set(fs.readFileSync(`${tmp}/machines`, "utf8").trim().split("\n"))], ["studio"]);
   const inst = `${remote}${root}/1.4.0/mods/office`;
   for (const f of RM.REMOTE_FILES) assert.equal(fs.readFileSync(`${inst}/${f}`, "utf8"), fs.readFileSync(path.join(dir, f), "utf8"), f);
-  assert.equal(fs.readFileSync(`${inst}/package.json`, "utf8"), RM.PACKAGE_JSON.trim());
+  assert.equal(JSON.parse(fs.readFileSync(`${inst}/package.json`, "utf8")).type, "module");
   assert.equal(fs.readFileSync(`${inst}/.node`, "utf8").trim(), process.execPath);
   assert.equal(fs.readFileSync(`${remote}${root}/current`, "utf8").trim(), "1.4.0");
   assert.equal(fs.readFileSync(`${remote}${root}/1.4.0/.stamp`, "utf8").trim(), "1.4.0 abc");

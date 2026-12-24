@@ -8,8 +8,8 @@
 //
 // Node.js on the remote is a dependency the person installs; nothing is
 // shipped compiled. NODE_MIN is what the files below need: they run as ES
-// modules (the install adds a package.json with "type": "module", since a
-// Node before 22.7 reads a .js file as CommonJS without one) and use `||=`,
+// modules (package.json in mods/office says "type": "module", since a Node
+// before 22.7 reads a .js file as CommonJS without one) and use `||=`,
 // which Node 14 cannot parse. The MCP and office-say checks pass under Node
 // 15, 16 and 18 (OFFICE_NODE in scripts/check-mcp.js); 16 is the oldest
 // long-term release among them, so that is what the office asks for.
@@ -25,16 +25,14 @@ export const PROBE_MS = 10 * 60 * 1000;
 export const RETRY_MS = 2 * 60 * 1000;
 
 // Every file office-say, the MCP server and hire-wait.mjs load, plus the
-// launcher, the Claude wrapper and mod.json (the server's version). Kept in
-// step with their imports by check-logic.
+// launcher, the Claude wrapper, mod.json (the server's version) and
+// package.json (ES modules). Kept in step with their imports by check-logic.
 export const REMOTE_FILES = [
   "office-say", "office-say.mjs", "office-mcp.mjs", "office-core.mjs", "office-me.mjs", "office-helpers.mjs", "hire-wait.mjs",
   "threads.js", "steering.js", "settingsdoc.js", "permissions.js", "subtree.js", "startpath.js", "hire.js", "mcp.js", "resume.js",
-  "brief.js", "send.js", "helperorder.js", "theme.js", "claude-resume", "mod.json",
+  "brief.js", "send.js", "helperorder.js", "theme.js", "claude-resume", "mod.json", "package.json",
 ];
 
-// The package.json written beside them (see above).
-export const PACKAGE_JSON = '{"type":"module"}\n';
 // The file in the install that names the node the office found, so the
 // launcher uses that one even when the agent's shell has another (or none) on PATH.
 export const NODE_FILE = ".node";
@@ -149,7 +147,6 @@ export function installScript() {
     'w() { hc file write --on "$m" "$1" > /dev/null; }',
     'while [ $# -gt 1 ]; do w "$1" < "$2" || exit 1; shift 2; done',
     'printf "%s\\n" "$node" | w "$root/$ver/mods/office/.node" || exit 1',
-    `printf '%s' '${PACKAGE_JSON.trim()}' | w "$root/$ver/mods/office/package.json" || exit 1`,
     'printf "%s" "$launcher" | w "$root/office-say" || exit 1',
     'printf "%s\\n" "$stamp" | w "$root/$ver/.stamp" || exit 1',
     'printf "%s\\n" "$ver" | w "$root/current" || exit 1',

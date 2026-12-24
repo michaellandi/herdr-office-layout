@@ -12,6 +12,7 @@ import {
 } from "herdr";
 import { openCommand } from "./links.js";
 import { shownThread } from "./pick.js";
+import { dropdownAt } from "./dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
@@ -47,7 +48,7 @@ import { notices } from "./notices.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
+import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./schedule.js";
@@ -63,6 +64,8 @@ const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
+// The Team menu's height before the zoom: two rows of a name and a hint.
+const TEAM_H = 126;
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const GRANT_STORE = "office.grants.v1";
 // Ending extra helpers (enforce "end") starts only after the person's first
@@ -1945,14 +1948,36 @@ export default class Office extends View {
     });
   }
 
-  openDesks() {
-    openOverlay({ mod: "office", props: { role: "desks" }, kind: "popup", width: 280, frame: "none" });
+  // The rail's Team menu (drawTeam): + Hire and Standup, each closing it
+  // first. A dropdown: it opens below the Team button, its left edge at the
+  // button's and a small gap under it, over the terminal pane if need be;
+  // with no room below (a very short window) it opens above the button
+  // instead (dropdown.js). teamAt keeps the button's box from the press;
+  // without one (keyboard), it opens at the pointer.
+  teamAt(e) {
+    const b = e?.bounds;
+    if (b && [b.x, b.y, b.height].every(Number.isFinite)) { this.teamAnchor = { x: b.x, y: b.y, h: b.height }; return; }
+    const pos = e?.position;
+    const local = e?.local_position;
+    this.teamAnchor = pos && local ? { x: pos.x - local.x, y: pos.y - local.y, h: 24 * K } : null;
   }
 
-  pickDesk(address) {
-    run("agent.focus", { terminal: address });
-    const overlay = props()?.overlay;
-    if (overlay) closeOverlay(overlay);
+  openTeam() {
+    const height = Math.round(TEAM_H * K);
+    let room = null;
+    try { room = window.viewport_size().height; } catch { room = null; }
+    const at = dropdownAt(this.teamAnchor, height, room) || "pointer";
+    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 250, height, frame: "none", at });
+  }
+
+  teamHire(space) {
+    this.closePicker();
+    this.openHire(space);
+  }
+
+  teamStandup() {
+    this.closePicker();
+    this.openStandup();
   }
 
   pickSpace(id) {
@@ -4025,7 +4050,7 @@ export default class Office extends View {
     if (this.role === "access") return drawAccess(this);
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
-    if (this.role === "desks") return drawDesks(this);
+    if (this.role === "team") return drawTeam(this);
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);

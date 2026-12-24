@@ -20,7 +20,7 @@ import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
-import { withShells, personName } from "./people.js";
+import { personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
 import { splitLinks, openableUrl } from "./links.js";
@@ -43,12 +43,12 @@ function iconOf(program, size) {
   return program.tint ? svg(program.icon).size(size).text_color(C.soft) : image(program.icon).size(size);
 }
 
-// The look and the desks list, at the right of the header.
-function themeButton(view, compact) {
-  const label = compact ? "◐ ▾" : `◐ ${themeLabel(view.themeId())} ▾`;
-  return skinKey(h_flex().id("theme-switch").tooltip("Change the look").on_click((_e, cx) => view.openThemes(cx)), {},
-    (sk) => [skinText(sk, label, "xs", 600)],
-    (el) => el.px(8).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
+// The look menu, icon only like ⏰ and ⚙; the tooltip names the current look.
+function themeButton(view) {
+  const tip = `Look: ${themeLabel(view.themeId())}`;
+  return skinKey(h_flex().id("theme-switch").tooltip(tip).on_click((_e, cx) => view.openThemes(cx)), {},
+    (sk) => [skinText(sk, "◐", "sm", 600)],
+    (el) => el.px(7).h(24).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("sm")).text_color(C.soft).child("◐")));
 }
 
 // Settings, at the far right (after ◐ and ⏰): the office's behaviour switches
@@ -97,19 +97,12 @@ function viewButton(compact) {
       .when(!compact, (e2) => e2.child(div().text_size(ts("xs")).text_color(C.soft).child(label))));
 }
 
-function desksButton(view, tight) {
-  const n = withShells(agents(), panes(), spaces()).length;
-  const label = tight ? `${n} ▾` : `${n} desks ▾`;
-  return skinKey(h_flex().id("desks-switch").tooltip(`${n} desks: jump to one`).on_click(() => view.openDesks()), {},
-    (sk) => [skinText(sk, label, "xs", 600)],
-    (el) => el.px(8).h(24).gap(4).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(C.hover)).child(div().text_size(ts("xs")).text_color(C.soft).child(label)));
-}
-
-// Left: the title, the space button and the desks list. Right: Graph /
-// Office, ◐, ⏰ and ⚙ (Settings last). In a narrow window (view.width, from the header's own
-// size) the right keys drop their words first (their tooltips keep them),
-// then the title goes and the space name and desks label get shorter, so the
-// right group never runs off the window.
+// Left: the title and the space button. Right: Graph / Office, ◐, ⏰ and ⚙
+// (Settings last). In a narrow window (view.width, from the header's own
+// size) the Graph key drops its word first (its tooltip keeps it), then the
+// title goes and the space name gets shorter, so the right group never runs
+// off. Desks are on the floor, the filter finds terminals, and the graph
+// jumps across spaces, so the header has no desk list.
 export function drawHeader(view) {
   const os = osWindow();
   const mac = os?.platform === "macos" && !os?.fullscreen;
@@ -121,28 +114,26 @@ export function drawHeader(view) {
     .when(mac, (el) => el.pl(78))
     .child(h_flex().flex_1().min_w(0).gap(10).items_center().overflow_hidden()
       .when(!tight, (el) => el.child(div().flex_none().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE")))
-      .child(spaceButton(view, tight ? 12 : 20))
-      .child(desksButton(view, tight)))
+      .child(spaceButton(view, tight ? 12 : 20)))
     .child(h_flex().flex_none().gap(10).items_center()
       .child(viewButton(compact))
-      .child(themeButton(view, compact))
+      .child(themeButton(view))
       .child(schedulesButton(view))
       .child(settingsButton(view)))
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
-// One button, the shown space, opening a list of every space.
+// One button, the shown space's name, opening a list of every space.
 function spaceButton(view, max = 20) {
   const active = spaces().find((s) => s.active);
   const full = active?.name || "space";
   const name = truncate(full, max);
-  const more = ((n) => `${n > 1 ? n + " " : ""}▾`)(spaces().filter((s) => !archivedIds(shared("office.archive")).has(s.id)).length);
   // A long name is cut short, with the whole name on hover.
-  return skinKey(h_flex().id("space-switch").flex_none().when(name !== full, (el) => el.tooltip(full)).on_click(() => view.openSpaces()), { on: true, px: 10 },
-    (sk) => [skinText(sk, name, "xs", 700), skinText(sk, more, "xs", 500)],
+  return skinKey(h_flex().id("space-switch").flex_none().tooltip(name !== full ? `${full}: switch space` : "Switch space").on_click(() => view.openSpaces()), { on: true, px: 10 },
+    (sk) => [skinText(sk, name, "xs", 700), skinText(sk, "▾", "xs", 500)],
     (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child(more)));
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("▾")));
 }
 
 export function drawSpaces(view) {
@@ -381,33 +372,6 @@ function switchRow(view, which, label, hint, on) {
       .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
 }
 
-export function drawDesks(view) {
-  const all = withShells(agents(), panes(), spaces());
-  // The same names as on the floor: a renamed pane's name, else the cast name
-  // the office gave them (the floor shares its casts as office.cast).
-  const casts = shared("office.cast") || {};
-  const paneOf = new Map(panes().filter((p) => p && p.terminal).map((p) => [p.terminal, p]));
-  const rows = [];
-  for (const space of spaces()) {
-    const mine = all.filter((a) => a.space === space.id);
-    if (!mine.length) continue;
-    rows.push(div().id(`desks-head-${safeId(space.id)}`).px(10).pt(6).h(22).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(truncate(space.name || "space", 26)));
-    for (const a of mine) {
-      const st = statusOf(a.status);
-      const name = personName(a, paneOf.get(a.address), castByIndex(casts[a.address]));
-      rows.push(stop(h_flex().id(`pick-desk-${safeId(a.address)}`).h(28).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-        .bg(a.focused ? C.chip : "#00000000")
-        .hover((s) => s.bg(C.pick))
-        .on_click(() => view.pickDesk(a.address))
-        .child(div().size(7).rounded(4).bg(st.fg))
-        .child(div().flex_1().text_size(ts("sm")).font_weight(a.focused ? 700 : 500).text_color(C.ink).child(truncate(name, 20)))
-        .child(div().text_size(ts("xs")).text_color(C.dim).child(truncate(a.tab_name || (a.status === "shell" ? "shell" : ""), 16)))));
-    }
-  }
-  if (!rows.length) rows.push(div().p(10).text_size(ts("sm")).text_color(C.dim).child("No desks"));
-  return v_flex().id("office-desks").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line).children(rows);
-}
-
 function spaceChips() {
   const hidden = archivedIds(shared("office.archive"));
   const list = spaces().filter((s) => !hidden.has(s.id));
@@ -435,12 +399,26 @@ function windowButtons(os) {
   ]);
 }
 
-// Hire and Standup: plain buttons, or the frame's buttons in a framed theme.
+// The rail's buttons: plain, or the frame's buttons in a framed theme.
 function railButton(id, label, opts, action) {
   const sk = railSkin(opts);
   const base = div().id(id).px(10).h(24).flex().items_center().text_size(ts("sm")).font_weight(opts.go ? 700 : 600).cursor_pointer().on_click(() => action());
   if (!sk) return stop(base.rounded(6).bg(opts.go ? C.accent : C.chip).text_color(opts.go ? C.accentInk : C.ink).child(label));
   return stop(sk.style(base).text_color(sk.ink).when(sk.mono, (el) => el.font_family(MONO)).child(label).when(!!sk.corner, (el) => el.child(sk.corner)));
+}
+
+// The rail's Team menu: + Hire (a terminal or agent in the shown space) and
+// Standup (ask the idle desks what they are doing).
+export function drawTeam(view) {
+  const active = spaces().find((s) => s.active);
+  const row = (id, label, hint, color, action) => stop(v_flex().id(id).px(10).py(5).gap(1).rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => action())
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).child(label))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)));
+  return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
+    .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()));
 }
 
 export function drawRail(view) {
@@ -449,8 +427,7 @@ export function drawRail(view) {
   return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
     .child(div().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
     .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
-    .child(railButton("hire-btn", "+ Hire", { go: true }, () => view.openHire(active?.id || null)))
-    .child(railButton("standup-btn", "Standup", {}, () => view.openStandup()))
+    .child(railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e)))
     .child(threadsButton(view))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
@@ -1522,9 +1499,11 @@ function panelButtons() {
     const on = !panel.hidden && body.active === p.id;
     const sk = railSkin({ on });
     const ink = sk ? sk.ink : on ? C.ink : C.soft;
-    const base = h_flex().id(`panel-${p.id}`).h(24).px(8).gap(5).items_center().cursor_pointer();
+    // Icon only, like the header's ⏰ and ⚙; the tooltip names the panel.
+    // Lit while its panel shows: the frame's "on" look, else a brighter fill.
+    const base = h_flex().id(`panel-${p.id}`).h(24).w(30).justify_center().items_center().cursor_pointer();
     return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
-      .tooltip(on ? `Hide ${p.label}` : `Show ${p.label}`)
+      .tooltip(p.label)
       .on_click(() => {
         if (on) run("layout.hide", { id: "panel" });
         else {
@@ -1533,7 +1512,6 @@ function panelButtons() {
         }
       })
       .child(svg(p.icon).size(13).text_color(ink))
-      .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child(p.label))
       .when(!!sk?.corner, (el) => el.child(sk.corner)));
   }));
 }
@@ -2865,7 +2843,7 @@ export function drawFloor(model, view) {
       .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "room" && view.drag.row.ids.join("|") === edge.row.ids.join("|") ? "#e0a15a" : alpha(C.line, "66"))));
   }
   if (!model.all.length) {
-    world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. + Hire below starts one."));
+    world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. Team ▾ below, then + Hire, starts one."));
   }
 
   // Clicking empty floor puts the card away; people and desks stop the click.

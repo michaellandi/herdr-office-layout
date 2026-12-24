@@ -400,6 +400,7 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the start folder of its desk\'s space');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
   assert.deepEqual([data(c1).thread, data(c1).thread_from], [mine, 'the thread you passed'], 'the thread passed in');
+  assert.equal(data(c1).thread_made, false, 'thread_made, as before: no thread made');
   const joined = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'))[`office.thread.${mine}`].value;
   assert.ok(joined.members.includes(data(c1).address), 'the helper joins the passed thread');
   assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1', 'office.thread': mine }, 'its desk and report thread, never herdr.space (Herdr opens a tab for it, and the helper becomes a desk)');
@@ -556,12 +557,14 @@ test('one report thread per coordinator: team thread, inheritance, a split, and 
   // 3. Nothing passed and no report thread: one team thread, owned by ada, set as her office.thread.
   const h1 = data(await ada.call('helper_hire', { name: 'one', task: 'Look up A.' }));
   assert.match(h1.thread_from, /new team thread/);
+  assert.equal(h1.thread_made, true);
   const team = h1.thread;
   assert.deepEqual([doc(team).from, doc(team).topic], ['t1', "ada's team"]);
   assert.equal(labels().t1['office.thread'], team, 'the caller now reports in its team thread');
   // 2. The next hire reuses it.
   const h2 = data(await ada.call('helper_hire', { name: 'two', task: 'Look up B.' }));
   assert.deepEqual([h2.thread, h2.thread_from], [team, 'your report thread (office.thread)']);
+  assert.equal(h2.thread_made, false);
   assert.ok([h1.address, h2.address].every((a) => doc(team).members.includes(a) && labels()[a]['office.thread'] === team), 'each helper joins it and has it as office.thread');
   // 1. An explicit split.
   const side = data(await ada.call('thread_new', { topic: 'Side quest', text: 'x', kind: 'note' })).id;

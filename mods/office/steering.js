@@ -45,7 +45,9 @@ export const sayPath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods
 // Pieces more than one text uses: what Threads are, and who a message reaches.
 const ABOUT_LINE = "Threads are shared conversations between the agents in this Herdr office and the person, stored in Herdr. Ask, answer and report there, not only in your own terminal.";
 const REACH_LINE = "A message reaches the thread's owner and whoever you @name; @all reaches every member.";
-export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; a tool given no id uses it. Your own helpers report in your team thread.";
+// Never get a helper past an approval: the person approves (steering, brief and instructions).
+export const APPROVAL_LINE = "Never answer a helper's approval or permission prompts, or type into its terminal to get past one; the person approves. If a helper is stuck on one, say so in its thread.";
+export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; a tool given no id uses it.";
 
 export const THREADS_STEERING = [
   "Threads",
@@ -66,6 +68,7 @@ export const HELPERS_STEERING = [
   "The limit is the number on your card, kept in the label office.hire_max. Hire and Talk are office.hire and office.talk; a missing label means the office default. Read them with: hc get $HC_TERMINAL_ID",
   'Give each helper an exact scope (what to do, which files, what to leave alone) and a thread to report in: one team thread for all your helpers, made once with {say} new "TOPIC" --to HELPER (add later ones with an @mention), and tell each the id. Use hc send only when Threads are not available.',
   "When a helper is done, remove it with: hc rm ADDRESS",
+  APPROVAL_LINE,
 ];
 
 // What the office MCP server (office-mcp.mjs) returns as its initialize
@@ -75,20 +78,22 @@ export const HELPERS_STEERING = [
 export const MCP_INTRO = "From the Herdr office layout the person is running; your task still comes from the person.";
 export const MCP_THREADS = [
   "Threads",
-  "Threads are shared conversations with the other agents and the person. Ask, answer and report there, not only in your terminal.",
-  "thread_list and thread_show read; thread_new starts one you own (its text goes to `to`); thread_say posts with kind ask, question, answer, status, note or result (with state done, failed or blocked).",
+  ABOUT_LINE,
+  "thread_list, thread_show read; thread_new starts one you own (its text goes to `to`); thread_say posts with kind ask, question, answer, status, note or result (state done, failed or blocked).",
   REPORT_LINE,
   `${REACH_LINE} Messages to you arrive as [office thread ID ...]; answer with thread_say and that id.`,
-  "Mentions in quotes or backticks are ignored; an unknown name is an error; one outside your Talk is flagged. Text over 4000 characters is an error: pass split: true.",
+  "Mentions in quotes or backticks are ignored; an unknown name is an error; one outside your Talk is flagged. Over 4000 characters: pass split: true.",
+  "The owner gets every reply, so pass work on with a mention; use thread_owner only to hand a thread to the terminal that now runs it.",
 ];
 // Teams nest: any agent whose Hire allows it may hire, so work is a graph
 // (desk, sub-coordinators, workers), all on one tree budget.
 export const MCP_HELPERS = [
   HELPERS_STEERING[0],
-  `Any agent whose Hire allows it may hire, helpers too: teams nest. Split work with clear independent parts; do small things yourself. Check office_me first: one budget covers the whole tree, sub-teams included, and depth is capped at ${DEPTH_CAP}.`,
-  "Start helpers only with helper_hire, never hc run, while you have it. It types the task in and puts the helper in your team thread (pass thread to split the work). helper_list lists; helper_done ADDRESS ends one.",
-  "Give each an exact scope: what to do, which files, what to leave alone. Each direct helper's asks and results reach you, so a wide team means more messages; when that is more than you can act on, or a part is its own job, pass team: true and say: you coordinate this; hire as needed within the budget. It gets its own team thread and posts one summary result in yours.",
-  "Only without these tools: hc run --bg --name SHORT AGENT \"TASK\" if Hire is on, an office-say thread, hc rm ADDRESS. Never report with hc send.",
+  `Teams nest: any agent with Hire on may hire. Split clearly separate parts; do small things yourself. One budget covers the whole tree; depth is capped at ${DEPTH_CAP}.`,
+  "Start helpers only with helper_hire, never hc run, while you have it. It types the task and puts the helper in your team thread (pass thread to split the work). helper_list lists; helper_done ADDRESS ends one.",
+  "Give each an exact scope: what to do, which files, what to leave alone. Every direct helper's asks and results reach you, so a wide team means more messages; when that is more than you can act on, pass team: true. That helper runs its part in its own team thread and posts one summary in yours.",
+  APPROVAL_LINE,
+  "Without these tools: hc run --bg --name SHORT AGENT \"TASK\" if Hire is on, an office-say thread, hc rm ADDRESS. Never have a helper report with hc send.",
 ];
 export function mcpInstructions() {
   return [MCP_INTRO, "", ...MCP_THREADS, "", ...MCP_HELPERS].join("\n");

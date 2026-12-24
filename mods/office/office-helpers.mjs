@@ -227,6 +227,7 @@ export function helperHire(caller, args) {
     gets_server: plan.gets,
     thread,
     ...(team ? { team_thread: team } : {}),
+    thread_made: threadFrom === "made",
     thread_from: threadFrom === "given" ? "the thread you passed" : threadFrom === "yours" ? "your report thread (office.thread)" : "a new team thread you own; later hires use it too",
     task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),

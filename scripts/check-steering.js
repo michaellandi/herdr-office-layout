@@ -47,7 +47,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(!/[<>]/.test(text), `no < or > in the instructions: ${(text.match(/.{0,30}[<>].{0,30}/) || [""])[0]}`);
   for (const l of [...THREADS_STEERING, ...HELPERS_STEERING]) assert.ok(!/[<>]/.test(l), `no < or > in the steering: ${l}`);
   assert.equal(HELPERS_BRIEF, HELPERS_STEERING, "the brief's Helpers lines are steering.js's");
-  assert.ok(/Threads are shared conversations with the other agents and the person/.test(text), "what Threads are");
+  assert.ok(text.includes(THREADS_STEERING[1]), "what Threads are: the shared line, word for word");
+  assert.ok(/use thread_owner only to hand a thread/.test(text), "the instructions name thread_owner");
+  assert.ok(text.includes("Never have a helper report with hc send"), "helpers report in Threads, not hc send");
   assert.ok(THREADS_STEERING.some((l) => l.startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member.")), "the shared reach line");
   // One report thread per coordinator: the instructions, the brief and the skill say so.
   const { REPORT_LINE, reportThreadLine } = await import("../mods/office/steering.js");
@@ -66,12 +68,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   // A graph, not a flat hierarchy: any agent may hire, one budget, a depth cap, sub-teams with team: true,
   // and the cost of a wide team, with no fixed number of helpers.
   const { DEPTH_CAP } = await import("../mods/office/subtree.js");
-  assert.ok(/Any agent whose Hire allows it may hire, helpers too: teams nest/.test(text), "helpers may coordinate");
-  assert.ok(/Split work with clear independent parts; do small things yourself/.test(text));
-  assert.ok(/one budget covers the whole tree, sub-teams included/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
-  assert.ok(/pass team: true/.test(text) && /you coordinate this; hire as needed within the budget/.test(text) && /one summary result in yours/.test(text), "the sub-team step");
-  assert.ok(/a wide team means more messages/.test(text) && /more than you can act on/.test(text), "the cost of a wide team");
+  assert.ok(/Teams nest: any agent with Hire on may hire/.test(text), "helpers may coordinate");
+  assert.ok(/Split clearly separate parts; do small things yourself/.test(text));
+  assert.ok(/One budget covers the whole tree/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
+  assert.ok(/pass team: true/.test(text) && /its own team thread/.test(text) && /one summary in yours/.test(text), "the sub-team step");
+  assert.ok(/Every direct helper's asks and results reach you, so a wide team means more messages/.test(text) && /more than you can act on/.test(text), "the cost of a wide team");
   assert.ok(!/at most|about \d+ direct|\b4 direct/.test(text), "no fixed number of helpers");
+  // Never get a helper past an approval: the instructions and the brief's Helpers lines say so.
+  const { APPROVAL_LINE } = await import("../mods/office/steering.js");
+  assert.equal(APPROVAL_LINE, "Never answer a helper's approval or permission prompts, or type into its terminal to get past one; the person approves. If a helper is stuck on one, say so in its thread.");
+  assert.ok(text.includes(APPROVAL_LINE) && HELPERS_STEERING.includes(APPROVAL_LINE), "in the instructions and the brief");
   assert.ok(!/status only if/.test(text) && !THREADS_STEERING.some((l) => /status only if/.test(l)), "status is posted freely");
   assert.ok(/puts the helper in your team thread/.test(text) && /pass thread to split the work/.test(text), "the instructions: helper_hire's team thread");
   assert.ok(/Start helpers only with helper_hire, never hc run, while you have it/.test(text), "helper_hire is the rule, hc run only without the tools");

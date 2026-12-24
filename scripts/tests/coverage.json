@@ -10,8 +10,8 @@
       "branches": 88.2
     },
     "mods/office/archive.js": {
-      "lines": 99.4,
-      "branches": 88.5
+      "lines": 100,
+      "branches": 97.2
     },
     "mods/office/ask.js": {
       "lines": 100,
@@ -19,7 +19,7 @@
     },
     "mods/office/brief.js": {
       "lines": 100,
-      "branches": 92.5
+      "branches": 100
     },
     "mods/office/chatter.js": {
       "lines": 92.3,
@@ -31,7 +31,7 @@
     },
     "mods/office/demo-steps.js": {
       "lines": 100,
-      "branches": 94.4
+      "branches": 100
     },
     "mods/office/dirt.js": {
       "lines": 89.8,
@@ -54,8 +54,8 @@
       "branches": 94.4
     },
     "mods/office/graph-layout.js": {
-      "lines": 99.6,
-      "branches": 82.5
+      "lines": 100,
+      "branches": 99.2
     },
     "mods/office/graph.js": {
       "lines": 0,
@@ -75,23 +75,23 @@
     },
     "mods/office/hire.js": {
       "lines": 100,
-      "branches": 86.9
+      "branches": 100
     },
     "mods/office/identity.js": {
-      "lines": 89.7,
-      "branches": 66.6
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/installs.js": {
       "lines": 100,
       "branches": 80
     },
     "mods/office/kiromcp.js": {
-      "lines": 96.6,
-      "branches": 90.6
+      "lines": 100,
+      "branches": 98.4
     },
     "mods/office/labels.js": {
       "lines": 100,
-      "branches": 75.4
+      "branches": 98.2
     },
     "mods/office/links.js": {
       "lines": 97,
@@ -107,35 +107,35 @@
     },
     "mods/office/mcp.js": {
       "lines": 100,
-      "branches": 86.9
+      "branches": 100
     },
     "mods/office/notices.js": {
       "lines": 88.5,
       "branches": 66.6
     },
     "mods/office/office-core.mjs": {
-      "lines": 95,
-      "branches": 54.2
+      "lines": 98.8,
+      "branches": 95.8
     },
     "mods/office/office-helpers.mjs": {
-      "lines": 22.3,
-      "branches": 100
+      "lines": 99.6,
+      "branches": 87.7
     },
     "mods/office/office-mcp.mjs": {
-      "lines": 65.9,
-      "branches": 52
+      "lines": 98.6,
+      "branches": 93.4
     },
     "mods/office/office-me.mjs": {
-      "lines": 31.1,
-      "branches": 100
+      "lines": 98.2,
+      "branches": 77.4
     },
     "mods/office/office-say.mjs": {
-      "lines": 90.8,
-      "branches": 64.3
+      "lines": 100,
+      "branches": 92.9
     },
     "mods/office/panzoom.js": {
       "lines": 100,
-      "branches": 95.4
+      "branches": 100
     },
     "mods/office/people.js": {
       "lines": 83.9,
@@ -143,7 +143,7 @@
     },
     "mods/office/permissions.js": {
       "lines": 100,
-      "branches": 89.2
+      "branches": 97.9
     },
     "mods/office/pick.js": {
       "lines": 100,
@@ -171,7 +171,7 @@
     },
     "mods/office/resume.js": {
       "lines": 100,
-      "branches": 91.6
+      "branches": 96.2
     },
     "mods/office/rooms.js": {
       "lines": 94.7,
@@ -186,8 +186,8 @@
       "branches": 0
     },
     "mods/office/schedule.js": {
-      "lines": 99.6,
-      "branches": 87
+      "lines": 99.8,
+      "branches": 98.6
     },
     "mods/office/screens.js": {
       "lines": 0,
@@ -207,7 +207,7 @@
     },
     "mods/office/settingsdoc.js": {
       "lines": 100,
-      "branches": 87.8
+      "branches": 100
     },
     "mods/office/source.js": {
       "lines": 0,
@@ -219,31 +219,31 @@
     },
     "mods/office/startpath.js": {
       "lines": 100,
-      "branches": 89.5
+      "branches": 99.2
     },
     "mods/office/steering.js": {
-      "lines": 99.4,
-      "branches": 81.6
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/subtree.js": {
       "lines": 100,
-      "branches": 91.9
+      "branches": 92.3
     },
     "mods/office/text.js": {
-      "lines": 79.6,
-      "branches": 66.6
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/theme.js": {
-      "lines": 98.5,
-      "branches": 91.2
+      "lines": 100,
+      "branches": 97
     },
     "mods/office/threads.js": {
       "lines": 99.7,
-      "branches": 90.1
+      "branches": 97.8
     },
     "mods/office/view.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/wander.js": {
       "lines": 89,
@@ -251,7 +251,7 @@
     },
     "mods/office/winsize.js": {
       "lines": 100,
-      "branches": 86.9
+      "branches": 100
     },
     "mods/office/working.js": {
       "lines": 100,

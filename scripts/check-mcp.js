@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 import { mcpInstructions } from '../mods/office/steering.js';
 import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
 import { hirePlan } from '../mods/office/hire.js';
-import { settingsValue, DOC_NAME } from '../mods/office/settingsdoc.js';
+import { settingsValue, machineSettings, DOC_NAME } from '../mods/office/settingsdoc.js';
 
 // office.settings as the floor writes it (mirrorSettings), from the shared values it would read.
 const settingsDoc = (shared, grants) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
@@ -352,6 +352,34 @@ test('office_me: the same switches and budget as the card (effectiveAll, treeBud
   assert.ok(!('unknown' in me) && !('unknown' in dm), 'labelled terminals have no such note');
   assert.equal(readFileSync(`${own}/docs.json`, 'utf8'), before, 'no document written');
   assert.ok(!existsSync(`${own}/labels.json`) && !existsSync(`${own}/sent.log`), 'no label written, nothing sent');
+  rmSync(own, { recursive: true, force: true });
+});
+
+test('on another machine: its own office.settings (machineSettings) and bare addresses', async () => {
+  // The Mac's card records: studio/t1 (a desk on studio) and its own t1, a different desk.
+  const own = mkdtempSync(`${tmpdir()}/office-remote-`);
+  const grants = { 'studio/t1': { created: 1, hire: 'helpers', max: 2, talk: 'family' }, t1: { created: 1, hire: 'helpers', max: 7, talk: 'all' } };
+  const shared = { 'office.startPaths': { default: '/Users/ada/work', spaces: { 'studio/sp1': '/home/ada/proj', sp9: '/Users/ada/x' } } };
+  const catalog = [{ key: 'kiro', name: 'Kiro', run: ['kiro-cli'], installed: true }];
+  const value = machineSettings(settingsValue((n) => shared[n], grants), 'studio', catalog);
+  assert.deepEqual(value.grants, { t1: grants['studio/t1'] }, 'only that machine\'s records, without the machine');
+  assert.deepEqual(value.startPaths, { spaces: { sp1: '/home/ada/proj' } }, 'no default: that is a folder on this computer');
+  assert.deepEqual(value.catalog.map((a) => a.key), ['kiro']);
+  // As studio's own core sees it: bare addresses.
+  const tree = {
+    t1: { name: 'bo', labels: { 'office.root': 't1', 'herdr.space': 'sp1' }, created: 1, where: 'studio-room / 1' },
+    t2: { name: 'cy', parent: 't1', labels: { 'office.root': 't1' }, created: 2, where: 'studio-room / 1' },
+  };
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': { value, version: 1 } }));
+  const c = client('t2', { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree) });
+  const me = data(await c.call('office_me', {}));
+  c.close();
+  assert.equal(me.machine, 'studio');
+  assert.equal(me.address, 't2');
+  assert.deepEqual(me.desk, { address: 't1', name: 'bo', you: false });
+  assert.equal(me.hire.limit, 2, 'studio/t1\'s card, not this computer\'s t1');
+  assert.equal(me.talk.switch, 'family');
+  assert.deepEqual([me.tree_budget.used, me.tree_budget.left], [1, 1]);
   rmSync(own, { recursive: true, force: true });
 });
 

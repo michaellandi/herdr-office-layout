@@ -31,7 +31,7 @@ import { briefText, briefAction } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./update.js";
 import { hirePlan } from "./hire.js";
-import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
+import { SETTINGS_DOC, settingsValue, machineSettings } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
 import { descendants } from "./subtree.js";
@@ -46,7 +46,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
-import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
+import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -2271,6 +2271,18 @@ export default class Office extends View {
       } else if (st && st.node && st.node.state === "ok" && this.installDue(st, now)) {
         this.remoteBusy.add(name);
         this.installRemote(name, st).finally(() => this.remoteBusy.delete(name));
+      } else if (st && st.install && st.install.state === "ok") {
+        // Installed: the agents that machine has (for helper_hire there), then its settings.
+        if (!st.catalogAt || now - st.catalogAt > PROBE_MS) {
+          this.remoteBusy.add(name);
+          knownAgents({ on: name })
+            .then((list) => { if (Array.isArray(list)) this.setRemote(name, { catalog: list, catalogAt: Date.now() }); })
+            .catch(() => this.setRemote(name, { catalogAt: Date.now() }))
+            .finally(() => this.remoteBusy.delete(name));
+        } else if (this.mirrorDue(name, st)) {
+          this.remoteBusy.add(name);
+          this.mirrorRemote(name).finally(() => this.remoteBusy.delete(name));
+        }
       }
     }
   }
@@ -2283,6 +2295,50 @@ export default class Office extends View {
       this.setRemote(name, { node, home: probe.home, data: probe.data, wasReady: true });
     } catch (e) {
       this.setRemote(name, { node: { state: "error", note: String((e && e.message) || e).slice(0, 120), at: Date.now() }, wasReady: true });
+    }
+  }
+
+  // One request to a core: this computer's, or a machine's with `on` in params.
+  async coreCall(method, params) {
+    const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+    const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "office-core", line], { timeout: 8000 });
+    for (const row of String(r.stdout || "").split("\n")) {
+      try {
+        const msg = JSON.parse(row);
+        if (msg && msg.id === 1) return msg;
+      } catch {
+        /* not a reply line */
+      }
+    }
+    return null;
+  }
+
+  // office.settings in a machine's own core, with only what that machine
+  // needs (settingsdoc.js machineSettings): written when it changes, and again
+  // after each probe (the core may have been reset).
+  remoteSettings(name) {
+    const st = (shared(REMOTES_DOC) || {})[name] || {};
+    const names = Object.fromEntries(this.peopleNow().map((person) => [person.address, person.name]));
+    return machineSettings(settingsValue((n) => shared(n), cardGrants(), names), name, st.catalog || []);
+  }
+
+  mirrorDue(name, st) {
+    this.remoteSent = this.remoteSent || {};
+    const sent = this.remoteSent[name];
+    if (!sent || (st.node && sent.at < st.node.at)) return true;
+    return sent.text !== JSON.stringify(this.remoteSettings(name));
+  }
+
+  async mirrorRemote(name) {
+    const value = this.remoteSettings(name);
+    for (let i = 0; i < 3; i += 1) {
+      const got = await this.coreCall("doc.get", { name: SETTINGS_DOC, on: name });
+      if (!got || got.error) return;
+      const set = await this.coreCall("doc.set", { name: SETTINGS_DOC, on: name, value, version: got.result?.version ?? 0 });
+      if (set && !set.error) {
+        this.remoteSent[name] = { text: JSON.stringify(value), at: Date.now() };
+        return;
+      }
     }
   }
 

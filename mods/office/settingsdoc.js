@@ -91,6 +91,32 @@ export function fromSettings(value) {
     catalog: Array.isArray(value.catalog) ? value.catalog : [],
     names: cleanNames(value.names),
     talkDefault: cleanTalkDefault(value.talkDefault),
+    machine: typeof value.machine === "string" && value.machine ? value.machine : null,
     get: (name) => docs[name],
+  };
+}
+
+// The document for another machine's core (the floor mirrors it there with
+// doc.set "on"): the same switches and numbers, but only that machine's own
+// card records, desk names and space start folders, with its machine prefix taken off,
+// since its programs see bare addresses ("t1", not "studio/t1"); no default
+// start folder (that one is a folder on this computer); and the agents that
+// machine has (`catalog`, from knownAgents on it). `machine` names it, so
+// office_me can say where the agent is.
+export function machineSettings(value, machine, catalog) {
+  const pre = `${machine}/`;
+  const strip = (obj) => {
+    const out = {};
+    for (const [k, v] of Object.entries(obj && typeof obj === "object" ? obj : {})) if (k.startsWith(pre) && k.length > pre.length) out[k.slice(pre.length)] = v;
+    return out;
+  };
+  const spaces = strip(value && value.startPaths && value.startPaths.spaces);
+  return {
+    ...value,
+    machine: String(machine),
+    startPaths: Object.keys(spaces).length ? { spaces } : {},
+    grants: value && value.grants ? strip(value.grants) : null,
+    names: strip(value && value.names),
+    catalog: cleanCatalog(catalog),
   };
 }

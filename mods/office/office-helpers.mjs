@@ -15,7 +15,8 @@ import { threadDoc, readThread, rememberName, validId } from "./threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
-import { sayPath } from "./steering.js";
+import { sayPath, THREAD_LABEL, REPORT_LABEL } from "./steering.js";
+import { DEPTH_CAP } from "./subtree.js";
 import { LABEL, ownForm } from "./permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
@@ -59,7 +60,26 @@ function local(st) {
   }
 }
 
-const HIRE_ARGS = ["name", "task", "agent", "thread"];
+const HIRE_ARGS = ["name", "task", "agent", "thread", "team"];
+
+// A coordinator's team thread topic: "NAME's team" for the first of `names`
+// that is set (the caller passes its floor name, hc name, tab name and
+// address, in that order). Only with none of them, "Team: " and the first few
+// words of the first task it hands out.
+export function teamTopic(names, task) {
+  const name = (Array.isArray(names) ? names : [names]).map((n) => String(n ?? "").replace(/\s+/g, " ").trim()).find(Boolean);
+  if (name) return `${name.slice(0, 40)}'s team`;
+  const words = String(task || "").split("\n")[0].trim().split(/\s+/).filter(Boolean);
+  return words.length ? `Team: ${words.slice(0, 6).join(" ")}${words.length > 6 ? " …" : ""}` : "Team";
+}
+
+// The names a caller's team thread may be named after, best first: its name on
+// the floor (office.settings names, for a desk), its hc name, its tab's name
+// (where is "space / tab"; a bare number is an unnamed tab), its address.
+export function callerNames(me, settings) {
+  const tab = String(me?.where || "").split(" / ")[1] || "";
+  return [settings?.names?.[me?.address], me?.name, /^\d*$/.test(tab.trim()) ? "" : tab, me?.address];
+}
 
 // A command as an absolute path: as given when it has a slash, else the first
 // executable file of that name in `path` (colon separated). Null when none.
@@ -84,11 +104,13 @@ export function resolveCommand(cmd, path) {
 // The last line of every hired helper's task: where and how to report, so the
 // caller never writes it. Both ways, since a Kiro helper may have the tools
 // from a global entry the office cannot see.
-export const reportLine = (say, id) =>
-  `Report in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
+export const reportLine = (say, id, summary = false) =>
+  `${summary ? "Post one summary" : "Report"} in thread ${id}: thread_say with id ${id} (a result with state done when finished), or, if you have no herdr-office thread_ tools, ${say} say ${id} result "TEXT" --state done (use - as the text for long reports).`;
 
-// A thread topic for a helper: its name and the task's first line, 80 at most.
-export const helperTopic = (name, task) => `${name}: ${String(task).split("\n")[0].trim()}`.replace(/\s+/g, " ").slice(0, 80).trim();
+// For a sub-coordinator (team: true), ahead of where it reports.
+export const teamLine = (team) =>
+  `You coordinate this part: hire helpers as needed within the budget (helper_hire puts them in your team thread ${team}, where they report to you), then post one summary for your coordinator.`;
+
 
 function spaceOf(st, address) {
   let cur = address;
@@ -108,12 +130,17 @@ export function helperHire(caller, args) {
   const task = typeof args.task === "string" ? args.task.trim() : "";
   if (!NAME.test(name)) throw fail("name must be 1 to 32 of a-z, 0-9, - and _ (a short handle, such as fix-login)", "bad_input");
   if (!task) throw fail("task is empty: say what the helper should do, which files, and what to leave alone", "bad_input");
-  // A thread the caller names must exist; else one is made once the helper runs.
+  // A thread the caller names must exist; else the caller's report thread, else its team thread is made.
   if (args.thread !== undefined && (typeof args.thread !== "string" || !validId(args.thread) || !loadThread(args.thread))) {
-    throw fail(`no thread ${args.thread}: pass the id of an existing thread, or leave thread out and one is made`, "unknown_thread");
+    throw fail(`no thread ${args.thread}: pass the id of an existing thread, or leave thread out for your team thread`, "unknown_thread");
   }
+  if (args.team !== undefined && typeof args.team !== "boolean") throw fail("team is true or false", "bad_input");
   const st = treeState(caller);
   local(st);
+  // Depth is capped (subtree.js DEPTH_CAP): a helper deeper than that is over the budget whatever the limit.
+  if (st.e && st.e.depth + 1 > DEPTH_CAP) {
+    throw fail(`a helper here would be ${st.e.depth + 1} levels below your desk, and the office allows ${DEPTH_CAP}; do this part yourself, or ask your coordinator to split it higher up`, "depth_cap", { depth: st.e.depth + 1, cap: DEPTH_CAP });
+  }
   if (!st.settings) throw fail(`${NOT_OPEN}. Hiring needs the office's agent list and settings: open the office, or use hc run`, "office_closed");
   hireCheck(st);
   const sibling = st.full.find((t) => t.name === name && st.eff.get(t.address)?.parent === st.me.address);
@@ -164,28 +191,42 @@ export function helperHire(caller, args) {
   // Not herdr.space: Herdr opens a tab for a terminal labelled with a space, which
   // would make the helper a desk. Its space is found through its parent instead.
   spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
-  // Its thread: the one the caller passed (the helper joins it), else a new one the caller owns.
+  // Its thread, in this order: the one passed; the caller's own report thread
+  // (office.thread: the one it reports in, or its team thread); else one team
+  // thread made now, owned by the caller and set as its office.thread, so every
+  // later hire (and the helpers' own hires) land in the same place.
   let thread = args.thread;
-  if (thread) {
-    update(threadDoc(thread), (v) => {
-      const t = readThread(v);
-      if (t && !t.members.includes(made.address)) t.members.push(made.address);
-      if (t) rememberName(t, made.address, name, true);
-      return t || v;
-    });
+  let threadFrom = "given";
+  if (!thread) {
+    const own = st.label(st.me, THREAD_LABEL);
+    if (own && validId(own) && loadThread(own)) {
+      thread = own;
+      threadFrom = "yours";
+    } else {
+      thread = createThread({ topic: teamTopic(callerNames(st.me, st.settings), task), from: st.me.address, to: [] }).id;
+      spawnSync(HC, ["label", st.me.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+      threadFrom = "made";
+    }
+  }
+  update(threadDoc(thread), (v) => {
+    const t = readThread(v);
+    if (t && !t.members.includes(made.address)) t.members.push(made.address);
+    if (t) rememberName(t, made.address, name, true);
+    return t || v;
+  });
+  // team: true makes it a sub-coordinator: a team thread of its own, which it
+  // owns and its helpers go to (office.thread), and this thread to post its one
+  // summary in (office.report).
+  let team = null;
+  if (args.team === true) {
+    team = createThread({ topic: teamTopic([name, made.address], task), from: made.address, to: [] }).id;
+    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${team}`, `${REPORT_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
   } else {
-    const t = createThread({ topic: helperTopic(name, task), from: st.me.address, to: [made.address] });
-    rememberName(t, made.address, name, true);
-    update(threadDoc(t.id), (v) => {
-      const r = readThread(v);
-      if (r) rememberName(r, made.address, name, true);
-      return r || v;
-    });
-    thread = t.id;
+    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
   }
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget,
   // send.js deliver), and ends with where and how to report.
-  const typed = `${task}\n\n${reportLine(sayPath(home), thread)}`;
+  const typed = team ? `${task}\n\n${teamLine(team)}\n${reportLine(sayPath(home), thread, true)}` : `${task}\n\n${reportLine(sayPath(home), thread)}`;
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
   waiter.on("error", () => {});
   waiter.unref();
@@ -198,7 +239,9 @@ export function helperHire(caller, args) {
     command: program,
     gets_server: plan.gets,
     thread,
-    thread_made: !args.thread,
+    ...(team ? { team_thread: team } : {}),
+    thread_made: threadFrom === "made",
+    thread_from: threadFrom === "given" ? "the thread you passed" : threadFrom === "yours" ? "your report thread (office.thread)" : "a new team thread you own; later hires use it too",
     task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),
   };

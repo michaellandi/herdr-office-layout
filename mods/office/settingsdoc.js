@@ -7,8 +7,9 @@
 // values in; office-me.mjs reads them back with `fromSettings`.
 //
 // Nothing secret goes in: switches, numbers, start folders, the card records
-// ({ created, hire, max, talk, allowed } per address) and the agent catalog
-// entries (key, name, command, match names).
+// ({ created, hire, max, talk, allowed } per address), the agent catalog
+// entries (key, name, command, match names), and each desk's name on the floor
+// (its pane name, else its cast name), so a team thread can be named after it.
 
 import { LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, cleanLimit, cleanStart, cleanHireDefault, cleanTalkDefault } from "./permissions.js";
 import { storedStartPaths } from "./startpath.js";
@@ -39,9 +40,22 @@ const cleanCatalog = (list) => (Array.isArray(list) ? list : [])
   .filter((a) => a && a.key && Array.isArray(a.run))
   .map((a) => ({ key: String(a.key), name: String(a.name || a.key), run: a.run.map(String), ...(Array.isArray(a.match) ? { match: a.match.map(String) } : {}), installed: a.installed === true }));
 
+// Desk names as the floor shows them: { address: name }, 500 at most, each
+// trimmed to 40 characters; anything else is dropped.
+const cleanNames = (n) => {
+  const out = {};
+  if (!n || typeof n !== "object") return out;
+  for (const [address, name] of Object.entries(n).slice(0, 500)) {
+    const v = typeof name === "string" ? name.trim().slice(0, 40) : "";
+    if (v) out[String(address)] = v;
+  }
+  return out;
+};
+
 // The document's value from the floor's shared values. `read(name)` is
-// shared(); `grants` is the card records (cardGrants), null before they exist.
-export function settingsValue(read, grants) {
+// shared(); `grants` is the card records (cardGrants), null before they exist;
+// `names` is each desk's floor name by address.
+export function settingsValue(read, grants, names) {
   const limit = cleanLimit(read(LIMIT_DOC));
   return {
     v: SETTINGS_V,
@@ -54,6 +68,7 @@ export function settingsValue(read, grants) {
     startPaths: storedStartPaths(read("office.startPaths")),
     grants: cleanGrants(grants),
     catalog: cleanCatalog(read("office.catalog")),
+    names: cleanNames(names),
   };
 }
 
@@ -74,6 +89,7 @@ export function fromSettings(value) {
     startPaths: value.startPaths || {},
     grants: value.grants && typeof value.grants === "object" ? value.grants : null,
     catalog: Array.isArray(value.catalog) ? value.catalog : [],
+    names: cleanNames(value.names),
     talkDefault: cleanTalkDefault(value.talkDefault),
     get: (name) => docs[name],
   };

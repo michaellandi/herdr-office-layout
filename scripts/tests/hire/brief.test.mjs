@@ -93,3 +93,10 @@ test("briefAction: the idle timer restarts if the agent stops being idle", () =>
   const busy = briefAction({ at: 0 }, 2000, { ...idle, status: "working" });
   assert.deepEqual(busy, { do: "wait" }, "no idleAt carried when it was never recorded");
 });
+
+test("briefText: names the report thread when the agent already has one", () => {
+  assert.ok(briefText(SAY, { thread: "th-abc12" }).includes("Your report thread is th-abc12: post there unless told otherwise."));
+  assert.equal(/Your report thread is/.test(briefText(SAY)), false, "none without a thread");
+  const both = briefText(SAY, { thread: "th-abc12", mcp: true });
+  assert.ok(both.indexOf("Your report thread is th-abc12") < both.indexOf(MCP_STEERING), "the thread line, then the MCP line");
+});

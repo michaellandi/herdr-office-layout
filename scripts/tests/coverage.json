@@ -119,15 +119,15 @@
     },
     "mods/office/office-helpers.mjs": {
       "lines": 99.6,
-      "branches": 87.7
+      "branches": 89.3
     },
     "mods/office/office-mcp.mjs": {
       "lines": 98.6,
-      "branches": 93.9
+      "branches": 94.2
     },
     "mods/office/office-me.mjs": {
-      "lines": 98.2,
-      "branches": 77.4
+      "lines": 98.3,
+      "branches": 80.7
     },
     "mods/office/office-say.mjs": {
       "lines": 100,

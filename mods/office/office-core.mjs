@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex,
 } from "./threads.js";
-import { steeringText, needsSteering, BRIEFED_LABEL } from "./steering.js";
+import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "./steering.js";
 import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
 
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
@@ -321,7 +321,8 @@ export function deliver(thread, msg, o, found) {
     // with hc run, an agent started outside the Hire dialog, one whose CLI
     // reports no status so the hire brief never went) gets the whole steering.
     const first = needsSteering(t.labels);
-    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(SAY_PATH)}` : "";
+    const named = reportThreadLine(t.labels);
+    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(SAY_PATH)}${named ? `\n${named}` : ""}` : "";
     const text = `${head}: ${msg.text}\n${footer(thread)}${intro}`;
     if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
     if (o.wait) {

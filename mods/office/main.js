@@ -31,7 +31,7 @@ import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEO
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL } from "./steering.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -2063,7 +2063,9 @@ export default class Office extends View {
   // keeps shared values in the app home, where they cannot see them.
   mirrorSettings() {
     if (demoOn() || this.settingsBusy) return;
-    const value = settingsValue((name) => shared(name), cardGrants());
+    // Each desk's floor name (pane name, else its cast name), for team thread topics.
+    const names = Object.fromEntries(this.peopleNow().map((person) => [person.address, person.name]));
+    const value = settingsValue((name) => shared(name), cardGrants(), names);
     const text = JSON.stringify(value);
     if (text === this.settingsSent) return;
     this.settingsBusy = true;
@@ -2107,7 +2109,9 @@ export default class Office extends View {
   // `mcp`: Office MCP for new hires was on at the hire, so the brief names the thread_ tools.
   async sendBrief(address, mcp = false) {
     try {
-      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp }) + "\n", true);
+      const t = terminals().find((x) => x.address === address);
+      const thread = reportThreadOf(t && t.labels);
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp, thread }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {
       // Not sent: the card keeps saying "not checked".

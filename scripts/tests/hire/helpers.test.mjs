@@ -32,7 +32,7 @@ const baseTree = () => ({
 const baseGrants = (tree) => ({ t1: { created: tree.t1.created, hire: "helpers", max: 4, talk: "family" } });
 
 // A world: a fake hc folder, stand-in agent programs on a PATH, and the settings document.
-function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = catalog, bin = ["kiro-cli", "claude"], path } = {}) {
+function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = catalog, bin = ["kiro-cli", "claude"], path, names = {} } = {}) {
   const box = scratch("hol-helpers-");
   worlds.push(box);
   const binDir = `${box.dir}/bin`;
@@ -40,7 +40,7 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
   for (const c of bin) script(`${binDir}/${c}`, "exit 0");
   const docs = {};
   const g = grants === undefined ? baseGrants(tree) : grants;
-  if (settings) docs["office.settings"] = settingsDoc({ "office.catalog": cat, "office.mcpHires": false, ...shared }, g);
+  if (settings) docs["office.settings"] = settingsDoc({ "office.catalog": cat, "office.mcpHires": false, ...shared }, g, names);
   writeFileSync(`${box.dir}/docs.json`, JSON.stringify(docs));
   Object.assign(process.env, {
     FAKE_HC_DIR: box.dir,
@@ -95,11 +95,22 @@ test("resolveCommand: absolute as given, else the first executable file on PATH"
   } finally { box.cleanup(); }
 });
 
-test("helperTopic and reportLine", () => {
-  assert.equal(H.helperTopic("fix-a", "Fix the flaky login test.\nMore detail"), "fix-a: Fix the flaky login test.");
-  assert.equal(H.helperTopic("a", "  spaced   out   words  "), "a: spaced out words");
-  assert.equal(H.helperTopic("a", "x".repeat(200)).length, 80);
-  assert.equal(H.helperTopic("fix", "\n\nfirst line empty"), "fix:", "the first line is the topic, even when empty");
+test("teamTopic, callerNames and reportLine", () => {
+  assert.equal(H.teamTopic("ada", "Fix the flaky login test.\nMore detail"), "ada's team", "a named coordinator's team thread");
+  assert.equal(H.teamTopic(["  Ada  ", "mcp"], "x"), "Ada's team", "the first name that is set");
+  assert.equal(H.teamTopic(["", null, undefined, "t7"], "x"), "t7's team", "unnamed: the next one, down to the address");
+  assert.equal(H.teamTopic(["x".repeat(60)], "x"), `${"x".repeat(40)}'s team`);
+  // With no name at all, a short "Team: " and the first few words, never the whole task line.
+  const longTask = "Look up the current price and key facts for ACME (Acme Widgets Inc): latest";
+  assert.equal(H.teamTopic([], longTask), "Team: Look up the current price and …");
+  assert.equal(H.teamTopic(null, "  Fix   the   tests  \nMore"), "Team: Fix the tests");
+  assert.equal(H.teamTopic([], "\n\nfirst line empty"), "Team", "an empty first line is just Team");
+  // callerNames: the floor name (office.settings names), then hc name, then a named tab, then the address.
+  const settings = { names: { t1: "Ada" } };
+  assert.deepEqual(H.callerNames({ address: "t1", name: "mcp", where: "harbor / research" }, settings), ["Ada", "mcp", "research", "t1"]);
+  assert.deepEqual(H.callerNames({ address: "t2", where: "harbor / 2" }, settings), [undefined, undefined, "", "t2"], "a bare tab number is no name");
+  assert.deepEqual(H.callerNames({ address: "t3", where: "harbor / notes" }, null), [undefined, undefined, "notes", "t3"]);
+  assert.equal(H.teamTopic(H.callerNames({ address: "t3", where: "harbor / 2" }, null), longTask), "t3's team", "the reported case: an unnamed desk gets its address, not the task");
   assert.match(H.reportLine("/home/you/herdr-app/mods/office/office-say", "th-test0001"), /^Report in thread th-test0001: thread_say with id th-test0001 .*office-say say th-test0001 result "TEXT" --state done/);
 });
 
@@ -274,14 +285,15 @@ test("helper_hire: starts a helper of the caller, the way + Hire does, and retur
   assert.deepEqual(run.argv, [`${w.bin}/kiro-cli`], "the caller's own CLI, as an absolute path");
   assert.deepEqual([run.name, run.parent, run.cwd], ["rev-a", "t2", "/home/you/harbor"], "start folder of the desk's space (bo has no space label of its own)");
   assert.ok(existsSync(`${w.dir}/kept.log`), "--keep, so it comes back after a core restart");
-  assert.deepEqual(w.labels()[r.address], { "office.root": "t1" }, "only the desk label: a herdr.space label would open a tab");
+  assert.deepEqual(w.labels()[r.address], { "office.root": "t1", "office.thread": r.thread }, "the desk and its report thread; never herdr.space, which would open a tab");
   assert.deepEqual([r.address, r.name, r.agent, r.folder, r.folder_from, r.gets_server, r.thread_made], [run.address, "rev-a", "kiro", "/home/you/harbor", "space", false, true]);
   assert.equal(r.command, `${w.bin}/kiro-cli`);
   assert.equal(r.budget_left, 1, "4 allowed, bo and cass used, one more now: 1 left");
   assert.match(r.task, /typed in once the helper is idle/);
-  // Its thread: owned by the caller, with the helper in it, topic from name and first line.
+  // Its thread: the caller's team thread, made now, owned by the caller, with the helper in it.
   const th = w.docs()[`office.thread.${r.thread}`].value;
-  assert.deepEqual([th.from, th.members, th.topic], ["t2", ["t2", r.address], "rev-a: Review src/cache.ts."]);
+  assert.deepEqual([th.from, th.members, th.topic], ["t2", ["t2", r.address], "bo's team"]);
+  assert.equal(w.labels().t2["office.thread"], r.thread, "the caller keeps it as its report thread");
   assert.ok(w.docs()["office.threads"].value.ids.includes(r.thread));
   // The task is typed in once the helper is idle, ending with how to report.
   await w.typed(1);
@@ -358,7 +370,7 @@ test("helper_hire: a helper of a helper finds its space on the desk above, and m
   assert.equal(r.folder, "/home/you/harbor");
   assert.equal(r.budget_left, 0, "bo, cass, dev and deep fill the 4");
   assert.equal(w.runs()[0].parent, "t4");
-  assert.deepEqual(w.labels()[r.address], { "office.root": "t1" }, "root is the desk, not the caller");
+  assert.deepEqual(w.labels()[r.address], { "office.root": "t1", "office.thread": r.thread }, "root is the desk, not the caller");
   refuses(() => H.helperHire("t4", { name: "one-more", task: "x" }), "no_budget");
   await w.typed(1); await w.done();
 });
@@ -534,7 +546,8 @@ test("tools/call: a refusal is a tool error with its code, and success has struc
 
 test("the helper tools' schemas match what the handlers accept", () => {
   const hire = M.TOOLS.find((t) => t.name === "helper_hire");
-  assert.deepEqual(Object.keys(hire.inputSchema.properties), ["name", "task", "agent", "thread"]);
+  assert.deepEqual(Object.keys(hire.inputSchema.properties), ["name", "task", "agent", "thread", "team"]);
+  assert.equal(hire.inputSchema.properties.team.type, "boolean");
   assert.deepEqual(hire.inputSchema.required, ["name", "task"]);
   assert.equal(hire.inputSchema.additionalProperties, false);
   assert.equal(hire.inputSchema.properties.name.pattern, "^[a-z0-9_-]{1,32}$");
@@ -629,4 +642,109 @@ test("the server answers helper_list over stdio and exits cleanly when its stdin
   const replies = out.split("\n").filter(Boolean).map((l) => JSON.parse(l));
   assert.equal(replies[1].result.structuredContent.count, 2);
   await w.done();
+});
+
+// ---------- teams: team: true, the depth cap, and report threads ----------
+
+test("helper_hire team: true makes a sub-coordinator with a team thread of its own that reports in the caller's", async () => {
+  const w = world();
+  const r = H.helperHire("t2", { name: "lead", task: "Cover the parser.\nLeave src alone.", team: true });
+  assert.ok(r.team_thread && r.team_thread !== r.thread, "a team thread of its own, apart from where it reports");
+  assert.equal(r.thread_made, true, "bo had no report thread, so its team thread was made");
+  assert.deepEqual(w.labels()[r.address], { "office.root": "t1", "office.thread": r.team_thread, "office.report": r.thread });
+  const team = w.docs()[`office.thread.${r.team_thread}`].value;
+  assert.deepEqual([team.from, team.topic], [r.address, "lead's team"], "owned by the sub-coordinator, named after it");
+  await w.typed(1);
+  const [typed] = w.sent();
+  assert.equal(typed.text, `Cover the parser.\nLeave src alone.\n\n${H.teamLine(r.team_thread)}\n${H.reportLine("/home/you/herdr-app/mods/office/office-say", r.thread, true)}\n`);
+  assert.match(typed.text, /Post one summary in thread /);
+  // A plain hire after it reuses bo's team thread and gets no team thread of its own.
+  const p = H.helperHire("t2", { name: "plain", task: "x" });
+  assert.deepEqual([p.thread, p.thread_made, "team_thread" in p], [r.thread, false, false]);
+  await w.typed(2); await w.done();
+});
+
+test("helper_hire: team must be true or false", async () => {
+  const w = world();
+  for (const team of ["yes", 1, null]) refuses(() => H.helperHire("t2", { name: "x", task: "y", team }), "bad_input");
+  assert.equal(w.runs().length, 0, "nothing started");
+  await w.done();
+});
+
+test("helper_hire: a helper past the depth cap is refused, with the depth and the cap", async () => {
+  const { DEPTH_CAP } = await import("../../../mods/office/subtree.js");
+  const tree = { t1: baseTree().t1 };
+  for (let i = 1; i <= DEPTH_CAP; i++) tree[`t${i + 1}`] = { name: `n${i}`, parent: `t${i}`, labels: { "office.root": "t1" }, created: i + 1, agent: "kiro-cli", status: "idle" };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 50, talk: "family" } } });
+  const e = refuses(() => H.helperHire(`t${DEPTH_CAP + 1}`, { name: "deeper", task: "x" }), "depth_cap");
+  assert.deepEqual([e.extra.depth, e.extra.cap], [DEPTH_CAP + 1, DEPTH_CAP]);
+  assert.equal(w.runs().length, 0);
+  const ok = H.helperHire(`t${DEPTH_CAP}`, { name: "last", task: "x" });
+  assert.ok(ok.address, "one level above the cap may still hire");
+  await w.typed(1); await w.done();
+});
+
+test("office_me and thread_list name the report thread: own, given by the parent, or inherited", async () => {
+  const w = world();
+  const lead = H.helperHire("t2", { name: "lead", task: "x", team: true });
+  await w.typed(1);
+  const bosTeam = lead.thread;
+  // bo (t2) now owns its team thread; lead got office.thread (its own team) and office.report (bo's).
+  // dev, one level further down, carries bo's thread as its report thread, as a plain hire there would.
+  const L = lead.address;
+  const tree = { ...baseTree(), t5: { name: "dev", parent: L, labels: { "office.root": "t1", "office.thread": bosTeam }, created: 5, agent: "kiro-cli", status: "idle" } };
+  process.env.FAKE_HC_TERMINALS = JSON.stringify(tree);
+  let me = Me.officeMe("t2");
+  assert.deepEqual(me.report_thread, { id: bosTeam, topic: "bo's team", from: "a team thread you own" });
+  assert.deepEqual(me.team_thread, { id: bosTeam, topic: "bo's team" });
+  me = Me.officeMe(L);
+  assert.deepEqual([me.report_thread.id, me.report_thread.from], [bosTeam, "given by bo"], "a sub-coordinator reports in office.report");
+  assert.deepEqual(me.team_thread, { id: lead.team_thread, topic: "lead's team" });
+  me = Me.officeMe("t5");
+  assert.deepEqual([me.report_thread.id, me.report_thread.from], [bosTeam, "inherited from bo"], "owned two levels up");
+  assert.equal(me.team_thread, null, "not its own thread");
+  me = Me.officeMe("t3");
+  assert.deepEqual([me.report_thread, me.team_thread], [null, null], "no label, no report thread");
+  // thread_list marks the caller's report thread.
+  const old = process.env.HC_TERMINAL_ID;
+  try {
+    process.env.HC_TERMINAL_ID = L;
+    const l = M.callTool("thread_list", {});
+    assert.equal(l.report_thread, bosTeam);
+    assert.deepEqual(l.threads.filter((t) => t.report_thread).map((t) => t.id), [bosTeam]);
+    process.env.HC_TERMINAL_ID = "t3";
+    assert.equal("report_thread" in M.callTool("thread_list", {}), false, "none without the label");
+    process.env.HC_TERMINAL_ID = "t404";
+    assert.equal("report_thread" in M.callTool("thread_list", {}), false, "an unknown caller has none, and the list still works");
+  } finally {
+    if (old === undefined) delete process.env.HC_TERMINAL_ID; else process.env.HC_TERMINAL_ID = old;
+  }
+  await w.done();
+});
+
+test("helper_hire: the team thread is named after the caller's floor name, else its hc name, tab or address, never the task", async () => {
+  const task = "Look up the current price and key facts for ACME (Acme Widgets Inc): latest";
+  const unnamed = () => { const t = baseTree(); delete t.t1.name; return t; };
+  const topicOf = (w, r) => w.docs()[`office.thread.${r.thread}`].value.topic;
+  // A desk with no hc name: the floor's name for it, from office.settings.
+  let w = world({ tree: unnamed(), names: { t1: "Dev" } });
+  let r = H.helperHire("t1", { name: "quote", task });
+  assert.equal(topicOf(w, r), "Dev's team");
+  await w.typed(1); await w.done();
+  // The floor name wins over the hc name.
+  w = world({ names: { t1: "Ada (desk)" } });
+  r = H.helperHire("t1", { name: "quote", task });
+  assert.equal(topicOf(w, r), "Ada (desk)'s team");
+  await w.typed(1); await w.done();
+  // No floor name, no hc name: the tab's name ("harbor / main").
+  w = world({ tree: unnamed() });
+  r = H.helperHire("t1", { name: "quote", task });
+  assert.equal(topicOf(w, r), "main's team");
+  await w.typed(1); await w.done();
+  // Nor a named tab: the address.
+  const t = unnamed(); t.t1.where = "harbor / 3";
+  w = world({ tree: t });
+  r = H.helperHire("t1", { name: "quote", task });
+  assert.equal(topicOf(w, r), "t1's team");
+  await w.typed(1); await w.done();
 });

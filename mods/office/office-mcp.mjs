@@ -23,7 +23,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
 import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
-import { mcpInstructions, MCP_LABEL } from "./steering.js";
+import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
@@ -39,7 +39,7 @@ const NEW_KINDS = KINDS.filter((k) => k !== "result" && k !== "answer");
 export const INSTRUCTIONS = mcpInstructions();
 
 const str = (description, extra = {}) => ({ type: "string", description, ...extra });
-const idProp = str("Thread id such as th-abc123. Optional when HERDR_THREAD is set in the environment.");
+const idProp = str("Thread id such as th-abc123. Default: your report thread (office_me shows it), else HERDR_THREAD.");
 
 export const TOOLS = [
   {
@@ -57,7 +57,8 @@ export const TOOLS = [
         name: str("A short handle for the helper: 1 to 32 of a-z, 0-9, - and _, unique among live terminals.", { pattern: "^[a-z0-9_-]{1,32}$" }),
         task: str("Its first prompt: an exact scope (what to do, which files, what to leave alone) and how to report back.", { minLength: 1 }),
         agent: str("Which agent to start, by the office's agent key (such as kiro or claude). Default: the same CLI you are."),
-        thread: str("A thread of yours for it to report in (it joins). Default: a new thread you own, with the helper in it; its id is returned."),
+        thread: str("A thread for it to report in (it joins). Default: your team thread, made once."),
+        team: { type: "boolean", description: "Make it a sub-coordinator: it gets its own team thread for the helpers it hires, and posts one summary in yours. Default false." },
       },
       required: ["name", "task"],
       additionalProperties: false,
@@ -166,9 +167,18 @@ function speaker(env) {
   return id;
 }
 
+// The id a thread tool uses: the one given, else the caller's report thread
+// (office.thread), else HERDR_THREAD.
+function reportThreadOf(env) {
+  const me = String(env.HC_TERMINAL_ID || "").trim();
+  if (!me) return undefined;
+  // terminal() is null for an unknown or unreachable terminal; it does not throw.
+  return reportThreadLabel(terminal(me)?.labels) || undefined;
+}
+
 function threadId(args, env) {
-  const id = args.id ?? env.HERDR_THREAD;
-  if (id === undefined || id === "") throw fail("no thread id: pass id (HERDR_THREAD is not set)");
+  const id = args.id ?? reportThreadOf(env) ?? env.HERDR_THREAD;
+  if (id === undefined || id === "") throw fail("no thread id: pass id (you have no report thread, and HERDR_THREAD is not set)");
   if (!validId(id)) throw fail(`"${id}" is not a thread id (they look like th-abc123)`, "unknown_thread");
   return id;
 }
@@ -236,8 +246,9 @@ const HANDLERS = {
     if (args.mine && !me) throw fail("mine needs HC_TERMINAL_ID in the environment", "no_identity");
     let threads = ids.map(loadThread).filter(Boolean);
     if (args.mine) threads = threads.filter((t) => t.members.includes(me));
-    const list = sortThreads(threads).slice(0, limit).map(view);
-    return { threads: list, count: list.length };
+    const report = reportThreadOf(process.env);
+    const list = sortThreads(threads).slice(0, limit).map((t) => ({ ...view(t), ...(t.id === report ? { report_thread: true } : {}) }));
+    return { threads: list, count: list.length, ...(report ? { report_thread: report } : {}) };
   },
 
   thread_show(args, env) {

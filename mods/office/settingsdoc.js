@@ -102,8 +102,9 @@ export function fromSettings(value) {
 // since its programs see bare addresses ("t1", not "studio/t1"); no default
 // start folder (that one is a folder on this computer); and the agents that
 // machine has (`catalog`, from knownAgents on it). `machine` names it, so
-// office_me can say where the agent is.
-export function machineSettings(value, machine, catalog) {
+// office_me can say where the agent is; `say` is the office-say copy there,
+// for the reply line of a message this computer delivers to an agent there.
+export function machineSettings(value, machine, catalog, say = null) {
   const pre = `${machine}/`;
   const strip = (obj) => {
     const out = {};
@@ -118,5 +119,6 @@ export function machineSettings(value, machine, catalog) {
     grants: value && value.grants ? strip(value.grants) : null,
     names: strip(value && value.names),
     catalog: cleanCatalog(catalog),
+    ...(say ? { say: String(say) } : {}),
   };
 }

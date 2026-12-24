@@ -24,7 +24,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
-import { OfficeError, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
+import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
 import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
@@ -182,6 +182,8 @@ function threadId(args, env) {
   const id = args.id ?? reportThreadOf(env) ?? env.HERDR_THREAD;
   if (id === undefined || id === "") throw fail("no thread id: pass id (you have no report thread, and HERDR_THREAD is not set)");
   if (!validId(id)) throw fail(`"${id}" is not a thread id (they look like th-abc123)`, "unknown_thread");
+  // Kept on another machine (a thread with an agent there): work on it there.
+  useThread(id);
   return id;
 }
 
@@ -341,6 +343,8 @@ const HANDLERS = {
 export function callTool(name, args, env = process.env) {
   const run = HANDLERS[name];
   if (!run) throw fail(`unknown tool ${name}`, "unknown_tool");
+  // Every call starts on this machine's core; a thread elsewhere moves it (office-core setOn).
+  setOn(null);
   return run(args && typeof args === "object" ? args : {}, env);
 }
 
@@ -408,7 +412,7 @@ export function handle(msg, state) {
       try {
         return ok(asResult(callTool(name, params.arguments), state.version));
       } catch (e) {
-        return ok(asError(e instanceof OfficeError ? e : new OfficeError(e.message), state.version));
+        return ok(asError(e instanceof OfficeError ? e : new OfficeError(e.message, e.code || "error"), state.version));
       }
     }
     default:

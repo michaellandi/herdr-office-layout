@@ -19,7 +19,7 @@ import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath } from "./startpath.js";
 import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames, viewThread, storeThread, relayTargets, deliveryText } from "./threads.js";
 import { summarize, planFetch, batches, fitShared, failReason, shownFull, needsLoad } from "./threadsum.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
@@ -132,8 +132,9 @@ setLimitSource((doc) => sharedOnce(doc));
 // Core documents through one `hc connect`: doc.get for each name, as a Map of
 // name -> { value, version }. A name whose answer is an error or missing is
 // left out, so the caller can tell.
-async function threadsAsk(names) {
-  const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: { name } }));
+// `on`: another machine's core (a thread kept there, threads.js), else this computer's.
+async function threadsAsk(names, on = null) {
+  const lines = names.map((name, i) => JSON.stringify({ jsonrpc: "2.0", id: i + 1, method: "doc.get", params: on ? { name, on } : { name } }));
   const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", ...lines], { timeout: 8000 });
   const out = new Map();
   for (const line of String(r.stdout || "").split("\n")) {
@@ -149,8 +150,8 @@ async function threadsAsk(names) {
 
 // doc.set if the version still matches: the new version, or an error with the
 // core's kind (conflict, or invalid_params for a value over 1 MiB).
-async function threadsPut(name, value, version) {
-  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name, value, version } });
+async function threadsPut(name, value, version, on = null) {
+  const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: on ? { name, value, version, on } : { name, value, version } });
   const r = await exec("sh", ["-c", 'printf "%s\\n" "$@" | hc connect', "office-threads", line], { timeout: 8000 });
   for (const row of String(r.stdout || "").split("\n")) {
     let msg = null;
@@ -2319,7 +2320,7 @@ export default class Office extends View {
   remoteSettings(name) {
     const st = (shared(REMOTES_DOC) || {})[name] || {};
     const names = Object.fromEntries(this.peopleNow().map((person) => [person.address, person.name]));
-    return machineSettings(settingsValue((n) => shared(n), cardGrants(), names), name, st.catalog || []);
+    return machineSettings(settingsValue((n) => shared(n), cardGrants(), names), name, st.catalog || [], st.install && st.install.home ? sayPath(st.install.home) : null);
   }
 
   mirrorDue(name, st) {
@@ -3503,49 +3504,27 @@ export default class Office extends View {
     }
     if (this.threadsBusy) return;
     this.threadsBusy = true;
-    this.threadSums = this.threadSums || new Map();
-    this.threadVersions = this.threadVersions || new Map();
     this.threadTurn = (this.threadTurn || 0) + 1;
     const turn = this.threadTurn;
     cx.spawn(async (cx2) => {
       try {
-        const idx = (await threadsAsk([INDEX_DOC])).get(INDEX_DOC);
-        if (!idx) throw new Error("no answer for the index");
-        let ids = readIndex(idx.value);
-        if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
-        const indexChanged = idx.version !== this.threadsIndexVersion;
-        this.threadsIndexVersion = idx.version;
-        const want = planFetch({ ids, stamps: readStamps(idx.value), known: this.threadVersions, indexChanged, turn });
+        // This computer's threads, then each ready machine's (remoteThreads).
+        const sums = [];
         const writes = [];
-        for (const batch of batches(want)) {
-          const docs = await threadsAsk(batch.map(threadDoc));
-          for (const id of batch) {
-            const raw = docs.get(threadDoc(id));
-            if (!raw) throw new Error(`no answer for ${id}`);
-            const version = Number.isInteger(raw.version) ? raw.version : 0;
-            this.threadVersions.set(id, version);
-            const thread = readThread(raw.value);
-            if (!thread) {
-              this.threadSums.delete(id);
-              continue;
-            }
-            // Copy names the messages or a live terminal still know onto the
-            // thread, then write them back so they survive `hc rm`.
-            learnNames(thread, (a) => this.liveThreadName(a));
-            if (!demoOn() && version > 0 && JSON.stringify(cleanNames(raw.value?.names)) !== JSON.stringify(cleanNames(thread.names))) {
-              writes.push({ id, thread, version });
-            }
-            this.threadSums.set(id, summarize(thread, version));
+        const relays = [];
+        for (const on of [null, ...this.threadMachines()]) {
+          try {
+            sums.push(...(await this.pollMachine(on, turn, writes, relays)));
+          } catch (e) {
+            // This computer's failing is the poll failing; a machine that cannot
+            // be asked now keeps what was read from it last.
+            if (!on) throw e;
+            this.threadsLog(`office: Threads on ${on} couldn't refresh: ${failReason(e)}`);
+            sums.push(...this.threadsOn(on).sums.values());
           }
         }
-        const keep = new Set(ids);
-        for (const id of [...this.threadVersions.keys()]) {
-          if (!keep.has(id)) {
-            this.threadVersions.delete(id);
-            this.threadSums.delete(id);
-          }
-        }
-        const { list, dropped } = fitShared(sortThreads(ids.map((id) => this.threadSums.get(id)).filter(Boolean)));
+        this.dropGoneMachines();
+        const { list, dropped } = fitShared(sortThreads(sums));
         if (dropped) this.threadsLog(`office: Threads lists the newest ${list.length}; ${dropped} older ones do not fit`);
         const next = JSON.stringify(list);
         // The first poll after an update also replaces an older, much bigger
@@ -3555,11 +3534,14 @@ export default class Office extends View {
           setShared("office.threads", list);
           cx2.notify();
         }
+        // Relays first: a names write after them conflicts and waits for the next change, never the other way round.
+        if (relays.length && shared("office.allowSend") === true) await this.relayRemote(relays);
         for (const w of writes) {
           try {
-            const v = await threadsPut(threadDoc(w.id), w.thread, w.version);
+            const { machine, ...plain } = w.thread;
+            const v = await threadsPut(threadDoc(w.id), w.on ? storeThread(w.on, plain) : plain, w.version, w.on);
             // Our own write: the version is known, so it is not read back.
-            if (Number.isInteger(v)) this.threadVersions.set(w.id, v);
+            if (Number.isInteger(v)) this.threadsOn(w.on).versions.set(w.id, v);
           } catch (e) {
             // A conflict or a busy core: the next change tries again.
             this.threadsLog(`office: could not keep the names on thread ${w.id}: ${failReason(e)}`);
@@ -3577,6 +3559,124 @@ export default class Office extends View {
         this.threadsBusy = false;
       }
     });
+  }
+
+  // What the poll knows of one core's threads: the index version, each
+  // thread's document version, and its summary. `on` null is this computer's.
+  threadsOn(on) {
+    this.threadsByMachine = this.threadsByMachine || new Map();
+    const key = on || "";
+    if (!this.threadsByMachine.has(key)) this.threadsByMachine.set(key, { versions: new Map(), sums: new Map(), indexVersion: undefined });
+    return this.threadsByMachine.get(key);
+  }
+
+  // One core's index, then only its new or changed threads (planFetch); their
+  // summaries, newest last. Names to keep go in `writes`; for another machine,
+  // messages there for a terminal here go in `relays`.
+  async pollMachine(on, turn, writes, relays) {
+    const st = this.threadsOn(on);
+    const idx = (await threadsAsk([INDEX_DOC], on)).get(INDEX_DOC);
+    if (!idx) throw new Error("no answer for the index");
+    let ids = readIndex(idx.value);
+    if (demoOn()) ids = ids.filter((id) => id.startsWith("demo-"));
+    const indexChanged = idx.version !== st.indexVersion;
+    st.indexVersion = idx.version;
+    const want = planFetch({ ids, stamps: readStamps(idx.value), known: st.versions, indexChanged, turn });
+    for (const batch of batches(want)) {
+      const docs = await threadsAsk(batch.map(threadDoc), on);
+      for (const id of batch) {
+        const raw = docs.get(threadDoc(id));
+        if (!raw) throw new Error(`no answer for ${id}`);
+        const version = Number.isInteger(raw.version) ? raw.version : 0;
+        st.versions.set(id, version);
+        const thread = readThread(on && raw.value ? viewThread(on, raw.value) : raw.value);
+        if (!thread) {
+          st.sums.delete(id);
+          continue;
+        }
+        // Copy names the messages or a live terminal still know onto the
+        // thread, then write them back so they survive `hc rm`.
+        learnNames(thread, (a) => this.liveThreadName(a));
+        const before = on ? viewThread(on, raw.value).names : raw.value?.names;
+        if (!demoOn() && version > 0 && JSON.stringify(cleanNames(before)) !== JSON.stringify(cleanNames(thread.names))) {
+          writes.push({ id, thread, version, on });
+        }
+        if (on) {
+          const since = Date.now() - 10 * 60 * 1000;
+          thread.messages.forEach((m, i) => {
+            const to = relayTargets(thread, m, (x) => this.liveThreadName(x)?.name || null, since);
+            if (to.length) relays.push({ id, on, index: i, at: m.at, from: m.from, to });
+          });
+        }
+        const sum = summarize(thread, version);
+        // The same id here and on a machine (very unlikely): this computer's wins.
+        if (on && this.threadsOn(null).sums.has(id)) continue;
+        if (on) sum.machine = on;
+        st.sums.set(id, sum);
+      }
+    }
+    const keep = new Set(ids);
+    for (const id of [...st.versions.keys()]) {
+      if (!keep.has(id)) {
+        st.versions.delete(id);
+        st.sums.delete(id);
+      }
+    }
+    return ids.map((id) => st.sums.get(id)).filter(Boolean);
+  }
+
+  // ---- Threads on other machines (threads.js "Threads on another machine") --
+  //
+  // The machines whose threads the rail reads: every one Herdr has ready, never
+  // on the demo floor (its threads are made up and live here).
+  threadMachines() {
+    if (demoOn()) return [];
+    try {
+      return (machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name);
+    } catch {
+      return [];
+    }
+  }
+
+  // A machine Herdr no longer lists is forgotten (one that is offline is kept).
+  dropGoneMachines() {
+    if (!this.threadsByMachine) return;
+    let names = null;
+    try {
+      names = new Set((machines() || []).filter((m) => m && m.name).map((m) => m.name));
+    } catch {
+      return;
+    }
+    for (const key of [...this.threadsByMachine.keys()]) if (key && !names.has(key)) this.threadsByMachine.delete(key);
+  }
+
+  // Pass on messages from another machine's thread to terminals here: that
+  // core cannot reach them. The message is found again in a fresh read (by its
+  // time and author, so a changed array cannot shift it), marked relayed in
+  // that machine's document under the version check, and sent only when that
+  // write won, so two views polling at once send it once.
+  async relayRemote(relays) {
+    const say = sayPath(appHome());
+    for (const r of relays) {
+      try {
+        const raw = (await threadsAsk([threadDoc(r.id)], r.on)).get(threadDoc(r.id));
+        const value = raw && raw.value;
+        if (!value || !Array.isArray(value.messages)) continue;
+        const view = viewThread(r.on, value);
+        let i = r.index;
+        const same = (m) => !!m && m.at === r.at && m.from === r.from;
+        if (!same(view.messages[i])) i = view.messages.findIndex(same);
+        if (i < 0 || value.messages[i].relayed) continue;
+        const marked = { ...value, messages: value.messages.map((x, k) => (k === i ? { ...x, relayed: true } : x)) };
+        const v = await threadsPut(threadDoc(r.id), marked, raw.version, r.on);
+        if (Number.isInteger(v)) this.threadsOn(r.on).versions.set(r.id, v);
+        const thread = readThread(view);
+        const text = deliveryText(thread, thread.messages[i], say);
+        for (const to of r.to) await deliver((a) => hc(a), to, text, true);
+      } catch {
+        /* a conflict or a busy machine: the next poll tries again */
+      }
+    }
   }
 
   // One line in the log, not again until something else is logged or a poll works.
@@ -3602,10 +3702,13 @@ export default class Office extends View {
     const id = summary.id;
     cx.spawn(async (cx2) => {
       try {
-        const raw = (await threadsAsk([threadDoc(id)])).get(threadDoc(id));
+        // A thread kept on another machine is read there, in this computer's addresses.
+        const on = summary.machine || null;
+        const raw = (await threadsAsk([threadDoc(id)], on)).get(threadDoc(id));
         if (!raw) throw new Error(`no answer for ${id}`);
-        const thread = readThread(raw.value);
+        const thread = readThread(on && raw.value ? viewThread(on, raw.value) : raw.value);
         if (thread) {
+          if (on) thread.machine = on;
           learnNames(thread, (a) => this.liveThreadName(a));
           this.full = { id, version: Number.isInteger(raw.version) ? raw.version : 0, thread };
         }
@@ -3910,6 +4013,12 @@ export default class Office extends View {
   // app's PATH may lack node (nvm and the like); the launcher looks for it.
   // Arguments are passed as separate argv entries, never spliced into a script.
   async officeSay(args) {
+    // A thread kept on another machine's core: office-say works on it there.
+    if (["say", "rename", "owner", "rm"].includes(args[0])) {
+      const list = Array.isArray(shared("office.threads")) ? shared("office.threads") : [];
+      const t = list.find((x) => x && x.id === args[1]);
+      if (t && t.machine) args = [...args, "--on", t.machine];
+    }
     const r = await exec("sh", [sayPath(appHome()), ...args], { timeout: 15000 });
     if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || "office-say failed").trim().split("\n").pop().slice(0, 120));
     return r;

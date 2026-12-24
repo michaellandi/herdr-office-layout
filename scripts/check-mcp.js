@@ -383,6 +383,62 @@ test('on another machine: its own office.settings (machineSettings) and bare add
   rmSync(own, { recursive: true, force: true });
 });
 
+test('a thread with an agent on another machine is kept there, read and written from here', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-cross-`);
+  const tree = {
+    t1: { name: 'ada' },
+    'studio/t1': { name: 'bo' },
+    'loft/t1': { name: 'cy' },
+  };
+  const studioSay = '/home/bo/.local/share/herdr-office/1.4.0/mods/office/office-say';
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({}, null), 'studio:office.settings': { value: { v: 1, say: studioSay }, version: 1 } }));
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), FAKE_HC_MACHINES: JSON.stringify(['studio', 'loft']) };
+  const sentHere = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const c = client('t1', env);
+  const made = data(await c.call('thread_new', { topic: 'Port it', to: ['studio/t1'], text: 'please port @bo' }));
+  assert.ok(made.id, JSON.stringify(made));
+  const docs = () => JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));
+  // Kept on studio, in studio's own addresses: its terminal bare, this computer's as office:t1.
+  const stored = docs()[`studio:office.thread.${made.id}`].value;
+  assert.equal(docs()[`office.thread.${made.id}`], undefined, 'not on this computer');
+  assert.equal(stored.from, 'office:t1');
+  assert.deepEqual(stored.members.sort(), ['office:t1', 't1']);
+  assert.deepEqual(docs()['studio:office.threads'].value.ids, [made.id]);
+  for (let i = 0; i < 100 && !sentHere().length; i += 1) await new Promise((r) => setTimeout(r, 20));
+  const toBo = sentHere().find((x) => x.to === 'studio/t1');
+  assert.ok(toBo, 'delivered from here with hc send studio/t1');
+  assert.ok(toBo.text.includes(`Reply with: ${studioSay} say ${made.id} `), 'with the office-say copy on studio');
+  // A thread id that is not here is found on its machine; members read back in this computer's view.
+  const shown = data(await c.call('thread_show', { id: made.id }));
+  assert.equal(shown.owner, 't1');
+  assert.deepEqual(shown.members.sort(), ['studio/t1', 't1']);
+  const said = data(await c.call('thread_say', { id: made.id, kind: 'note', text: 'thanks' }));
+  assert.equal(said.id, made.id);
+  assert.equal(docs()[`studio:office.thread.${made.id}`].value.messages.length, 2);
+  // Two other machines in one thread: refused, nothing written.
+  const before = JSON.stringify(docs());
+  const two = await c.call('thread_new', { topic: 'Three', to: ['studio/t1', 'loft/t1'], text: 'hi' });
+  assert.equal(two.isError, true);
+  assert.equal(two.structuredContent.error.code, 'cross_machine');
+  assert.match(two.content[0].text, /not two other machines/);
+  const into = await c.call('thread_say', { id: made.id, kind: 'note', text: 'and @cy' });
+  assert.equal(into.isError, true, 'a mention on a third machine is refused');
+  assert.equal(into.structuredContent.error.code, 'other_machine');
+  assert.equal(JSON.stringify(docs()), before);
+  // A thread here cannot take an agent on another machine: start one there instead.
+  const here = data(await c.call('thread_new', { topic: 'Local', to: [], text: 'notes' }));
+  const mixed = await c.call('thread_say', { id: here.id, kind: 'note', text: 'see @bo' });
+  assert.equal(mixed.structuredContent.error.code, 'other_machine');
+  assert.match(mixed.content[0].text, /lives on studio/);
+  c.close();
+  // office-say --on reads it there too.
+  const show = spawnSync(NODE, ['--no-warnings', SAY, 'show', made.id, '--on', 'studio'], { env: envFor('t1', env), encoding: 'utf8' });
+  assert.equal(show.status, 0, show.stderr);
+  assert.match(show.stdout, /Port it/);
+  assert.match(show.stdout, /studio\/t1/);
+  rmSync(own, { recursive: true, force: true });
+});
+
 test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and the subtree guard', async () => {
   const own = mkdtempSync(`${tmpdir()}/office-helpers-`);
   // ada is a desk whose card allows 4 helpers; ben (Kiro) and eve are two of them. ivy is a desk with Hire off; eve has no office.root.

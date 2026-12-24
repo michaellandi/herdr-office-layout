@@ -23,6 +23,10 @@
 //                                                           skills folder (only when the person asks)
 //   office-say uninstall-skill [--for ...] [--dry-run]      remove what install-skill wrote
 //   office-say mcp                                          the Threads MCP server on stdio (office-mcp.mjs)
+//   --on <machine>                                          (any thread command) the thread is kept on that
+//                                                           machine's core; without it an id that is not here
+//                                                           is looked for on each machine, and new keeps a
+//                                                           thread with an agent there on that machine
 //
 // Agents should run it through the launcher beside this file,
 // mods/office/office-say, which finds node and hc when they are not on PATH.
@@ -60,7 +64,7 @@ import {
 } from "./threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "./steering.js";
 import {
-  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, getDoc, update, updateDoc, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getDoc, update, updateDoc, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
 } from "./office-core.mjs";
 
 // The rpc, the reads and writes, names, Talk, mentions and delivery are in
@@ -80,6 +84,7 @@ function args(argv) {
     else if (a === "--split") out.split = true;
     else if (a === "--for") out.for = String(argv[++i] || "").split(",");
     else if (a === "--dry-run") out.dry = true;
+    else if (a === "--on") out.on = argv[++i];
     else out._.push(a);
   }
   return out;
@@ -320,6 +325,10 @@ try {
     console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|mcp|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
+  // A thread kept on another machine: --on names it (the Threads view does), else
+  // an id that is not here is looked for on each machine. new goes where its members are.
+  if (o.on) setOn(o.on);
+  else if (["say", "rename", "owner", "rm", "show"].includes(o._[0]) && o._[1]) useThread(o._[1]);
   run(o);
 } catch (e) {
   console.error(`office-say: ${e.message}`);

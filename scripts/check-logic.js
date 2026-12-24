@@ -3606,3 +3606,37 @@ mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("remote copy ok");
 }
+
+// Threads kept on another machine (threads.js): its addresses and this computer's,
+// which machine a new thread goes on, and what this computer passes on.
+{
+  const T = await import("../mods/office/threads.js");
+  const stored = { id: "th-a1", topic: "Port", from: "office:t5", members: ["office:t5", "t1", "t2", "you", "docs"], names: { t1: { name: "bo" }, "office:t5": { name: "ada" } }, created: 1, messages: [{ from: "t1", kind: "note", text: "hi", at: 1 }, { from: "you", kind: "note", text: "x", at: 2 }] };
+  const view = T.viewThread("studio", stored);
+  assert.equal(view.from, "t5");
+  assert.deepEqual(view.members, ["t5", "studio/t1", "studio/t2", "you", "docs"]);
+  assert.deepEqual(Object.keys(view.names).sort(), ["studio/t1", "t5"]);
+  assert.deepEqual(view.messages.map((m) => m.from), ["studio/t1", "you"]);
+  assert.deepEqual(T.storeThread("studio", view), stored, "back to studio's own addresses");
+  assert.equal(T.viewThread(null, stored), stored, "this computer's: unchanged");
+  assert.throws(() => T.storeAddress("studio", "loft/t1"), (e) => e.code === "cross_machine");
+  assert.equal(T.threadMachine(["t5", "you"]), null);
+  assert.equal(T.threadMachine(["t5", "studio/t1", "studio/t9"]), "studio");
+  assert.throws(() => T.threadMachine(["studio/t1", "loft/t1"]), (e) => e.code === "cross_machine");
+  // readThread keeps the relayed mark, nothing else new.
+  assert.equal(T.readThread({ ...stored, messages: [{ from: "t1", kind: "note", text: "a", at: 1, relayed: true, junk: 1 }] }).messages[0].relayed, true);
+  // Passed on from here: messages from that machine, to members here who own it,
+  // are mentioned by name or address, or with @all; once; recent ones only.
+  const v2 = { ...view, members: [...view.members, "t6"] };
+  const msg = (text, extra = {}) => ({ from: "studio/t1", kind: "status", text, at: 100, ...extra });
+  const nameOf = (a) => (a === "t6" ? "Cy" : null);
+  assert.deepEqual(T.relayTargets(v2, msg("done"), nameOf), ["t5"]);
+  assert.deepEqual(T.relayTargets(v2, msg("done, @cy look"), nameOf), ["t5", "t6"]);
+  assert.deepEqual(T.relayTargets(v2, msg("@all done"), nameOf), ["t5", "t6"]);
+  assert.deepEqual(T.relayTargets(v2, msg("done", { relayed: true }), nameOf), []);
+  assert.deepEqual(T.relayTargets(v2, msg("done"), nameOf, 200), [], "older than since");
+  assert.deepEqual(T.relayTargets(v2, { from: "t5", kind: "note", text: "@all", at: 100 }, nameOf), [], "written here: delivered here");
+  assert.deepEqual(T.relayTargets(v2, { from: "you", kind: "note", text: "@all", at: 100 }, nameOf), []);
+  assert.match(T.deliveryText(view, msg("done"), "/x/office-say"), /^\[office thread th-a1 "Port"\] status from studio\/t1: done\nReply with: \/x\/office-say say th-a1 /);
+  console.log("remote threads ok");
+}

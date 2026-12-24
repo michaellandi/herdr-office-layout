@@ -565,6 +565,12 @@ function ago(at) {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
+// A thread kept on another machine's core (threads.js): its machine, small.
+function machineBadge(machine) {
+  return div().flex_none().px(5).h(16).flex().items_center().rounded(4).border(1).border_color(C.line)
+    .text_size(ts("xs")).text_color(C.dim).tooltip(`Kept on ${machine}`).child(truncate(String(machine), 16));
+}
+
 function threadRow(t, on, view) {
   const look = threadLook(t);
   const last = lastMessage(t);
@@ -575,7 +581,8 @@ function threadRow(t, on, view) {
     .on_click((_e, cx) => view.pickThread(t.id, cx))
     .child(h_flex().gap(6).items_center()
       .child(div().size(7).flex_none().rounded(4).bg(look.color()))
-      .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic)))
+      .child(div().flex_1().min_w(0).truncate().text_size(ts("md")).font_weight(700).text_color(C.ink).child(t.topic))
+      .when(!!t.machine, (el) => el.child(machineBadge(t.machine))))
     .child(div().id(`thread-who-${safeId(t.id)}`).pl(13).truncate().text_size(ts("xs")).text_color(C.dim).tooltip(who.full).child(who.text))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
@@ -1199,7 +1206,8 @@ function threadTitle(view, chosen) {
       .tooltip("Double-click to rename")
       .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
       .child(text)))
-    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)));
+    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)))
+    .when(!!chosen.machine, (el) => el.child(machineBadge(chosen.machine)));
 }
 
 const threadMeta = (chosen) => {

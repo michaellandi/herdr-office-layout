@@ -687,6 +687,13 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(skipped.list.map((x) => x.address), ["b", "c"], "a helper whose own card changed was told already");
   assert.equal(treeNotices(revokedN.next, effectiveAll(chain, revoked)).list.length, 0, "told once");
   assert.equal(treeNotices(first.next, effectiveAll(chain, { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) })).list.length, 3, "a lower limit is announced too");
+  // Each helper's notice fits what it has: helper_hire with the office MCP server, else hc run and a thread.
+  const lower = { p: desk(P, { hire: "helpers", max: 2, talk: "family" }) };
+  const per = treeNotices(first.next, effectiveAll(chain, lower), new Set(), (a) => a === "b").list;
+  const byA = Object.fromEntries(per.map((x) => [x.address, x.text]));
+  assert.ok(/only with helper_hire/.test(byA.b) && !/hc run/.test(byA.b), byA.b);
+  assert.ok(/hc run --bg/.test(byA.a) && /office-say new/.test(byA.a), byA.a);
+  assert.ok(per.every((x) => !/hc send \$HC_TERMINAL_ID/.test(x.text)), "no hc send report path");
 
   // A desk whose labels give more than its card is awaiting Keep or Undo: nothing below it is rewritten meanwhile.
   const dispute = chain.map((t) => (t.parent ? t : { ...t, labels: { ...fullLabels } }));
@@ -1003,6 +1010,140 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "working" }), "wait", "not idle yet");
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
+  // Decided at send time: an agent with the office MCP server (office.mcp) is not typed the brief.
+  const { briefAction, MCP_GRACE_MS } = await import("../mods/office/brief.js");
+  const idle = { terminal: "t9", status: "idle", labels: {} };
+  const withMcp = { terminal: "t9", status: "idle", labels: { "office.mcp": "5" } };
+  assert.deepEqual(briefAction(p0, 2000, withMcp), { do: "skip", terminal: "t9" }, "the server's instructions carry it (Kiro's global entry, Claude, any CLI)");
+  assert.deepEqual(briefAction(p0, 2000, idle), { do: "wait", idleAt: 2000 }, "first idle: wait a moment for the server to connect");
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2000 + MCP_GRACE_MS - 1, idle), { do: "wait", idleAt: 2000 });
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2500, withMcp), { do: "skip", terminal: "t9" }, "connected during the wait");
+  assert.deepEqual(briefAction({ ...p0, idleAt: 2000 }, 2000 + MCP_GRACE_MS, idle), { do: "send", terminal: "t9" }, "no server: the brief is typed");
+  assert.deepEqual(briefAction(p0, 2000, { terminal: "t9", status: "working", labels: {} }), { do: "wait" }, "not idle yet");
+  assert.deepEqual(briefAction(p0, 2000, null), { do: "wait" });
+  assert.deepEqual(briefAction(p0, 1000 + BRIEF_WAIT_MS + 1, withMcp), { do: "drop" });
+  assert.ok(MCP_GRACE_MS < BRIEF_WAIT_MS);
+}
+
+// Office MCP for new hires (mcp.js): off by default; on, a local Claude hire gets the server for that launch
+// and every hire's brief names the thread_ tools.
+{
+  const { MCP_DOC, mcpOn, hireArgv, isClaude, serverEntry, getsServer } = await import("../mods/office/mcp.js");
+  const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/steering.js");
+  const { briefText } = await import("../mods/office/brief.js");
+  assert.equal(MCP_DOC, "office.mcpHires");
+  assert.ok(!mcpOn(undefined) && !mcpOn("true") && mcpOn(true), "only true is on");
+  const claude = { key: "claude", run: ["claude"] };
+  const kiro = { key: "kiro", run: ["kiro-cli", "chat"] };
+  const home = "/h/.config/herdr-app";
+  assert.deepEqual(hireArgv(claude, { on: false, appHome: home }), ["claude"], "off: unchanged");
+  assert.deepEqual(hireArgv(kiro, { on: true, appHome: home }), ["kiro-cli", "chat"], "Kiro has no per-launch option");
+  assert.deepEqual(hireArgv(claude, { on: true, appHome: home, remote: true }), ["claude"], "a remote space: the path is not there");
+  const on = hireArgv(claude, { on: true, appHome: home });
+  assert.equal(on.length, 3);
+  assert.ok(on[1].startsWith("--mcp-config=") && on[2] === "--allowedTools=mcp__herdr-office");
+  assert.deepEqual(JSON.parse(on[1].slice("--mcp-config=".length)), { mcpServers: { "herdr-office": { command: "sh", args: [`${home}/mods/office/office-say`, "mcp"] } } });
+  assert.deepEqual(serverEntry(home), { command: "sh", args: [`${home}/mods/office/office-say`, "mcp"] });
+  assert.ok(isClaude({ run: ["/usr/local/bin/claude"] }) && !isClaude({ key: "codex", run: ["codex"] }) && !isClaude(null));
+  assert.deepEqual(hireArgv(null, { on: true, appHome: home }), []);
+  assert.ok(getsServer(claude, on), "a Claude hire with the server: its instructions replace the typed brief");
+  assert.ok(!getsServer(claude, hireArgv(claude, { on: false, appHome: home })) && !getsServer(kiro, hireArgv(kiro, { on: true, appHome: home })), "everyone else still gets the typed brief");
+  const plain = briefText("/x/office-say.mjs");
+  const withMcp = briefText("/x/office-say.mjs", { mcp: true });
+  assert.ok(!plain.includes("thread_say") && withMcp.includes("thread_say"), "the line only while the switch is on");
+  assert.ok(withMcp.indexOf("thread_say") < withMcp.indexOf("Helpers"), "in the Threads section");
+  assert.ok(withMcp.includes(MCP_STEERING) && !THREADS_STEERING.includes(MCP_STEERING), "from steering.js, and not in the skill or help");
+}
+
+// hire.js: what can be hired, which agent a program is, and the plan the floor and helper_hire share.
+{
+  const { launchable, agentFor, hirePlan } = await import("../mods/office/hire.js");
+  const cat = [
+    { key: "kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true },
+    { key: "claude", run: ["claude"], match: ["claude-code"], installed: true },
+    { key: "codex", run: ["codex", "--no-daemon"], installed: false },
+    { key: "odd", installed: true },
+  ];
+  assert.deepEqual(launchable(cat).map((a) => a.key), ["kiro", "claude"], "installed, with a command");
+  assert.equal(agentFor(cat, ["aim", "sandbox", "--client", "kiro-cli", "chat"]).key, "kiro", "found in the foreground argv");
+  assert.equal(agentFor(cat, ["/usr/local/bin/claude"]).key, "claude");
+  assert.equal(agentFor(cat, ["codex"]), null, "not installed");
+  assert.equal(agentFor(null, ["kiro-cli"]), null);
+  const sp = { spaces: { sp1: "/work/harbor" }, default: "/work" };
+  assert.equal(hirePlan(cat[0], { space: { id: "sp1", machine: null }, startPaths: sp }).folder, "/work/harbor", "the space's own folder first");
+  assert.equal(hirePlan(cat[0], { space: { id: "sp2", machine: null }, startPaths: sp }).folder, "/work", "then this computer's default");
+  assert.equal(hirePlan(cat[0], { space: { id: "studio/sp2", machine: "studio" }, startPaths: sp }).folder, null, "a remote space: not this computer's default");
+  assert.deepEqual(hirePlan(cat[0], { mcp: true, appHome: "/h", space: { id: "sp1" } }).argv, ["kiro-cli"]);
+  const c = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp1" } });
+  assert.ok(c.gets, "gets is worked out before the claude-resume wrap");
+  assert.deepEqual(c.argv.slice(0, 3), ["sh", "/h/mods/office/claude-resume", "claude"], "a Claude hire goes through claude-resume, for + Hire and helper_hire alike");
+  assert.ok(c.argv[3].startsWith("--mcp-config=") && c.argv[4] === "--allowedTools=mcp__herdr-office" && c.argv.length === 5, "the server flags stay, after the program");
+  assert.equal(c.program, 2, "where the agent's own command is");
+  assert.equal(hirePlan(cat[0], { appHome: "/h", space: { id: "sp1" } }).program, 0);
+  assert.deepEqual(hirePlan(cat[1], { appHome: "", space: { id: "sp1" } }).argv, ["claude"], "no app home (the demo floor): no wrap, no server");
+  const far = hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "studio/sp1" } });
+  assert.ok(!far.gets && far.argv.length === 1 && far.argv[0] === "claude", "another machine: no server and no wrap");
+  assert.deepEqual(hirePlan(cat[1], { mcp: true, appHome: "/h", space: { id: "sp9", machine: "studio" } }).argv, ["claude"], "a space whose machine is set: the same");
+}
+
+// settingsdoc.js: the floor mirrors what programs outside the app need into one core document.
+{
+  const { SETTINGS_DOC, DOC_NAME, settingsValue, fromSettings } = await import("../mods/office/settingsdoc.js");
+  assert.ok(DOC_NAME.test(SETTINGS_DOC) && !DOC_NAME.test("office.mcpHires") && !DOC_NAME.test("office.hireLimit"), "a valid core name; the app's own names are not");
+  const shared = {
+    "office.mcpHires": true, "office.send": false, "office.hireLimit": 20, "office.hireStart": 4, "office.hireDefault": "off", "office.talkDefault": "space",
+    "office.startPaths": { default: "/work", spaces: { sp1: "/work/a" } },
+    "office.catalog": [{ key: "kiro", name: "Kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true, icon: "x.svg", tile: "#000" }, { name: "no key" }],
+    "office.secret": "not copied",
+  };
+  const v = settingsValue((n) => shared[n], { t1: { created: 1, hire: "helpers", max: 3, talk: "family", note: "dropped" }, t2: { created: 2, allowed: true } });
+  assert.deepEqual(Object.keys(v).sort(), ["catalog", "grants", "hireDefault", "hireLimit", "hireStart", "mcpHires", "send", "startPaths", "talkDefault", "v"]);
+  assert.deepEqual(v.catalog, [{ key: "kiro", name: "Kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true }], "only what a hire needs");
+  assert.deepEqual(v.grants, { t1: { created: 1, hire: "helpers", talk: "family", max: 3 }, t2: { created: 2, allowed: true } });
+  assert.ok(!JSON.stringify(v).includes("not copied"));
+  assert.equal(JSON.stringify(settingsValue((n) => shared[n], null)), JSON.stringify(settingsValue((n) => shared[n], null)), "the same values give the same text, so nothing is rewritten");
+  const back = fromSettings(v);
+  assert.deepEqual([back.mcpHires, back.send, back.talkDefault, back.get("office.hireLimit"), back.get("office.hireStart"), back.get("office.hireDefault")], [true, false, "space", 20, 4, "off"]);
+  assert.equal(fromSettings(null), null, "no document: the office is not running");
+  assert.equal(fromSettings({ v: 99 }), null, "a newer layout of the document is not guessed at");
+  const empty = settingsValue(() => undefined, null);
+  assert.deepEqual([empty.mcpHires, empty.hireLimit, empty.hireStart, empty.hireDefault, empty.talkDefault, empty.grants, empty.catalog.length], [false, 100, 3, "helpers", "family", null, 0], "the Settings defaults");
+}
+
+// kiromcp.js: Kiro gets the office tools only from a global kiro-cli entry; the office asks kiro-cli and warns.
+{
+  const K = await import("../mods/office/kiromcp.js");
+  // What kiro-cli 3.14 `mcp list` prints (global entries are listed under the default agent).
+  const listed = "\n🤖 default:\n\n  kiro_default\n    • herdr-office sh\n    • other-srv    echo\n\n📄 workspace:\n\n  kiro_help\n    (empty)\n";
+  const other = "\n🤖 default:\n\n  kiro_default\n    • herdr-office-old sh\n    • other-srv    echo\n";
+  assert.equal(K.parseKiroList(listed, 0), "ok");
+  assert.equal(K.parseKiroList(other, 0), "missing", "a longer name is another server");
+  assert.equal(K.parseKiroList("No MCP server configurations found.\n", 0), "missing");
+  assert.equal(K.parseKiroList("zsh:1: command not found: kiro-cli", 127), "no-kiro");
+  assert.equal(K.kiroAddLine("/h/app"), "kiro-cli mcp add --scope global --name herdr-office --command sh --args /h/app/mods/office/office-say --args mcp");
+  assert.equal(K.kiroAddLine("/h/My Home"), "kiro-cli mcp add --scope global --name herdr-office --command sh --args '/h/My Home/mods/office/office-say' --args mcp", "a path with a space is quoted");
+  assert.equal(K.KIRO_REMOVE_LINE, "kiro-cli mcp remove --scope global --name herdr-office");
+  // Asked again after a minute, or at once after Set up or Remove; not twice at the same time.
+  assert.ok(K.kiroStale(null, 1000) && K.kiroStale({ state: "ok", at: 0 }, 61001) && !K.kiroStale({ state: "ok", at: 1000 }, 30000));
+  assert.ok(K.kiroStale({ state: "ok", at: 1000 }, 2000, true), "force");
+  assert.ok(!K.kiroStale({ state: "checking", at: 1000 }, 2000, true), "already asking");
+  // The Hire screen's warning.
+  const cat = [{ key: "kiro", installed: true, run: ["kiro-cli"] }];
+  const missing = { state: "missing", at: 1 };
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: missing }), "Kiro won't get the office tools: not set up.");
+  assert.equal(K.kiroHireWarning({ mcpOn: false, catalog: cat, remote: false, status: missing }), null, "switch off");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: missing }), null, "a remote space: this computer only");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: [{ key: "kiro", installed: false }], remote: false, status: missing }), null, "no Kiro");
+  for (const st of ["ok", "checking", "no-kiro", "error"]) assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: st } }), null, st);
+  assert.match(K.kiroStatusText({ state: "ok" }), /^Set up/);
+  assert.match(K.kiroStatusText({ state: "missing" }), /^Not set up/);
+  const add = K.kiroConfirmText("add", "/h/app");
+  assert.equal(add.line, K.kiroAddLine("/h/app"), "the dialog shows the exact command it runs");
+  assert.match(add.what, /global MCP config, so every kiro-cli session/);
+  assert.equal(K.kiroConfirmText("remove", "/h/app").line, K.KIRO_REMOVE_LINE);
+  assert.match(K.KIRO_ALLOW_NOTE, /Create allow rule/);
+  assert.deepEqual(K.kiroLineParts(K.KIRO_REMOVE_LINE), ["kiro-cli mcp remove \\", "--scope global \\", "--name herdr-office"], "one option a line, still a shell command");
+  assert.equal(K.kiroLineParts(K.kiroAddLine("/h/app")).join("\n").replace(/ \\\n/g, " "), K.kiroAddLine("/h/app"), "the lines join back to the exact command");
 }
 
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.

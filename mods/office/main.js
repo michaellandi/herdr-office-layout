@@ -25,9 +25,12 @@ import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./ide
 import { assignSeats, moveSeat, swallowsClick } from "./seats.js";
 import { assignRooms } from "./rooms.js";
 import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.js";
-import { briefText, briefTarget } from "./brief.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
-import { withResume } from "./resume.js";
+import { briefText, briefAction } from "./brief.js";
+import { MCP_DOC, mcpOn } from "./mcp.js";
+import { hirePlan } from "./hire.js";
+import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
+import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, parseKiroList, kiroStale } from "./kiromcp.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -45,7 +48,7 @@ import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
 import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawDesks, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules } from "./draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawSchedules, drawKiroTools } from "./draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./schedule.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./graph.js";
 import { VIEW_DOC, viewNow } from "./view.js";
@@ -283,6 +286,8 @@ export default class Office extends View {
       this.maxFor = null;
     }
     if (this.role === "hirelimit") this.startHireLimit(cx);
+    if (this.role === "kirotools") this.startKiroTools(cx);
+    if (this.role === "settings" || this.role === "hire") this.kiroCheck(cx);
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
@@ -614,6 +619,7 @@ export default class Office extends View {
     this.nameHires();
     this.syncTabNames();
     this.sendBriefs();
+    this.mirrorSettings();
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
@@ -1719,7 +1725,8 @@ export default class Office extends View {
   // Settings (the header's gear, drawSettings): three group headings, seven
   // rows and two lines, drawn at K.
   openSettings() {
-    const rows = 3 * 24 + 7 * 47 + 2 * 9 + 14;
+    // Four group heads, nine rows, three rules: Answers, Hiring, Agents (two), Folders.
+    const rows = 4 * 24 + 9 * 47 + 3 * 9 + 14;
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
 
@@ -1729,6 +1736,8 @@ export default class Office extends View {
       const on = shared(SEND_DOC) !== true;
       setShared(SEND_DOC, on);
       setShared("office.allowSend", sendAllowed(on, shared("office.demo") === true));
+    } else if (which === "mcp") {
+      setShared(MCP_DOC, !mcpOn(shared(MCP_DOC)));
     } else {
       setShared(ENFORCE_DOC, shared(ENFORCE_DOC) === "end" ? "show" : "end");
     }
@@ -1860,7 +1869,7 @@ export default class Office extends View {
     const tabs = (space?.tabs || []).map((t) => t.id);
     run("tab.new", args);
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
-      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now() }]);
+      setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now(), mcp: mcpOn(shared(MCP_DOC)) }]);
     }
     const labels = this.hireLabels();
     if ((!name && !labels.length) || !space?.id || demoOn()) return;
@@ -1881,11 +1890,52 @@ export default class Office extends View {
       const pane = newHirePane(spaces(), panes(), pending);
       const terminal = pane ? (panes().find((p) => p.pane === pane) || {}).terminal : null;
       const agent = terminal ? agents().find((a) => a.address === terminal) : null;
-      const target = briefTarget(pending, now, terminal ? { terminal, status: agent ? agent.status : null } : null);
-      if (target === "wait") left.push(pending);
-      else if (target) this.sendBrief(target);
+      const term = terminal ? terminals().find((t) => t.address === terminal) : null;
+      // Decided now, not at hire time: an agent that connected to the office MCP
+      // server (office.mcp, any CLI, such as Kiro with its global entry) is not typed the brief.
+      const act = briefAction(pending, now, terminal ? { terminal, status: agent ? agent.status : null, labels: term ? term.labels : null } : null);
+      if (act.do === "wait") left.push(act.idleAt ? { ...pending, idleAt: act.idleAt } : pending);
+      else if (act.do === "skip") hc(["label", String(act.terminal), `${BRIEFED_LABEL}=${Date.now()}`]).catch(() => {});
+      else if (act.do === "send") this.sendBrief(act.terminal, pending.mcp === true);
     }
     setShared("office.hireBriefs", left);
+  }
+
+  // Floor copy, every tick: the settings programs outside the app need (the
+  // MCP server, office-say), mirrored into the core document office.settings
+  // (settingsdoc.js), once at start and again when any of them changes. Herdr
+  // keeps shared values in the app home, where they cannot see them.
+  mirrorSettings() {
+    if (demoOn() || this.settingsBusy) return;
+    const value = settingsValue((name) => shared(name), cardGrants());
+    const text = JSON.stringify(value);
+    if (text === this.settingsSent) return;
+    this.settingsBusy = true;
+    const call = async (method, params) => {
+      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "office-settings", line], { timeout: 8000 });
+      for (const row of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(row);
+          if (msg && msg.id === 1) return msg;
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return null;
+    };
+    (async () => {
+      for (let i = 0; i < 3; i += 1) {
+        const got = await call("doc.get", { name: SETTINGS_DOC });
+        const set = await call("doc.set", { name: SETTINGS_DOC, value, version: got?.result?.version ?? 0 });
+        if (set && !set.error) {
+          this.settingsSent = text;
+          return;
+        }
+      }
+    })().catch(() => {}).finally(() => {
+      this.settingsBusy = false;
+    });
   }
 
   // Agents run the office-say launcher by its path, so it has to be
@@ -1898,13 +1948,20 @@ export default class Office extends View {
 
   // The brief, then the office.briefed label once it was typed, so the card
   // says the agent was told and office-say does not tell it again.
-  async sendBrief(address) {
+  // `mcp`: Office MCP for new hires was on at the hire, so the brief names the thread_ tools.
+  async sendBrief(address, mcp = false) {
     try {
-      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome())) + "\n", true);
+      const r = await deliver((a) => hc(a), address, briefText(sayPath(appHome()), { mcp }) + "\n", true);
       if (r.ok) await hc(["label", String(address), `${BRIEFED_LABEL}=${Date.now()}`]);
     } catch {
       // Not sent: the card keeps saying "not checked".
     }
+  }
+
+  // Is this terminal connected to the office MCP server (office.mcp, steering.js)?
+  hasMcp(address) {
+    const t = terminals().find((x) => x.address === address);
+    return !!(t && t.labels && t.labels[MCP_LABEL]);
   }
 
   // What the card says about this agent and Threads (steering.js): whether
@@ -2296,6 +2353,61 @@ export default class Office extends View {
     openOverlay({ mod: "office", props: { role: "hirelimit", which: w }, kind: "dialog", width: 420, height: 250, frame: "none" });
   }
 
+  // Kiro and the office tools (kiromcp.js): is the herdr-office entry in
+  // kiro-cli's global MCP config? kiro-cli is asked through the person's login
+  // shell, where + Hire finds it too; the answer is kept a minute in KIRO_DOC
+  // and asked again after Set up or Remove.
+  kiroShell(line) {
+    return exec("sh", ["-c", 'cd /tmp && exec "${SHELL:-/bin/zsh}" -lc "$1"', "office-kiro", line], { timeout: 30000 });
+  }
+
+  kiroCheck(cx, force = false) {
+    if (demoOn() || !cx) return;
+    const now = Date.now();
+    if (!kiroStale(shared(KIRO_DOC), now, force)) return;
+    setShared(KIRO_DOC, { state: "checking", at: now });
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await this.kiroShell(KIRO_LIST_LINE);
+        setShared(KIRO_DOC, { state: parseKiroList(`${r.stdout || ""}\n${r.stderr || ""}`, r.code), at: Date.now() });
+      } catch (e) {
+        setShared(KIRO_DOC, { state: "error", at: Date.now(), note: String((e && e.message) || e) });
+      }
+      cx2.notify();
+    });
+  }
+
+  // Set up or Remove, in a small dialog that shows the exact command first.
+  openKiroTools(which) {
+    if (demoOn()) return;
+    openOverlay({ mod: "office", props: { role: "kirotools", which: which === "remove" ? "remove" : "add" }, kind: "dialog", width: 560, height: 380, frame: "none" });
+  }
+
+  startKiroTools() {
+    this.kiroWhich = props()?.which === "remove" ? "remove" : "add";
+    this.kiroResult = null;
+    this.kiroBusy = false;
+  }
+
+  runKiroTools(cx) {
+    if (this.kiroBusy || this.kiroResult) return;
+    this.kiroBusy = true;
+    const line = this.kiroWhich === "remove" ? KIRO_REMOVE_LINE : kiroAddLine(appHome());
+    if (cx) cx.notify();
+    cx.spawn(async (cx2) => {
+      try {
+        const r = await this.kiroShell(line);
+        const said = String(`${r.stdout || ""}\n${r.stderr || ""}`).replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trim().split("\n").filter(Boolean).slice(-3).join("\n");
+        this.kiroResult = { ok: r.code === 0, text: said || (r.code === 0 ? "Done." : `kiro-cli exited with ${r.code}`) };
+      } catch (e) {
+        this.kiroResult = { ok: false, text: String((e && e.message) || e) };
+      }
+      this.kiroBusy = false;
+      this.kiroCheck(cx2, true);
+      cx2.notify();
+    });
+  }
+
   startHireLimit(cx) {
     this.limitNote = null;
     const w = props()?.which;
@@ -2513,7 +2625,7 @@ export default class Office extends View {
         cx2.notify();
         return;
       }
-      const text = noticeText(said, after);
+      const text = noticeText(said, after, { mcp: this.hasMcp(address) });
       const who = this.personOf(address);
       if (text && shared("office.allowSend") === true && who && who.status !== "blocked") {
         await deliver((a) => hc(a), address, text, true);
@@ -2630,7 +2742,7 @@ export default class Office extends View {
   // a helper whose own card just changed was told by setPerm.
   noticeTreeChanges(cx) {
     this.effMemo = null;
-    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []));
+    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
     this.lastEff = next;
     if (shared("office.allowSend") !== true) return;
     for (const { address, text } of list) {
@@ -2685,14 +2797,17 @@ export default class Office extends View {
   pickAgent(agent) {
     if (!agent || !Array.isArray(agent.run)) return;
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
-    // A Claude hire goes through claude-resume (resume.js), so it comes back
-    // into the same session after a Herdr restart.
-    const remote = (space?.machine ?? null) !== null;
-    const args = { argv: withResume(agent.run, { appHome: demoOn() ? "" : appHome(), remote }), focus: true };
+    // The argv and folder come from hire.js, shared with the MCP server's helper_hire: a Claude
+    // hire goes through claude-resume (resume.js), so it comes back into the same session after a
+    // Herdr restart; with Settings, Office MCP for new hires, it also gets the Threads tools
+    // (mcp.js), and the server's instructions instead of the typed brief.
+    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC) });
+    const args = { argv: plan.argv, focus: true };
     const name = this.hireName();
     if (name) args.name = name;
     if (space?.id) args.space = space.id;
-    this.hire(withStartFolder(args, space, shared(START_DOC)), space, true);
+    if (plan.folder) args.folder = plan.folder;
+    this.hire(args, space, !plan.gets);
     this.closeHire();
   }
 
@@ -3580,7 +3695,7 @@ export default class Office extends View {
         const made = await this.officeSay(["new", topic, "--from", "you", ...to.flatMap((a) => ["--to", a])]);
         const id = String(made.stdout || "").trim().split("\n").pop().trim();
         if (!/^th-/.test(id)) throw new Error("no thread id came back");
-        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", ...(live ? [] : ["--quiet"])]);
+        if (first) await this.officeSay(["say", id, "ask", first, "--from", "you", "--split", ...(live ? [] : ["--quiet"])]);
         this.newForm = null;
         this.mention = null;
         this.sentIn = id;
@@ -3605,7 +3720,8 @@ export default class Office extends View {
     if (!chosen || !text) return;
     const kind = threadState(chosen) === "waiting" ? "answer" : "note";
     const live = shared("office.allowSend") === true;
-    const args = ["say", chosen.id, kind, text, "--from", "you", ...(live ? [] : ["--quiet"])];
+    // --split: a long message from the person goes as numbered parts, never cut.
+    const args = ["say", chosen.id, kind, text, "--from", "you", "--split", ...(live ? [] : ["--quiet"])];
     this.pending = this.pending.filter((p) => !(p.failed && p.id === chosen.id));
     this.threadNote = live ? "" : "Saved, not delivered (the send prop is off).";
     this.sentIn = chosen.id;
@@ -3741,6 +3857,7 @@ export default class Office extends View {
     if (this.role === "newspace") return drawNewSpace(this);
     if (this.role === "spacesettings") return drawSpaceSettings(this);
     if (this.role === "hirelimit") return drawHireLimit(this);
+    if (this.role === "kirotools") return drawKiroTools(this);
     if (this.role === "settings") return drawSettings(this);
     if (this.role === "schedules") return drawSchedules(this);
     if (this.role === "standup") return drawStandup(this);

@@ -2,8 +2,10 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home } from "herdr";
-import { START_DOC, hireStart, tildePath, cleanStartPaths } from "./startpath.js";
+import { run, shared, setShared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
+import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
+import { MCP_DOC, mcpOn } from "./mcp.js";
+import { KIRO_DOC, kiroHireWarning, kiroStatusText, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
@@ -253,6 +255,10 @@ export function drawSettings(view) {
     .child(talkDefaultRow(view))
     .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
     .child(line())
+    .child(head("Agents"))
+    .child(switchRow(view, "mcp", "Office MCP for new hires", "Claude hires get the Threads tools", mcpOn(shared(MCP_DOC))))
+    .child(kiroToolsRow(view))
+    .child(line())
     .child(head("Folders"))
     .child(defaultStartRow(view));
 }
@@ -312,6 +318,19 @@ function defaultStartRow(view) {
       .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
     .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
+}
+
+// Settings, Agents: whether Kiro gets the office tools (kiromcp.js), with
+// Set up or Remove. kiro-cli is asked when Settings opens.
+function kiroToolsRow(view) {
+  const status = shared(KIRO_DOC);
+  const s = status && status.state;
+  const key = s === "ok" ? ["remove", "Remove", C.bad] : s === "missing" ? ["add", "Set up", C.accent] : null;
+  return stop(h_flex().id("kiro-tools").px(10).py(5).gap(8).items_center().rounded(6)
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Kiro office tools"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().tooltip(kiroStatusText(status)).child(kiroStatusText(status))))
+    .when(!!key, (el) => el.child(smallKey(`kiro-tools-${key[0]}`, key[1], key[2], () => view.openKiroTools(key[0])))));
 }
 
 // A labelled on/off row in Settings; the choice is kept in shared documents (settings.js).
@@ -2842,6 +2861,8 @@ export function drawHire(view) {
   const spaceId = view.spaceId;
   const space = spaces().find((s) => s.id === spaceId) || spaces().find((s) => s.active);
   const catalog = Array.isArray(view.catalog) ? view.catalog : null;
+  // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js); this computer only.
+  const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!spaceMachine(space?.id) || (space?.machine ?? null) !== null, status: shared(KIRO_DOC) });
   const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
   // A field's label beside its box, so the form stays short enough for the
   // agent list and the install box to fit without scrolling.
@@ -2862,6 +2883,9 @@ export function drawHire(view) {
         new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
     .when(!!view.nameInput, (el) => el.child(row("Tab", view.nameInput, "hire-name")))
     .child(div().pt(4).child(field("Open with")))
+    .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
+      .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add"))))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
 }
 
@@ -3065,6 +3089,33 @@ export function drawHireLimit(view) {
     .child(h_flex().gap(8).justify_end()
       .child(button("hirelimit-cancel", choice ? "Close" : "Cancel", false, () => view.closeHire()))
       .when(!choice, (el) => el.child(button("hirelimit-save", "Save", true, (cx) => view.saveHireLimit(cx)))));
+}
+
+// Set up or Remove the office tools for Kiro: the exact command, what it
+// changes, then Run; afterwards what kiro-cli said, and the allow-rule hint.
+export function drawKiroTools(view) {
+  const root = v_flex().id("office-kirotools").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
+  const framed = !!frameOf();
+  const which = view.kiroWhich || "add";
+  const t = kiroConfirmText(which, appHome());
+  const done = view.kiroResult;
+  const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
+    (sk) => [skinText(sk, text, "sm", 700)],
+    (el) => el.px(14).h(30).flex().items_center().rounded(6).bg(go ? C.accent : C.chip).text_size(ts("sm")).font_weight(700).text_color(go ? C.accentInk : C.ink).cursor_pointer().child(text));
+  return (framed ? frameBox(root, 0, C.bg) : root)
+    .child(h_flex().justify_between().items_center()
+      .child(div().text_size(ts("lg")).font_weight(800).when(!!crt() || !!neon(), (el) => el.font_family(MONO)).child(consoleFrame() ? t.title.toUpperCase() : t.title))
+      .child(skinKey(div().id("kirotools-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("×"))))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(done ? "Ran" : "This runs, in your login shell"))
+    .child(v_flex().px(8).py(6).rounded(6).bg(C.input).border(1).border_color(C.line).text_size(ts("xs")).font_family(MONO).text_color(C.ink)
+      .children(kiroLineParts(t.line).map((part, i) => div().id(`kirotools-line-${i}`).child(part))))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(C.dim).child(t.what))
+    .when(!!done, (el) => el.child(div().text_size(ts("xs")).line_height(1.4).text_color(done.ok ? C.good : C.bad).child(done.text)))
+    .when(!!done && done.ok && which === "add", (el) => el.child(div().text_size(ts("xs")).line_height(1.4).text_color(C.soft).child(KIRO_ALLOW_NOTE)))
+    .child(div().flex_1())
+    .child(h_flex().gap(8).justify_end()
+      .child(button("kirotools-cancel", done ? "Close" : "Cancel", false, () => view.closeHire()))
+      .when(!done, (el) => el.child(button("kirotools-run", view.kiroBusy ? "Running…" : which === "remove" ? "Remove" : "Set up", true, (cx) => view.runKiroTools(cx)))));
 }
 
 export function drawStandup(view) {

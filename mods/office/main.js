@@ -46,6 +46,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
+import { REMOTES_DOC, NODE_PROBE, parseProbe, pickNode, probeDue } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -722,6 +723,7 @@ export default class Office extends View {
     this.syncTabNames();
     this.sendBriefs();
     this.mirrorSettings();
+    this.remoteOffice();
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
@@ -2210,6 +2212,58 @@ export default class Office extends View {
     })().catch(() => {}).finally(() => {
       this.settingsBusy = false;
     });
+  }
+
+  // ---- Office tools on other machines (remote.js) ------------------------
+  //
+  // Floor copy, every tick: for each machine Herdr has ready, ask it for
+  // Node.js (again every ten minutes, and when it comes back). What each machine
+  // said is kept in the shared value REMOTES_DOC, for the floor's notice, the
+  // cards and the Hire screen. Never on the demo floor or under herdr-app check.
+  setRemote(name, patch) {
+    const all = shared(REMOTES_DOC);
+    const next = { ...(all && typeof all === "object" ? all : {}) };
+    next[name] = { ...(next[name] || {}), ...patch };
+    setShared(REMOTES_DOC, next);
+    return next[name];
+  }
+
+  remoteOffice() {
+    if (demoOn() || checking()) return;
+    let list = [];
+    try {
+      list = machines() || [];
+    } catch {
+      list = [];
+    }
+    const now = Date.now();
+    const all = shared(REMOTES_DOC) || {};
+    this.remoteBusy = this.remoteBusy || new Set();
+    for (const m of list) {
+      if (!m || !m.name) continue;
+      const name = m.name;
+      const st = all[name] || null;
+      if (m.layout !== "ready") {
+        if (!st || st.wasReady !== false) this.setRemote(name, { wasReady: false });
+        continue;
+      }
+      if (this.remoteBusy.has(name)) continue;
+      if (probeDue(st, now, true)) {
+        this.remoteBusy.add(name);
+        this.probeNode(name).finally(() => this.remoteBusy.delete(name));
+      }
+    }
+  }
+
+  async probeNode(name) {
+    try {
+      const r = await exec("sh", ["-c", NODE_PROBE], { on: name, timeout: 30000 });
+      const probe = parseProbe(r && r.stdout);
+      const node = { ...pickNode(probe), at: Date.now() };
+      this.setRemote(name, { node, home: probe.home, data: probe.data, wasReady: true });
+    } catch (e) {
+      this.setRemote(name, { node: { state: "error", note: String((e && e.message) || e).slice(0, 120), at: Date.now() }, wasReady: true });
+    }
   }
 
   // Agents run the office-say launcher by its path, so it has to be

@@ -17,9 +17,14 @@ import { settingsValue, DOC_NAME } from '../mods/office/settingsdoc.js';
 const settingsDoc = (shared, grants) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
-const SERVER = here('../mods/office/office-mcp.mjs');
-const SAY = here('../mods/office/office-say.mjs');
-const LAUNCHER = here('../mods/office/office-say');
+// OFFICE_MODS: another copy of the files to test (such as a remote install), and
+// OFFICE_NODE: the node that runs the server and office-say (such as an older one, for the
+// version the remote install needs); the stand-in hc keeps the node on PATH.
+const MODS = process.env.OFFICE_MODS || here('../mods/office');
+const NODE = process.env.OFFICE_NODE || process.execPath;
+const SERVER = `${MODS}/office-mcp.mjs`;
+const SAY = `${MODS}/office-say.mjs`;
+const LAUNCHER = `${MODS}/office-say`;
 const FAKE = here('./fake-hc.mjs');
 const TERMINALS = {
   t1: { name: 'lead' },
@@ -36,7 +41,7 @@ const settle = async (n) => { for (let i = 0; i < 100 && sent().length < n; i +=
 
 // A client for one server process.
 function client(me, extra) {
-  const p = spawn(process.execPath, ['--no-warnings', SERVER], { env: envFor(me, extra), stdio: ['pipe', 'pipe', 'inherit'] });
+  const p = spawn(NODE, ['--no-warnings', SERVER], { env: envFor(me, extra), stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
   let buf = '';
   p.stdout.on('data', (d) => {
@@ -61,7 +66,7 @@ function client(me, extra) {
 const data = (r) => r.structuredContent;
 const say = (me, ...args) => {
   const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
-  return spawnSync(process.execPath, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
+  return spawnSync(NODE, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
 };
 
 // The office is running: the floor has mirrored its settings (else the server stays quiet).

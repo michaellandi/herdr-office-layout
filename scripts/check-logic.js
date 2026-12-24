@@ -3459,3 +3459,62 @@ console.log("exit ok");
   assert.equal(/" \+"|" ⇄"|"⇄"/.test(body), false, "permMarks adds no hire or talk mark");
   console.log("name mark ok");
 }
+
+// Office tools on another machine (remote.js): finding Node.js there, and what
+// the floor, the card and the Hire screen say when it is missing or too old.
+{
+  const RM = await import("../mods/office/remote.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  assert.deepEqual(RM.nodeVersion("v18.20.8\n"), [18, 20, 8]);
+  assert.equal(RM.nodeVersion("bash: node: not found"), null);
+  assert.equal(RM.nodeOk(`v${RM.NODE_MIN}.0.0`), true);
+  assert.equal(RM.nodeOk(`v${RM.NODE_MIN - 1}.9.9`), false);
+  // The probe's lines; PATH or a login shell first, else the newest new enough one.
+  const probe = RM.parseProbe("node\tpath\t/usr/bin/node\tv12.1.0\nnode\tother\t/h/.nvm/a/node\tv18.2.0\nnode\tother\t/h/.nvm/b/node\tv20.1.0\nhome\t/h\ndata\t/h/.local/share\njunk\n");
+  assert.deepEqual(probe.nodes.length, 3);
+  assert.equal(probe.home, "/h");
+  assert.equal(probe.data, "/h/.local/share");
+  assert.deepEqual(RM.pickNode(probe), { state: "ok", path: "/h/.nvm/b/node", version: "v20.1.0" });
+  assert.equal(RM.pickNode(RM.parseProbe("node\tlogin\t/l/node\tv18.0.0\nnode\tother\t/o/node\tv22.0.0\n")).path, "/l/node");
+  assert.deepEqual(RM.pickNode(RM.parseProbe("node\tpath\t/usr/bin/node\tv12.1.0\nnode\tother\t/o/node\tv14.2.0\n")), { state: "old", path: "/o/node", version: "v14.2.0" });
+  assert.deepEqual(RM.pickNode(RM.parseProbe("home\t/h\n")), { state: "missing" });
+  // The words: one notice per machine, a card line, nothing when it is fine.
+  assert.equal(RM.nodeNotice("studio", { node: { state: "missing" } }), `Office tools on studio need Node.js ${RM.NODE_MIN} or newer (not found)`);
+  assert.equal(RM.nodeNotice("studio", { node: { state: "old", version: "v14.2.0" } }), `Office tools on studio need Node.js ${RM.NODE_MIN} or newer (found 14.2.0)`);
+  assert.equal(RM.nodeNotice("studio", { node: { state: "ok", version: "v18.0.0" } }), null);
+  assert.equal(RM.nodeNotice("studio", null), null, "not asked yet: no notice");
+  assert.equal(RM.cardToolsLine("studio", { node: { state: "missing" } }).bad, true);
+  assert.match(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok" } }).text, /on studio \(Node\.js 18\.20\.8\)/);
+  assert.equal(RM.cardToolsLine("studio", { node: { state: "ok" }, install: { state: "error", error: "x" } }).bad, true);
+  // When to ask again.
+  const now = 1e12;
+  assert.equal(RM.probeDue(null, now, true), true);
+  assert.equal(RM.probeDue(null, now, false), false, "not while the machine is not ready");
+  assert.equal(RM.probeDue({ node: { at: now - 1000 }, wasReady: true }, now, true), false);
+  assert.equal(RM.probeDue({ node: { at: now - RM.PROBE_MS - 1 } }, now, true), true);
+  assert.equal(RM.probeDue({ node: { at: now - 1000 }, wasReady: false }, now, true), true, "asked again when it comes back");
+  assert.equal(RM.probeDue({ busy: true, busyAt: now - 1000 }, now, true), false);
+
+  // The probe itself, in a bare sh with a made-up home: a node outside PATH
+  // (nvm style) is found, with its version; with none, only home and data.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-node-")));
+  const run = (env) => spawnSync("sh", ["-c", RM.NODE_PROBE], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp, SHELL: "/bin/sh", ...env }, timeout: 20000 });
+  const none = RM.parseProbe(run({}).stdout);
+  assert.equal(none.nodes.length, 0);
+  assert.equal(none.home, tmp);
+  assert.equal(none.data, `${tmp}/.local/share`);
+  assert.equal(RM.parseProbe(run({ XDG_DATA_HOME: "/x/data" }).stdout).data, "/x/data");
+  for (const [v, ver] of [["v14.21.3", "v14.21.3"], ["v18.20.8", "v18.20.8"]]) {
+    const bin = path.join(tmp, ".nvm/versions/node", v, "bin");
+    fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "node"), `#!/bin/sh\necho ${ver}\n`, { mode: 0o755 });
+  }
+  const found = RM.parseProbe(run({}).stdout);
+  assert.deepEqual(found.nodes.map((n) => n.version), ["v14.21.3", "v18.20.8"]);
+  assert.deepEqual(RM.pickNode(found), { state: "ok", path: path.join(tmp, ".nvm/versions/node/v18.20.8/bin/node"), version: "v18.20.8" });
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("remote node ok");
+}

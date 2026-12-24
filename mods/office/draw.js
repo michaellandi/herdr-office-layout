@@ -5,14 +5,14 @@ import { h_flex, v_flex, Input, Textarea } from "gpui-base";
 import { shared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
-import { REMOTES_DOC, nodeNotice, cardToolsLine } from "./remote.js";
+import { REMOTES_DOC, nodeNotice, cardToolsLine, copyUsable } from "./remote.js";
 import { KIRO_DOC, kiroDoc, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
-import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv, keepDashSpaces } from "./text.js";
+import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv, keepDashSpaces, foldLines, CHARS_SHOWN } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
 import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
 import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
@@ -26,7 +26,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
-import { workingLabel, MESSAGE_WINDOW } from "./working.js";
+import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
@@ -755,29 +755,16 @@ function parseLines(text) {
   return out;
 }
 
-// How many lines of a message show before "Show all".
+// How many lines, and characters, of a message show before "Show all"
+// (text.js foldLines).
 const LINES_SHOWN = 24;
 
 function messageText(view, text, mid) {
   const lines = parseLines(text);
-  const count = lines.reduce((n, l) => n + (l.kind === "text" ? l.body.split("\n").length : 1), 0);
   const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
-  let shown = lines;
-  if (!open && count > LINES_SHOWN) {
-    shown = [];
-    let left = LINES_SHOWN;
-    for (const l of lines) {
-      if (left <= 0) break;
-      if (l.kind === "text") {
-        const parts = l.body.split("\n");
-        shown.push(parts.length > left ? { ...l, body: parts.slice(0, left).join("\n") } : l);
-        left -= Math.min(parts.length, left);
-      } else {
-        shown.push(l);
-        left -= 1;
-      }
-    }
-  }
+  const fold = foldLines(lines, LINES_SHOWN, CHARS_SHOWN);
+  const count = fold.lines;
+  const shown = open ? lines : fold.shown;
   const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(l.body));
   return v_flex().w_full().gap(1)
     .children(shown.map((l, n) => {
@@ -792,9 +779,9 @@ function messageText(view, text, mid) {
       }
       return body(l, n);
     }))
-    .when(count > LINES_SHOWN, (el) => el.child(stop(div().id(`more-${safeId(mid)}`).cursor_pointer().text_size(ts("xs")).font_weight(700).text_color(C.soft)
+    .when(fold.cut, (el) => el.child(stop(div().id(`more-${safeId(mid)}`).cursor_pointer().text_size(ts("xs")).font_weight(700).text_color(C.soft)
       .on_click((_e, cx) => view.toggleLines(`${mid}:${String(text || "").length}`, cx))
-      .child(open ? "Show less" : `Show all ${count} lines`))));
+      .child(open ? "Show less" : count > LINES_SHOWN ? `Show all ${count} lines` : "Show all"))));
 }
 
 function messageBubble(view, m, i, thread) {
@@ -1283,23 +1270,31 @@ function jumpButton(view, chosen) {
 // list stays a plain flex child of the thread's column: inside another box it
 // grew to its content and stopped scrolling.
 const messagesArea = (view, chosen) => {
-  const { start } = view.messageWindow(chosen);
+  const win = view.messageWindow(chosen);
   return [
-    messagesList(view, chosen, start),
+    messagesList(view, chosen, win),
     div().id("thread-jump-anchor").relative().flex_none().w_full().h(0)
       .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen))),
   ];
 };
 
-const messagesList = (view, chosen, start) => {
+// `win` is view.messageWindow: messages [start, end) are drawn; `hidden`
+// older ones (read, or still in archive pages, which "Show older" reads) and
+// `newer` ones are not.
+const messagesList = (view, chosen, win) => {
+  const { start, end, hidden, newer } = win;
   return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(12).px(7).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
-    .when(start > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
+    .when(hidden > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
-      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, MESSAGE_WINDOW)} older (${start} hidden)`)))))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(view.olderBusy ? "Loading older messages…" : `Show older (${hidden} hidden)`)))))
     .when(!!chosen.loading && !chosen.messages.length, (el) => el.child(div().id("thread-loading").flex_none().w_full().py(8).text_size(ts("sm")).text_color(C.dim).child("Loading messages…")))
-    .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
-    .when(view.workingNow(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
+    .children(chosen.messages.slice(start, end).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .when(newer > 0, (el) => el.child(stop(div().id("thread-newer").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
+      .hover((x) => x.bg(C.hover))
+      .on_click((_e, cx) => view.showNewer(chosen.id, cx))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show newer (${newer} more)`)))))
+    .when(!newer && view.workingNow(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
     .child(div().id("thread-end").flex_none().h(4)));
 };
 
@@ -2945,7 +2940,7 @@ export function drawHire(view) {
   // the office tools are there (no Node.js says so; Kiro's entry is then asked of kiro-cli there).
   const hireMachine = spaceMachine(space?.id) || space?.machine || null;
   const remoteSt = hireMachine ? (shared(REMOTES_DOC) || {})[hireMachine] || null : null;
-  const remoteReady = !!(remoteSt && remoteSt.install && remoteSt.install.state === "ok");
+  const remoteReady = !!(remoteSt && copyUsable(remoteSt.install));
   const catalog = hireMachine && remoteSt && Array.isArray(remoteSt.catalog) && remoteSt.catalog.length ? remoteSt.catalog : Array.isArray(view.catalog) ? view.catalog : null;
   // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js).
   const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!hireMachine && !remoteReady, status: shared(kiroDoc(hireMachine)), machine: hireMachine });

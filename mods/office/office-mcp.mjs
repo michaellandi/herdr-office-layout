@@ -23,8 +23,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState } from "./threads.js";
-import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
+import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState, messageCount } from "./threads.js";
+import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, getThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
 import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
@@ -197,7 +197,7 @@ const iso = (at) => new Date(at).toISOString();
 
 function view(t) {
   const last = t.messages[t.messages.length - 1];
-  return { id: t.id, topic: t.topic, state: threadState(t), owner: t.from, members: t.members, messages: t.messages.length, last_at: iso(last ? last.at : t.created) };
+  return { id: t.id, topic: t.topic, state: threadState(t), owner: t.from, members: t.members, messages: messageCount(t), last_at: iso(last ? last.at : t.created) };
 }
 
 function viewMessage(m) {
@@ -257,10 +257,12 @@ const HANDLERS = {
 
   thread_show(args, env) {
     const id = threadId(args, env);
-    const t = existing(id);
+    existing(id);
     const n = args.last ?? 10;
+    // Older messages may be in archive pages: getThread reads them as needed.
+    const t = getThread(id, { last: n });
     const shown = t.messages.slice(-n);
-    return { ...view(t), omitted: t.messages.length - shown.length, shown: shown.map(viewMessage) };
+    return { ...view(t), omitted: messageCount(t) - shown.length, shown: shown.map(viewMessage) };
   },
 
   thread_new(args, env) {

@@ -307,7 +307,7 @@ describe("reading stored documents", () => {
     assert.deepEqual(t.names, { t9: { name: "gus" }, t2: { name: "ada", helper: true } });
     assert.equal("extra" in t, false);
     const plain = T.readThread({ id: "th-1", messages: [] });
-    assert.deepEqual(plain, { id: "th-1", topic: "untitled", from: "", members: [], created: 0, messages: [] }, "no names field when there are none");
+    assert.deepEqual(plain, { id: "th-1", topic: "untitled", from: "", members: [], created: 0, messages: [], base: 0, pages: [] }, "no names field when there are none; no pages (threadstore.js)");
   });
 
   test("readThread is stable: reading what it gave changes nothing", () => {

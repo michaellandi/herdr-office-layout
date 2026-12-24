@@ -127,7 +127,7 @@
     },
     "mods/office/office-helpers.mjs": {
       "lines": 99.6,
-      "branches": 89.3
+      "branches": 89.4
     },
     "mods/office/office-mcp.mjs": {
       "lines": 98.6,
@@ -135,7 +135,7 @@
     },
     "mods/office/office-me.mjs": {
       "lines": 98.4,
-      "branches": 80.7
+      "branches": 81
     },
     "mods/office/office-say.mjs": {
       "lines": 100,
@@ -178,8 +178,8 @@
       "branches": 52.1
     },
     "mods/office/remote.js": {
-      "lines": 99,
-      "branches": 78.6
+      "lines": 99.1,
+      "branches": 81.1
     },
     "mods/office/resume.js": {
       "lines": 100,
@@ -250,8 +250,12 @@
       "branches": 97
     },
     "mods/office/threads.js": {
-      "lines": 99.7,
+      "lines": 99.8,
       "branches": 98
+    },
+    "mods/office/threadstore.js": {
+      "lines": 97.6,
+      "branches": 89.7
     },
     "mods/office/threadsum.js": {
       "lines": 100,
@@ -279,7 +283,7 @@
     },
     "mods/office/working.js": {
       "lines": 100,
-      "branches": 96.5
+      "branches": 98
     }
   }
 }

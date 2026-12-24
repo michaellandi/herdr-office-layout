@@ -15,14 +15,17 @@ test("the document name is one hc accepts", () => {
 
 test("settingsValue with nothing set is the defaults", () => {
   const v = settingsValue(reader({}), null);
-  assert.deepEqual(v, { v: SETTINGS_V, mcpHires: false, send: false, hireLimit: 100, hireStart: 3, hireDefault: "helpers", talkDefault: "family", startPaths: {}, grants: null, catalog: [] });
+  assert.deepEqual(v, { v: SETTINGS_V, mcpHires: true, send: false, hireLimit: 100, hireStart: 3, hireDefault: "helpers", talkDefault: "family", startPaths: {}, grants: null, catalog: [] });
 });
 
-test("settingsValue: switches are on only for exactly true", () => {
-  assert.equal(settingsValue(reader({ "office.mcpHires": true }), null).mcpHires, true);
-  for (const v of [1, "true", "yes", {}, null]) {
-    assert.equal(settingsValue(reader({ "office.mcpHires": v, "office.send": v }), null).mcpHires, false);
-    assert.equal(settingsValue(reader({ "office.send": v }), null).send, false);
+test("settingsValue: Office MCP for new hires is off only for exactly false; Answer for me is on only for exactly true", () => {
+  assert.equal(settingsValue(reader({ "office.mcpHires": false }), null).mcpHires, false);
+  for (const v of [true, undefined, null, 1, "true", "false", "yes", {}]) {
+    assert.equal(settingsValue(reader({ "office.mcpHires": v }), null).mcpHires, true, `mcpHires ${JSON.stringify(v)}`);
+  }
+  assert.equal(settingsValue(reader({ "office.send": true }), null).send, true);
+  for (const v of [false, undefined, null, 1, "true", "yes", {}]) {
+    assert.equal(settingsValue(reader({ "office.send": v }), null).send, false, `send ${JSON.stringify(v)}`);
   }
 });
 

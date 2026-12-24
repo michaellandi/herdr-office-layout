@@ -5,9 +5,9 @@ import { mcpOn, serverEntry, isClaude, hireArgv, getsServer, MCP_DOC, MCP_NAME }
 const HOME = "/Users/you/.config/herdr-app";
 const claude = { key: "claude", run: ["claude", "--model", "sonnet"], installed: true };
 
-test("mcpOn is true only for exactly true", () => {
-  assert.equal(mcpOn(true), true);
-  for (const v of [false, 1, "true", "on", null, undefined, {}]) assert.equal(mcpOn(v), false);
+test("mcpOn: on unless exactly false (on by default since #76)", () => {
+  assert.equal(mcpOn(false), false);
+  for (const v of [true, undefined, null, 1, 0, "", "true", "false", "off", {}]) assert.equal(mcpOn(v), true, JSON.stringify(v));
   assert.equal(MCP_DOC, "office.mcpHires");
 });
 

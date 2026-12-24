@@ -24,7 +24,8 @@ if (cmd === "connect") {
   const all = docs();
   const { name: bare, value, version, on } = req.params;
   // Another machine's core (`on`): its documents are kept as "MACHINE:name"; a machine not in FAKE_HC_MACHINES is unknown.
-  if (on && !JSON.parse(process.env.FAKE_HC_MACHINES || "[]").includes(on)) {
+  // FAKE_HC_DOWN: machines that are listed but cannot be reached.
+  if (on && (!JSON.parse(process.env.FAKE_HC_MACHINES || "[]").includes(on) || JSON.parse(process.env.FAKE_HC_DOWN || "[]").includes(on))) {
     console.log(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { message: "machine_unknown", data: { kind: "machine_unknown" } } }));
     process.exit(0);
   }
@@ -102,6 +103,10 @@ if (cmd === "connect") {
   }
   writeFileSync(file, JSON.stringify(all));
 } else if (cmd === "machine" && rest[0] === "ls") {
+  if (process.env.FAKE_HC_MACHINES === "garbage") {
+    console.log("not json");
+    process.exit(0);
+  }
   console.log(JSON.stringify({ machines: JSON.parse(process.env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");

@@ -123,3 +123,28 @@ test("settingsValue: desk names as the floor shows them, cleaned, and read back"
   assert.deepEqual(fromSettings(v).names, { t1: "Ada", t2: "x".repeat(40) });
   assert.deepEqual(fromSettings({ ...v, names: undefined }).names, {}, "a document from before names reads as none");
 });
+
+test("machineSettings: that machine's records, names and spaces without its prefix; no default folder; its agents and copy", async () => {
+  const { machineSettings } = await import("../../../mods/office/settingsdoc.js");
+  const base = settingsValue(reader({ "office.startPaths": { default: "/Users/you/work", spaces: { "studio/sp1": "/home/you/proj", sp9: "/Users/you/x" } } }),
+    { "studio/t1": { created: 1, hire: "helpers", max: 2 }, t1: { created: 1, max: 7 } }, { "studio/t1": "Bo", t1: "Ada" });
+  const v = machineSettings(base, "studio", catalog, "/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say");
+  assert.deepEqual(v.grants, { t1: { created: 1, hire: "helpers", max: 2 } });
+  assert.deepEqual(v.names, { t1: "Bo" });
+  assert.deepEqual(v.startPaths, { spaces: { sp1: "/home/you/proj" } });
+  assert.equal(v.machine, "studio");
+  assert.match(v.say, /herdr-office\/1\.4\.0/);
+  assert.equal(fromSettings(v).machine, "studio");
+  // Nothing of that machine's, no grants yet, no copy: empty parts, no say.
+  const empty = machineSettings(settingsValue(reader({}), null, {}), "loft", null);
+  assert.equal(empty.grants, null);
+  assert.deepEqual(empty.names, {});
+  assert.deepEqual(empty.startPaths, {});
+  assert.deepEqual(empty.catalog, []);
+  assert.equal("say" in empty, false);
+  assert.equal(fromSettings(settingsValue(reader({}), null, {})).machine, null, "this computer's has no machine");
+  const odd = machineSettings(null, "loft", []);
+  assert.equal(odd.grants, null);
+  assert.deepEqual(odd.names, {});
+  assert.equal(machineSettings({ ...base, grants: { "studio/": { max: 1 } } }, "studio", []).grants["" ] , undefined, "a prefix alone is no address");
+});

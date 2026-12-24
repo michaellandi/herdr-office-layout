@@ -3580,7 +3580,7 @@ console.log("exit ok");
     assert.equal(/from ["'](?:herdr|gpui)/.test(src), false, `${f} must not need the app`);
   }
   assert.deepEqual([...need].sort(), [...RM.REMOTE_FILES].sort(), "REMOTE_FILES matches what the remote programs load");
-  assert.equal(RM.remoteRoot("/home/ada/.local/share/"), "/home/ada/.local/share/herdr-office");
+  assert.equal(RM.remoteRoot("/home/you/.local/share/"), "/home/you/.local/share/herdr-office");
   assert.equal(RM.remoteHome("/r", "1.4.0"), "/r/1.4.0");
   assert.notEqual(RM.fnv("a"), RM.fnv("b"));
   assert.equal(RM.needsInstall("1.4.0 abc\ncurrent\t1.4.0\n", "1.4.0 abc", "1.4.0"), false);

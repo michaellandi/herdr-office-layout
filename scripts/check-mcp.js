@@ -359,11 +359,11 @@ test('on another machine: its own office.settings (machineSettings) and bare add
   // The Mac's card records: studio/t1 (a desk on studio) and its own t1, a different desk.
   const own = mkdtempSync(`${tmpdir()}/office-remote-`);
   const grants = { 'studio/t1': { created: 1, hire: 'helpers', max: 2, talk: 'family' }, t1: { created: 1, hire: 'helpers', max: 7, talk: 'all' } };
-  const shared = { 'office.startPaths': { default: '/Users/ada/work', spaces: { 'studio/sp1': '/home/ada/proj', sp9: '/Users/ada/x' } } };
+  const shared = { 'office.startPaths': { default: '/Users/you/work', spaces: { 'studio/sp1': '/home/you/proj', sp9: '/Users/you/x' } } };
   const catalog = [{ key: 'kiro', name: 'Kiro', run: ['kiro-cli'], installed: true }];
   const value = machineSettings(settingsValue((n) => shared[n], grants), 'studio', catalog);
   assert.deepEqual(value.grants, { t1: grants['studio/t1'] }, 'only that machine\'s records, without the machine');
-  assert.deepEqual(value.startPaths, { spaces: { sp1: '/home/ada/proj' } }, 'no default: that is a folder on this computer');
+  assert.deepEqual(value.startPaths, { spaces: { sp1: '/home/you/proj' } }, 'no default: that is a folder on this computer');
   assert.deepEqual(value.catalog.map((a) => a.key), ['kiro']);
   // As studio's own core sees it: bare addresses.
   const tree = {
@@ -390,7 +390,7 @@ test('a thread with an agent on another machine is kept there, read and written 
     'studio/t1': { name: 'bo' },
     'loft/t1': { name: 'cy' },
   };
-  const studioSay = '/home/bo/.local/share/herdr-office/1.4.0/mods/office/office-say';
+  const studioSay = '/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say';
   writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc({}, null), 'studio:office.settings': { value: { v: 1, say: studioSay }, version: 1 } }));
   const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), FAKE_HC_MACHINES: JSON.stringify(['studio', 'loft']) };
   const sentHere = () => (existsSync(`${own}/sent.log`) ? readFileSync(`${own}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);

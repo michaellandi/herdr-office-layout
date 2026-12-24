@@ -112,3 +112,27 @@ test("kiroLineParts splits one option per line and rejoins to the same command",
 test("KIRO_ALLOW_NOTE tells the person to create an allow rule", () => {
   assert.match(K.KIRO_ALLOW_NOTE, /Create allow rule/);
 });
+
+test("on another machine: its own shell, the answer kept per machine, the copy's launcher there", () => {
+  assert.equal(K.kiroDoc(null), K.KIRO_DOC);
+  assert.equal(K.kiroDoc("studio"), `${K.KIRO_DOC}.studio`);
+  const here = K.kiroShellArgs("kiro-cli mcp list", null);
+  assert.match(here[1], /cd \/tmp && exec "\$\{SHELL:-\/bin\/zsh\}"/);
+  const there = K.kiroShellArgs("kiro-cli mcp list", "studio");
+  assert.match(there[1], /^cd && exec "\$\{SHELL:-\/bin\/sh\}"/);
+  assert.deepEqual(there.slice(2), ["office-kiro", "kiro-cli mcp list"]);
+  const say = "/home/you/.local/share/herdr-office/office-say";
+  const add = K.kiroConfirmText("add", HOME, "studio", say);
+  assert.equal(add.line, K.kiroAddLineSay(say));
+  assert.match(add.title, / on studio$/);
+  assert.match(add.what, /there gets the office tools/);
+  assert.match(add.what, /copy on studio/);
+  const rm = K.kiroConfirmText("remove", HOME, "studio", say);
+  assert.equal(rm.line, K.KIRO_REMOVE_LINE);
+  assert.match(rm.title, / on studio$/);
+  assert.match(rm.what, /Kiro hires there then get no office tools/);
+  assert.equal(K.kiroAddLineSay("/a b/office-say").includes("'/a b/office-say'"), true, "a path with a space is quoted");
+  const cat = [{ key: "kiro", installed: true, run: ["kiro-cli"] }];
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: false, status: { state: "missing" }, machine: "studio" }), "Kiro on studio won't get the office tools: not set up there.");
+  assert.equal(K.kiroHireWarning({ mcpOn: true, catalog: cat, remote: true, status: { state: "missing" }, machine: "studio" }), null, "no copy there yet: the Node.js warning instead");
+});

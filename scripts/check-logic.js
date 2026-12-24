@@ -3518,39 +3518,88 @@ console.log("exit ok");
   assert.equal(RM.probeDue({ node: { at: now - 1000 }, wasReady: false }, now, true), true, "asked again when it comes back");
   assert.equal(RM.probeDue({ busy: true, busyAt: now - 1000 }, now, true), false);
 
-  // The probe itself, in a bare sh with a made-up home: a node outside PATH
-  // (nvm style) is found, with its version; with none, only home and data.
+  // The probe itself, on a made-up machine whatever node this host has (a CI
+  // runner has one in /usr/bin and on its login PATH): PATH is a folder with
+  // links to only the tools the probe runs, the login shell is a stand-in, and
+  // the places outside PATH are under the made-up home. The office's own probe
+  // is the same script with the real places and sh.
+  assert.equal(RM.NODE_PROBE, RM.nodeProbe());
+  for (const place of ["/usr/bin/node", "/usr/local/bin/node", "/opt/homebrew/bin/node", '"$HOME"/.nvm/versions/node/*/bin/node']) assert.ok(RM.NODE_PROBE.includes(place), place);
+  assert.match(RM.NODE_PROBE, /put "\$\(sh -lc /);
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-node-")));
-  const run = (env) => spawnSync("sh", ["-c", RM.NODE_PROBE], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp, SHELL: "/bin/sh", ...env }, timeout: 20000 });
-  const none = RM.parseProbe(run({}).stdout);
-  assert.equal(none.nodes.length, 0);
+  const tools = path.join(tmp, "tools");
+  fs.mkdirSync(tools);
+  for (const tool of ["head", "tail"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    fs.symlinkSync(at, path.join(tools, tool));
+  }
+  const fakeNode = (dir, version) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "node"), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    return path.join(dir, "node");
+  };
+  // The stand-in login shells print what LOGIN_NODE says (nothing by default).
+  const loginSh = path.join(tmp, "login-sh");
+  fs.writeFileSync(loginSh, '#!/bin/sh\n[ -n "$LOGIN_NODE" ] && printf "%s\\n" "a line from a profile" "$LOGIN_NODE"\nexit 0\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(tmp, "shells"));
+  fs.copyFileSync(loginSh, path.join(tmp, "shells", "bash"));
+  fs.chmodSync(path.join(tmp, "shells", "bash"), 0o755);
+  const madeUp = RM.nodeProbe({ places: ['"$HOME"/.nvm/versions/node/*/bin/node', '"$HOME"/sys/usr/bin/node'], sh: loginSh });
+  const run = (env = {}, extraPath = []) => spawnSync("/bin/sh", ["-c", madeUp], { encoding: "utf8", env: { PATH: [...extraPath, tools].join(":"), HOME: tmp, SHELL: "/bin/sh", ...env }, timeout: 20000 });
+  const none = RM.parseProbe(run().stdout);
+  assert.equal(none.nodes.length, 0, "no node on this made-up machine, whatever the host has");
   assert.equal(none.home, tmp);
   assert.equal(none.data, `${tmp}/.local/share`);
+  assert.deepEqual(RM.pickNode(none), { state: "missing" });
   assert.equal(RM.parseProbe(run({ XDG_DATA_HOME: "/x/data" }).stdout).data, "/x/data");
-  for (const [v, ver] of [["v14.21.3", "v14.21.3"], ["v18.20.8", "v18.20.8"]]) {
-    const bin = path.join(tmp, ".nvm/versions/node", v, "bin");
-    fs.mkdirSync(bin, { recursive: true });
-    fs.writeFileSync(path.join(bin, "node"), `#!/bin/sh\necho ${ver}\n`, { mode: 0o755 });
-  }
-  const found = RM.parseProbe(run({}).stdout);
-  assert.deepEqual(found.nodes.map((n) => n.version), ["v14.21.3", "v18.20.8"]);
+  // What failed on the CI runner: a node in a folder on PATH. Found, as "path"
+  // (the bare-PATH check before this one would have failed, as it did there).
+  const runner = fakeNode(path.join(tmp, "runner-bin"), "v20.19.0");
+  assert.deepEqual(RM.parseProbe(run({}, [path.join(tmp, "runner-bin")]).stdout).nodes, [{ where: "path", path: runner, version: "v20.19.0" }]);
+  // A login shell's node, and the person's own shell (only bash, zsh, ksh or fish is asked).
+  const viaLogin = fakeNode(path.join(tmp, "login-bin"), "v18.0.0");
+  assert.deepEqual(RM.parseProbe(run({ LOGIN_NODE: viaLogin }).stdout).nodes.map((n) => [n.where, n.path]), [["login", viaLogin]], "the last line the login shell printed, once");
+  const ownShell = fakeNode(path.join(tmp, "own-bin"), "v19.0.0");
+  const both = RM.parseProbe(spawnSync("/bin/sh", ["-c", RM.nodeProbe({ places: [], sh: path.join(tmp, "tools", "missing-sh") })], { encoding: "utf8", env: { PATH: tools, HOME: tmp, SHELL: path.join(tmp, "shells", "bash"), LOGIN_NODE: ownShell } }).stdout);
+  assert.deepEqual(both.nodes.map((n) => [n.where, n.path]), [["login", ownShell]], "SHELL's own login shell");
+  // Places outside PATH: nvm-style folders and a system folder, under the made-up home.
+  fakeNode(path.join(tmp, ".nvm/versions/node/v14.21.3/bin"), "v14.21.3");
+  fakeNode(path.join(tmp, ".nvm/versions/node/v18.20.8/bin"), "v18.20.8");
+  fakeNode(path.join(tmp, "sys/usr/bin"), "v16.20.2");
+  const found = RM.parseProbe(run().stdout);
+  assert.deepEqual(found.nodes.map((n) => [n.where, n.version]), [["other", "v14.21.3"], ["other", "v18.20.8"], ["other", "v16.20.2"]]);
   assert.deepEqual(RM.pickNode(found), { state: "ok", path: path.join(tmp, ".nvm/versions/node/v18.20.8/bin/node"), version: "v18.20.8" });
+  // The same node twice (on PATH and in a place) is listed once.
+  assert.equal(RM.parseProbe(run({}, [path.join(tmp, "sys/usr/bin")]).stdout).nodes.filter((n) => n.version === "v16.20.2").length, 1);
   // The launcher: an old node first on PATH is passed over for a new enough one
-  // in nvm; with only old ones it says which it found and starts nothing.
+  // in nvm; with only old ones it says which it found and starts nothing. Its
+  // places outside PATH are the made-up home's (OFFICE_SAY_NODE_PLACES), so the
+  // host's /usr/local/bin/node or Homebrew's cannot stand in.
   const tmp2 = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "remote-launch-")));
   const oldBin = path.join(tmp2, "oldbin");
-  fs.mkdirSync(oldBin);
-  fs.writeFileSync(path.join(oldBin, "node"), "#!/bin/sh\necho v14.21.3\n", { mode: 0o755 });
+  fakeNode(oldBin, "v14.21.3");
+  const good = path.join(tmp2, ".nvm/versions/node/v22.0.0/bin");
+  const launchTools = path.join(tmp2, "tools");
+  fs.mkdirSync(launchTools);
+  for (const tool of ["head", "dirname", "basename"]) {
+    const at = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    fs.symlinkSync(at, path.join(launchTools, tool));
+  }
   const launcher = fileURLToPath(new URL("../mods/office/office-say", import.meta.url));
-  const only = spawnSync("sh", [launcher, "help"], { encoding: "utf8", env: { PATH: `${oldBin}:/usr/bin:/bin`, HOME: tmp2 } });
+  const launch = (extraPath = []) => spawnSync("/bin/sh", [launcher, "help"], { encoding: "utf8", env: { PATH: [oldBin, ...extraPath, launchTools].join(":"), HOME: tmp2, OFFICE_SAY_NODE_PLACES: `${good}/node ${tmp2}/sys/node` } });
+  const only = launch();
   assert.equal(only.status, 127);
   assert.match(only.stderr, /needs Node\.js 16 or newer, found v14\.21\.3/);
-  const good = path.join(tmp2, ".nvm/versions/node/v22.0.0/bin");
+  // A runner-style node later on PATH does not change that: PATH's first node is the one asked.
+  assert.equal(launch([path.join(tmp, "runner-bin")]).status, 127);
   fs.mkdirSync(good, { recursive: true });
   fs.symlinkSync(process.execPath, path.join(good, "node"));
-  const passed = spawnSync("sh", [launcher, "help"], { encoding: "utf8", env: { PATH: `${oldBin}:/usr/bin:/bin`, HOME: tmp2 } });
+  const passed = launch();
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, /Threads/);
+  const noneAtAll = spawnSync("/bin/sh", [launcher, "help"], { encoding: "utf8", env: { PATH: launchTools, HOME: tmp2, OFFICE_SAY_NODE_PLACES: "" } });
+  assert.equal(noneAtAll.status, 127);
+  assert.match(noneAtAll.stderr, /node not found/);
   fs.rmSync(tmp2, { recursive: true, force: true });
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("remote node ok");

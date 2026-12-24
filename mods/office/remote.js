@@ -50,16 +50,27 @@ export const shq = (w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(w)) ? String(w
 // fnm, Homebrew, /usr/local, /usr/bin). One line per node found:
 // "node<TAB>where<TAB>path<TAB>version", then "home" and "data" (the folder
 // the install goes under: $XDG_DATA_HOME, else ~/.local/share).
-export const NODE_PROBE = [
-  'seen=" "',
-  'put() { [ -n "$1" ] && [ -x "$1" ] && [ ! -d "$1" ] || return 0; case "$seen" in *" $1 "*) return 0 ;; esac; seen="$seen$1 "; v=$("$1" --version 2>/dev/null </dev/null | head -n 1); printf "node\\t%s\\t%s\\t%s\\n" "$2" "$1" "$v"; }',
-  'put "$(command -v node 2>/dev/null)" path',
-  'put "$(sh -lc "command -v node" 2>/dev/null </dev/null | tail -n 1)" login',
-  'case "${SHELL:-}" in */bash|*/zsh|*/ksh|*/fish) put "$("$SHELL" -lc "command -v node" 2>/dev/null </dev/null | tail -n 1)" login ;; esac',
-  'for c in "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.volta/bin/node "$HOME"/.asdf/shims/node "$HOME"/.local/share/fnm/aliases/default/bin/node "$HOME"/.fnm/aliases/default/bin/node "$HOME"/.local/bin/node /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do put "$c" other; done',
-  'printf "home\\t%s\\n" "$HOME"',
-  'printf "data\\t%s\\n" "${XDG_DATA_HOME:-$HOME/.local/share}"',
-].join("\n");
+// Where a node is looked for besides PATH and the login shells, in order.
+export const NODE_PLACES = [
+  '"$HOME"/.nvm/versions/node/*/bin/node', '"$HOME"/.volta/bin/node', '"$HOME"/.asdf/shims/node', '"$HOME"/.local/share/fnm/aliases/default/bin/node',
+  '"$HOME"/.fnm/aliases/default/bin/node', '"$HOME"/.local/bin/node', "/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node",
+];
+// The probe, as a shell script. `places` and `sh` (the login shell asked
+// first) are for the checks, which run it on a made-up machine whatever node
+// the host has; the office uses the defaults.
+export function nodeProbe({ places = NODE_PLACES, sh = "sh" } = {}) {
+  return [
+    'seen=" "',
+    'put() { [ -n "$1" ] && [ -x "$1" ] && [ ! -d "$1" ] || return 0; case "$seen" in *" $1 "*) return 0 ;; esac; seen="$seen$1 "; v=$("$1" --version 2>/dev/null </dev/null | head -n 1); printf "node\\t%s\\t%s\\t%s\\n" "$2" "$1" "$v"; }',
+    'put "$(command -v node 2>/dev/null)" path',
+    `put "$(${sh} -lc "command -v node" 2>/dev/null </dev/null | tail -n 1)" login`,
+    'case "${SHELL:-}" in */bash|*/zsh|*/ksh|*/fish) put "$("$SHELL" -lc "command -v node" 2>/dev/null </dev/null | tail -n 1)" login ;; esac',
+    `for c in ${places.join(" ")}; do put "$c" other; done`,
+    'printf "home\\t%s\\n" "$HOME"',
+    'printf "data\\t%s\\n" "${XDG_DATA_HOME:-$HOME/.local/share}"',
+  ].join("\n");
+}
+export const NODE_PROBE = nodeProbe();
 
 // "v18.20.8" -> [18, 20, 8], or null.
 export function nodeVersion(text) {

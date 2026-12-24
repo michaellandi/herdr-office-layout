@@ -1,0 +1,89 @@
+# Testing
+
+Everything here runs with node 22 and nothing else: no npm, no dependencies, no Herdr app. Checks that need a live Herdr core or app are the `scripts/sim-*.sh` scripts and `herdr-app check`, which stay local steps.
+
+## Run
+
+```sh
+node scripts/test.mjs                    # syntax, every scripts/check-*, then scripts/tests/
+node scripts/test.mjs --coverage         # the same, plus a per-module coverage table
+node scripts/test.mjs --update-coverage  # as --coverage, then raises the minimums
+```
+
+`scripts/test.mjs` does what CI does (`.github/workflows/check.yml` runs `node scripts/test.mjs --coverage`):
+
+1. `node --check` on every `mods/*/*.js` and `mods/*/*.mjs`.
+2. Every `scripts/check-*` file, each the way it has always run: a `.sh` with `sh`, a file that imports `node:test` with `node --test`, any other with `node --experimental-default-type=module`. A new `scripts/check-*` file is picked up by itself.
+3. `node --test` over every `scripts/tests/**/*.test.mjs`.
+
+With `--coverage`, the node checks and the suite run once together under `--experimental-test-coverage`. The table lists every module in `mods/`, with its line and branch coverage, its minimum from `scripts/tests/coverage.json`, and **FAIL** on a module under its minimum. A module that no test loads reads **not loaded** (the views that import Herdr's `herdr` module cannot load in plain node). In CI the table also goes in the job summary.
+
+The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
+
+One area, or one file, while you work:
+
+```sh
+node --test --experimental-default-type=module 'scripts/tests/threads/*.test.mjs'
+node --test --experimental-default-type=module scripts/tests/runner/hygiene.test.mjs
+node --test --experimental-default-type=module --experimental-test-coverage 'scripts/tests/threads/*.test.mjs'
+```
+
+Quote the glob. A bare folder (`scripts/tests/`) does not work: node 22 tries to import it as one module and fails with `ERR_UNSUPPORTED_DIR_IMPORT`.
+
+Node 23 and later reject `--experimental-default-type=module`, and `scripts/test.mjs` says so and stops.
+
+## Layout
+
+| Where | What |
+| --- | --- |
+| `scripts/check-*.js`, `scripts/check-install.sh` | the older checks. They stay as they are; add new tests beside them, in `scripts/tests/`. |
+| `scripts/tests/AREA/*.test.mjs` | the suite, one folder per area: `runner`, `threads`, `hire`, `floor` |
+| `scripts/tests/AREA/fixtures.mjs` | that area's fixtures. Areas do not share a fixtures file. |
+| `scripts/tests/coverage.json` | the per-module minimums |
+| `scripts/fake-hc.mjs` | a stand-in for `hc` that keeps documents, labels and sends in a JSON file |
+
+`scripts/tests/runner/hygiene.test.mjs` guards the whole tree. It fails when a tracked file has an absolute home path other than `/Users/you` or `/home/you`, an email outside `example.com` or GitHub's noreply addresses, something shaped like an AWS, GitHub or Slack key, or a private key block; when a tracked PNG has `tEXt`, `iTXt`, `zTXt` or `eXIf` chunks; when a mod file does not parse; when a shipped theme's `theme.json` is invalid, drops a key, or lists a picture that is not in its folder; when a layout is invalid or names a mod that does not exist; and when `mods/office/mod.json`'s version is not the changelog's top release. A few placeholders in the older check files are allowed by name, in the file they are in; use `/Users/you` in anything new.
+
+## Conventions
+
+- Use `node:test` and `node:assert/strict` only.
+- Each file passes on its own, in any order, and in parallel with the others (`node --test` runs files at the same time).
+- Tests are hermetic: no network, no real `hc` core, no real Herdr app, no real `~/.kiro`, `~/.claude` or `~/.config/herdr-app`. Use `scripts/fake-hc.mjs`, temporary folders from `fs.mkdtemp` under `os.tmpdir()`, and stubs. Remove every temporary folder (`t.after(() => rmSync(dir, { recursive: true, force: true }))`). A test that needs a live core belongs in a `scripts/sim-*.sh` script.
+- Do not change product code (`mods/`, `layouts/`) to make a test pass. A test that finds a bug stays, marked `{ todo: "bug: what is wrong, and where" }`, so the suite stays green and the bug stays visible in every run's `# todo` count.
+- Test behaviour: edge cases, refusals, upgrade paths from older stored data, malformed input, limits and sizes, clock changes, empty and very large inputs, and what README.md and docs/details.md promise.
+
+## Fake data only
+
+Every name, path and id in a test is invented. Never copy anything from a real machine into a fixture: no real user names, host or machine names, paths under a real home, thread ids, terminal addresses from a real core, tokens, account ids, or company or product names. Do not read a real core, real threads or a real app home to build fixtures.
+
+| Kind | Use |
+| --- | --- |
+| agents | Ada, Bo, Cass, Dev, Ede, Fen, Gus, lead, api, docs, scout |
+| spaces | harbor, lighthouse, web, api, builds |
+| machine | studio |
+| home folders | `/Users/you`, `/home/you` |
+| URLs and emails | `example.com`, `someone@example.com` |
+| thread ids | made up: `th-test0001`, `th-test0002`, ... |
+| session ids | fake UUIDs, such as `00000000-0000-4000-8000-000000000001` |
+
+A test that must check that a secret is caught builds the secret's shape from pieces at runtime (see `SHAPES` in `scripts/tests/runner/fixtures.mjs`), so the source never holds one.
+
+Before you commit, look through your diff for absolute home paths other than `/Users/you` and `/home/you`, emails other than `example.com` and noreply, key or token shapes, private key blocks, and 12-digit numbers. The hygiene test catches most of these, but not 12-digit numbers or names. Screenshots go through the same PNG check: strip metadata before you add one.
+
+## Add a test
+
+1. Pick the area folder, or make one if none fits, and add `scripts/tests/AREA/NAME.test.mjs`:
+
+   ```js
+   import { test } from "node:test";
+   import assert from "node:assert/strict";
+   import { matches } from "../../../mods/office/filter.js";
+
+   test("the filter matches a cast name", () => {
+     assert.equal(matches({ name: "Ada" }, "ad"), true);
+   });
+   ```
+
+2. Shared helpers for that area go in its `fixtures.mjs`.
+3. Run the file on its own, then `node scripts/test.mjs --coverage`.
+4. If coverage went up, `node scripts/test.mjs --update-coverage` and commit `scripts/tests/coverage.json` with the test.

@@ -235,6 +235,13 @@ No shepherd mode or escalation toasts (Herdr already toasts when an agent needs 
 ## Develop
 
 ```sh
+node scripts/test.mjs             # everything below, then the scripts/tests/ suite
+node scripts/test.mjs --coverage  # with a per-module coverage table, as CI runs it
+```
+
+[docs/testing.md](docs/testing.md) has the conventions and how to add a test. The checks on their own:
+
+```sh
 node --experimental-default-type=module scripts/check-logic.js
 node --experimental-default-type=module scripts/check-process.js
 node --experimental-default-type=module scripts/check-steering.js

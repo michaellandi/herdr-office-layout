@@ -74,16 +74,25 @@ export function testFiles(root = ROOT) {
   return out;
 }
 
-// Every module under mods/ (mods/*/*.js and .mjs), sorted, relative to the root.
+// Every module under mods/ (.js and .mjs in each mod, its subfolders too, such
+// as src/ or mcp/), sorted, relative to the root. A mod's themes/ folder is data
+// (a theme's own files), never a module, and is left out.
 export function modFiles(root = ROOT) {
   const out = [];
   const mods = join(root, "mods");
+  const walk = (dir, rel, top) => {
+    for (const f of readdirSync(dir).sort()) {
+      const full = join(dir, f);
+      if (statSync(full).isDirectory()) {
+        if (!(top && f === "themes") && f !== "node_modules" && !f.startsWith(".")) walk(full, `${rel}/${f}`, false);
+      } else if (/\.(js|mjs)$/.test(f)) out.push(`${rel}/${f}`);
+    }
+  };
   for (const mod of readdirSync(mods).sort()) {
     const dir = join(mods, mod);
-    if (!statSync(dir).isDirectory()) continue;
-    for (const f of readdirSync(dir).sort()) if (/\.(js|mjs)$/.test(f)) out.push(`mods/${mod}/${f}`);
+    if (statSync(dir).isDirectory()) walk(dir, `mods/${mod}`, true);
   }
-  return out;
+  return out.sort();
 }
 
 // --- Coverage --------------------------------------------------------------

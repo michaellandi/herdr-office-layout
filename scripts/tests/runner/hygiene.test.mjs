@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, SHAPES, SAFE, makePng, PNG_SIGNATURE } from "./fixtures.mjs";
+import { modFiles } from "../../test.mjs";
 import { cleanTheme, COLOR_KEYS, STATUS_KEYS } from "../../../mods/office/theme.js";
 import { CAST } from "../../../mods/office/identity.js";
 import { FRONT_ROLES, WALL_ROLES } from "../../../mods/office/place.js";
@@ -207,10 +208,9 @@ test("no tracked PNG carries text or EXIF metadata", () => {
 
 // --- Mod files parse ------------------------------------------------------
 
-const modScripts = () => readdirSync(join(ROOT, "mods")).flatMap((m) => {
-  const dir = join(ROOT, "mods", m);
-  return statSync(dir).isDirectory() ? readdirSync(dir).filter((f) => /\.(js|mjs)$/.test(f)).map((f) => `mods/${m}/${f}`) : [];
-});
+// The same list scripts/test.mjs checks and measures: every mod's .js and .mjs,
+// subfolders (src/, mcp/) included, themes/ left out.
+const modScripts = () => modFiles(ROOT);
 
 function run(cmd, args) {
   return new Promise((done) => {
@@ -221,7 +221,7 @@ function run(cmd, args) {
   });
 }
 
-test("every mods/*/*.js and .mjs parses", async () => {
+test("every .js and .mjs in mods/ parses, subfolders included", async () => {
   const files = modScripts();
   assert.ok(files.length > 30);
   const bad = [];

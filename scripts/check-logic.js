@@ -3414,14 +3414,24 @@ console.log("exit ok");
   const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
   // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
   const need = new Set(["office-say", "claude-resume", "mod.json", "package.json"]);
+  // Paths are relative to mods/office, followed from each file's own folder, so
+  // "./x.js", "../src/x.js" and "./sub/x.js" all count (the files may sit in
+  // subfolders); one that leaves mods/office is an error.
   const todo = ["office-say.mjs", "office-mcp.mjs", "hire-wait.mjs"];
+  const specsOf = (src) => [
+    ...[...src.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((m) => m[1]),
+    ...[...src.matchAll(/new URL\(\s*["'](\.\.?\/[^"']+\.m?js)["']/g)].map((m) => m[1]),
+  ];
   while (todo.length) {
     const f = todo.pop();
     if (need.has(f)) continue;
     need.add(f);
     const src = fs.readFileSync(path.join(dir, f), "utf8");
-    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) todo.push(m[1]);
-    for (const m of src.matchAll(/new URL\(["']\.\/([^"']+\.m?js)["']/g)) todo.push(m[1]);
+    for (const spec of specsOf(src)) {
+      const to = path.posix.normalize(path.posix.join(path.posix.dirname(f), spec));
+      assert.ok(!to.startsWith(".."), `${f} imports ${spec}, outside mods/office`);
+      todo.push(to);
+    }
     assert.equal(/from ["'](?:herdr|gpui)/.test(src), false, `${f} must not need the app`);
   }
   assert.deepEqual([...need].sort(), [...RM.REMOTE_FILES].sort(), "REMOTE_FILES matches what the remote programs load");

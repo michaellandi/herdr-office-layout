@@ -80,14 +80,16 @@ test("testFiles on this repo includes this file", () => {
   assert.ok(testFiles(ROOT).includes("scripts/tests/runner/test-runner.test.mjs"));
 });
 
-test("modFiles: .js and .mjs one level inside each mod, nothing else", (t) => {
+test("modFiles: .js and .mjs in each mod and its subfolders, not themes/, nothing else", (t) => {
   const dir = tempDir(t);
   writeTree(dir, {
     "mods/office/main.js": "", "mods/office/office-say.mjs": "", "mods/office/desk.svg": "",
-    "mods/office/themes/dark/theme.json": "{}", "mods/office/themes/x.js": "",
+    "mods/office/src/text.js": "", "mods/office/src/ui/draw.js": "", "mods/office/mcp/office-core.mjs": "",
+    "mods/office/assets/icons/gear.svg": "", "mods/office/.hidden/x.js": "",
+    "mods/office/themes/dark/theme.json": "{}", "mods/office/themes/x.js": "", "mods/office/themes/dark/y.js": "",
     "mods/peek/main.js": "", "mods/loose.js": "",
   });
-  assert.deepEqual(modFiles(dir), ["mods/office/main.js", "mods/office/office-say.mjs", "mods/peek/main.js"]);
+  assert.deepEqual(modFiles(dir), ["mods/office/main.js", "mods/office/mcp/office-core.mjs", "mods/office/office-say.mjs", "mods/office/src/text.js", "mods/office/src/ui/draw.js", "mods/peek/main.js"]);
   const real = modFiles(ROOT);
   for (const f of ["mods/office/main.js", "mods/office/office-mcp.mjs", "mods/office-peek/main.js"]) assert.ok(real.includes(f), f);
 });

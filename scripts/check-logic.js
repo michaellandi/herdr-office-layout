@@ -1090,7 +1090,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const text = briefText("/x/office-say.mjs");
   assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
   assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
-  assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 6, "the sections stay short");
+  assert.ok(THREADS_BRIEF.length <= 8 && HELPERS_BRIEF.length <= 7, "the sections stay short (Helpers: 7 with the depth line)");
   assert.ok(/office\.hire_max/.test(text) && /office\.hire/.test(text) && /hc rm/.test(text) && /@all/.test(text));
   const p0 = { at: 1000 };
   assert.equal(briefTarget(p0, 2000, null), "wait", "no pane yet");

@@ -748,3 +748,32 @@ test("helper_hire: the team thread is named after the caller's floor name, else 
   assert.equal(topicOf(w, r), "t1's team");
   await w.typed(1); await w.done();
 });
+
+// ---------- the wide-team nudge ----------
+
+test("helper_hire: from the 6th live direct helper on, the result carries the nudge; finished ones and grandchildren do not count", async () => {
+  const { WIDE_TEAM, wideNote } = await import("../../../mods/office/steering.js");
+  const tree = { t1: baseTree().t1 };
+  // Four live direct helpers of ada, one finished one, and two grandchildren under the first.
+  for (let i = 2; i <= 5; i++) tree[`t${i}`] = { name: `h${i}`, parent: "t1", labels: { "office.root": "t1" }, created: i, agent: "kiro-cli", status: "idle" };
+  tree.t6 = { name: "old", parent: "t1", labels: { "office.root": "t1" }, created: 6, agent: "kiro-cli", state: "finished" };
+  tree.t7 = { name: "g1", parent: "t2", labels: { "office.root": "t1" }, created: 7, agent: "kiro-cli", status: "idle" };
+  tree.t8 = { name: "g2", parent: "t2", labels: { "office.root": "t1" }, created: 8, agent: "kiro-cli", status: "idle" };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 30, talk: "family" } } });
+  assert.equal(Me.officeMe("t1").direct_helpers, 4, "office_me: live direct helpers only");
+  const fifth = H.helperHire("t1", { name: "fifth", task: "x" });
+  assert.equal(fifth.direct_helpers, 5);
+  assert.equal("note" in fifth, false, "below the threshold: no note");
+  await w.typed(1);
+  const sixth = H.helperHire("t1", { name: "sixth", task: "y" });
+  assert.equal(sixth.direct_helpers, WIDE_TEAM);
+  assert.equal(sixth.note, wideNote(WIDE_TEAM), "the 6th: the note");
+  assert.ok(sixth.address, "advisory: the hire still happened");
+  await w.typed(2);
+  const seventh = H.helperHire("t1", { name: "seventh", task: "z" });
+  assert.equal(seventh.note, wideNote(7), "and every hire after it, with the count");
+  // A helper with its own few helpers is not nudged by its parent's width.
+  const g = H.helperHire("t2", { name: "g3", task: "w" });
+  assert.deepEqual([g.direct_helpers, "note" in g], [3, false]);
+  await w.typed(4); await w.done();
+});

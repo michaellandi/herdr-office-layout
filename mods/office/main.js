@@ -35,7 +35,7 @@ import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEO
 import { hirePlan } from "./hire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./kiromcp.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf } from "./steering.js";
+import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
 import { dirtArgs, countDirt } from "./dirt.js";
@@ -44,7 +44,7 @@ import { clampThreads, clampGraph, sizedFrom } from "./winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./labels.js";
 import { parseGauge } from "./head.js";
 import { readAsk } from "./ask.js";
-import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, treeState, labelPlan, treeNotices, seedGrants, pruneGrants } from "./permissions.js";
+import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, setLimitSource, maxLimit, cleanLimit, cleanStart, startMax, hireDefault, talkDefault, cleanHireDefault, cleanTalkDefault, clampMax, readPerms, violations, noticeText, cardRecord, recordFor, recordLimits, clampPerms, effectiveAll, treeBudget, treeState, labelPlan, treeNotices, wideNotices, seedGrants, pruneGrants } from "./permissions.js";
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
@@ -3239,10 +3239,14 @@ export default class Office extends View {
   // Called from watchHelpers, right after it worked the switches out for this
   // tick (effMemo), so effective() reads that.
   noticeTreeChanges(cx) {
-    const { list, next } = treeNotices(this.lastEff, this.effective(), new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
+    const eff = this.effective();
+    const { list, next } = treeNotices(this.lastEff, eff, new Set(this.permPending ? this.permPending.keys() : []), (a) => this.hasMcp(a));
     this.lastEff = next;
+    // The wide-team nudge for hires made with hc run (helper_hire says it in its result).
+    const wide = wideNotices(this.lastWide, eff, WIDE_TEAM, (n) => `<hc from="office">${wideNote(n, { mcp: false })}</hc>`, (a) => this.hasMcp(a));
+    this.lastWide = wide.next;
     if (shared("office.allowSend") !== true) return;
-    for (const { address, text } of list) {
+    for (const { address, text } of [...list, ...wide.list]) {
       const who = this.personOf(address);
       if (!who || who.status === "blocked") continue;
       cx.spawn(async () => { await deliver((a) => hc(a), address, text, true); });

@@ -407,3 +407,30 @@ test("treeNotices: first look announces nothing, later changes announce only the
   assert.match(mcp.list.find((n) => n.address === "t3").text, /thread_say/);
   assert.deepEqual(P.treeNotices(null, wide).list, [], "no previous map at all");
 });
+
+// ---------- the floor's wide-team nudge (hires made with hc run) ----------
+
+test("wideNotices: once when a desk's live direct helpers reach the threshold, not at the first look, not for grandchildren", () => {
+  const text = (n) => `wide ${n}`;
+  let r = P.wideNotices(null, P.effectiveAll(fan(7)), 6, text);
+  assert.deepEqual(r.list, [], "what was already so at the first look is not announced");
+  assert.equal(r.next.get("t1"), 7);
+  r = P.wideNotices(P.wideNotices(null, P.effectiveAll(fan(5)), 6, text).next, P.effectiveAll(fan(6)), 6, text);
+  assert.deepEqual(r.list, [{ address: "t1", text: "wide 6" }], "the 6th live direct helper");
+  assert.deepEqual(P.wideNotices(r.next, P.effectiveAll(fan(7)), 6, text).list, [], "once per crossing, not again at 7");
+  assert.deepEqual(P.wideNotices(P.wideNotices(null, P.effectiveAll(fan(4)), 6, text).next, P.effectiveAll(fan(5)), 6, text).list, [], "below: nothing");
+  // Back under and up again is a new crossing.
+  const down = P.wideNotices(r.next, P.effectiveAll(fan(5)), 6, text).next;
+  assert.equal(P.wideNotices(down, P.effectiveAll(fan(6)), 6, text).list.length, 1);
+  // Grandchildren count for their own parent, not for the desk.
+  const deep = [...fan(5), ...Array.from({ length: 3 }, (_, i) => term(`t${20 + i}`, { name: `g${i}`, parent: "t2" }))];
+  const before = P.wideNotices(null, P.effectiveAll(fan(5)), 6, text).next;
+  const d = P.wideNotices(before, P.effectiveAll(deep), 6, text);
+  assert.deepEqual(d.list, []);
+  assert.deepEqual([d.next.get("t1"), d.next.get("t2")], [5, 3]);
+  // Finished helpers are not live, so not counted.
+  const gone = fan(6).map((t) => (t.address === "t7" ? { ...t, state: "finished" } : t)).filter((t) => t.state === "live");
+  assert.deepEqual(P.wideNotices(before, P.effectiveAll(gone), 6, text).list, []);
+  // An agent with the office MCP server is told by helper_hire instead.
+  assert.deepEqual(P.wideNotices(before, P.effectiveAll(fan(6)), 6, text, (a) => a === "t1").list, []);
+});

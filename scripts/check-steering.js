@@ -42,7 +42,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const { mcpInstructions, MCP_THREADS, MCP_HELPERS, HELPERS_STEERING } = await import("../mods/office/steering.js");
   const { HELPERS_BRIEF } = await import("../mods/office/brief.js");
   const text = mcpInstructions();
-  assert.ok(text.length < 2048, `instructions are ${text.length} characters; Kiro keeps 2048`);
+  // Kiro drops anything past 2048 without a word; keep a margin so a small edit cannot cross it.
+  assert.ok(text.length <= 2000, `instructions are ${text.length} characters; Kiro keeps 2048, and these keep a margin under 2000`);
   // Claude Code shows instructions with < escaped as &lt;, so they reach the model byte-exact only without brackets.
   assert.ok(!/[<>]/.test(text), `no < or > in the instructions: ${(text.match(/.{0,30}[<>].{0,30}/) || [""])[0]}`);
   for (const l of [...THREADS_STEERING, ...HELPERS_STEERING]) assert.ok(!/[<>]/.test(l), `no < or > in the steering: ${l}`);
@@ -66,14 +67,38 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(/a thread to report in/.test(HELPERS_STEERING.join(" ")) && /new "TOPIC" --to HELPER/.test(HELPERS_STEERING.join(" ")), "the brief: give it a thread with office-say new");
   assert.ok(/hc send only when Threads are not available/.test(HELPERS_STEERING.join(" ")), "hc send only as a last resort");
   // A graph, not a flat hierarchy: any agent may hire, one budget, a depth cap, sub-teams with team: true,
-  // and the cost of a wide team, with no fixed number of helpers.
+  // the cost of a wide team, and a soft number for when to go deeper (guidance, never a limit).
   const { DEPTH_CAP } = await import("../mods/office/subtree.js");
-  assert.ok(/Teams nest: any agent with Hire on may hire/.test(text), "helpers may coordinate");
-  assert.ok(/Split clearly separate parts; do small things yourself/.test(text));
-  assert.ok(/One budget covers the whole tree/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
-  assert.ok(/pass team: true/.test(text) && /its own team thread/.test(text) && /one summary in yours/.test(text), "the sub-team step");
-  assert.ok(/Every direct helper's asks and results reach you, so a wide team means more messages/.test(text) && /more than you can act on/.test(text), "the cost of a wide team");
-  assert.ok(!/at most|about \d+ direct|\b4 direct/.test(text), "no fixed number of helpers");
+  const { DEPTH_LINE } = await import("../mods/office/steering.js");
+  assert.ok(/Any agent with Hire on may hire/.test(text), "helpers may coordinate");
+  assert.ok(/one budget covers the whole tree/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
+  assert.ok(/Every direct helper's asks and results reach you, so a wide team means more messages/.test(text), "the cost of a wide team");
+  assert.equal(DEPTH_LINE, "Split by the work's own parts; don't pair them to fit a count. If the person asks for a team, hire one. Past about 5 direct helpers, give the next part to one helper with team: true, which runs it as its own team and posts one summary in your thread.");
+  // The same line, word for word, in every channel that carries the hiring steering: the instructions and the hire brief.
+  assert.equal(MCP_HELPERS.filter((l) => l === DEPTH_LINE).length, 1, "once in the instructions");
+  assert.equal(HELPERS_STEERING.filter((l) => l === DEPTH_LINE).length, 1, "once in the brief's Helpers lines");
+  assert.ok(HELPERS_BRIEF.includes(DEPTH_LINE), "and so in the typed brief");
+  // Neither the skill nor office-say help carries hiring lines, so neither carries this one.
+  assert.ok(!THREADS_STEERING.includes(DEPTH_LINE));
+  assert.ok(briefText("/x/office-say").includes(DEPTH_LINE) && briefText("/x/office-say", { mcp: true }).includes(DEPTH_LINE), "the typed brief, with and without the MCP line");
+  assert.ok(!skillMarkdown("/x/office-say").includes("direct helpers") && !steeringText("/x/office-say").includes("direct helpers"), "not in the skill or office-say help, which carry no hiring lines");
+  // Guidance, not a cap: no limit words in it, and the only number in the hiring lines is the soft one (and the depth cap).
+  for (const l of [DEPTH_LINE]) assert.ok(!/\bmax\b|maximum|at most|never more than|no more than|limit|refus|only \d|up to \d/i.test(l), `reads as a limit: ${l}`);
+  assert.ok(/\babout 5\b/.test(DEPTH_LINE), "a soft number, said as about");
+  const numbers = (lines) => lines.join(" ").replace(/\b(?:capped at|depth cap of) \d+/g, "").match(/\b\d+\b/g) || [];
+  assert.deepEqual(numbers(MCP_HELPERS.filter((l) => !/hc run --bg/.test(l))), ["5"], "no other fixed number of helpers");
+  assert.ok(/team: true/.test(DEPTH_LINE) && /its own team/.test(DEPTH_LINE) && /one summary in your thread/.test(DEPTH_LINE), "the sub-team step");
+  assert.ok(!/keep small tasks to yourself/i.test(text) && !/keep small tasks to yourself/i.test(HELPERS_STEERING.join(" ")), "no 'keep small tasks to yourself': it read as leave to skip a team the person asked for");
+  assert.ok(/If the person asks for a team, hire one/.test(DEPTH_LINE) && /don't pair them to fit a count/.test(DEPTH_LINE));
+  // thread_new's first message goes to `to`: real information, kept.
+  assert.ok(text.includes("thread_new starts one you own (its text goes to `to`)"));
+  // The hire-time nudge: one threshold constant, the text names the count, reuse and team: true; advisory words only.
+  const { WIDE_TEAM, wideNote } = await import("../mods/office/steering.js");
+  assert.equal(WIDE_TEAM, 6);
+  assert.equal(wideNote(6), "You now have 6 direct helpers. For the next job, reuse an idle one (helper_list) or hire it with team: true so it runs that part as its own team.");
+  assert.match(wideNote(7, { mcp: false }), /^You now have 7 direct helpers\. For the next job, reuse an idle one, or give it to one helper that runs it as its own team/);
+  assert.doesNotMatch(wideNote(7, { mcp: false }), /helper_list|team: true/, "the typed one names no tool it may not have");
+  for (const t of [wideNote(9), wideNote(9, { mcp: false })]) assert.ok(!/\bmax\b|maximum|at most|never more than|no more than|limit|refus|must|cannot/i.test(t), `reads as a limit: ${t}`);
   // Never get a helper past an approval: the instructions and the brief's Helpers lines say so.
   const { APPROVAL_LINE } = await import("../mods/office/steering.js");
   assert.equal(APPROVAL_LINE, "Never answer a helper's approval or permission prompts, or type into its terminal to get past one; the person approves. If a helper is stuck on one, say so in its thread.");

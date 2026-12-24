@@ -5,13 +5,12 @@
 // in the thread makes them the sender of the latest message, which clears
 // them; so does leaving the working state. "Working" makes no promise of a
 // reply, so the row never says "typing".
-import { recipients } from "./threads.js";
+import { recipients, lastMessage } from "./threads.js";
 
 // statusFor(address) -> { status, since } or null. A second of slack covers
 // the clocks of the core and the app being a little apart.
 export function workingMembers(thread, statusFor) {
-  const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
-  const last = msgs[msgs.length - 1];
+  const last = lastMessage(thread);
   if (!last) return [];
   const at = Number(last.at) || 0;
   return recipients(thread, last.from).filter((a) => {

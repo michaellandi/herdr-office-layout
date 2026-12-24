@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
 } from "./threads.js";
 import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "./steering.js";
 import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
@@ -67,19 +67,21 @@ function talkOf(label) {
 }
 
 // Read, change, write back if nobody else wrote in between; retry if they did.
-export function update(name, change) {
+// updateDoc also gives the version written; update gives the value.
+export function updateDoc(name, change) {
   for (let i = 0; i < 8; i += 1) {
     const { value, version } = getDoc(name);
     const next = change(value);
     try {
-      rpc("doc.set", { name, value: next, version });
-      return next;
+      const r = rpc("doc.set", { name, value: next, version });
+      return { value: next, version: Number.isInteger(r?.version) ? r.version : null };
     } catch (e) {
       if (e.kind !== "conflict") throw e;
     }
   }
   throw new Error(`${name}: too many people writing at once, try again`);
 }
+export const update = (name, change) => updateDoc(name, change).value;
 
 // A terminal's state and labels, or null if hc does not know it.
 export function terminal(name) {
@@ -215,8 +217,24 @@ export function splitText(text, max = MAX_TEXT) {
   return parts.map((p, i) => `${p}\n(${i + 1}/${parts.length})`);
 }
 
-export function addToIndex(id) {
-  update(INDEX_DOC, (v) => ({ ids: [...readIndex(v).filter((x) => x !== id), id].slice(-200) }));
+// Newest last, 200 at most. `version` is the thread document's version just
+// written: the index keeps it (threads.js indexValue) so the floor reads only
+// the threads that changed.
+export function addToIndex(id, version = null) {
+  update(INDEX_DOC, (v) => indexValue(v, [...readIndex(v).filter((x) => x !== id), id].slice(-200), id, version));
+}
+
+// The index with `id` stamped where it already is (added at the end if it was missing).
+export function stampIndex(id, version) {
+  update(INDEX_DOC, (v) => {
+    const ids = readIndex(v);
+    return indexValue(v, ids.includes(id) ? ids : [...ids, id].slice(-200), id, version);
+  });
+}
+
+// The index without the ids `drop` says to drop.
+export function dropFromIndex(drop) {
+  update(INDEX_DOC, (v) => indexValue(v, readIndex(v).filter((x) => !drop(x))));
 }
 
 export const loadThread = (id) => readThread(getDoc(threadDoc(id)).value);
@@ -227,8 +245,8 @@ export function createThread({ topic, from, to = [] }) {
   const id = newId();
   const thread = makeThread({ id, topic, from, members: to.map(resolve) });
   keepNames(thread);
-  rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
-  addToIndex(id);
+  const r = rpc("doc.set", { name: threadDoc(id), value: thread, version: 0 });
+  addToIndex(id, r?.version);
   return thread;
 }
 
@@ -242,7 +260,7 @@ export function postMessage({ id, kind, text, state, links, from, resolved, extr
   const w = who(from);
   const msg = makeMessage({ from, kind, text, state, links, flags: r.flags, ...w });
   let thread = null;
-  update(threadDoc(id), (v) => {
+  const { version } = updateDoc(threadDoc(id), (v) => {
     thread = readThread(v);
     if (!thread && !create) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     // A deleted thread comes back on its next message, named after its id.
@@ -258,14 +276,14 @@ export function postMessage({ id, kind, text, state, links, from, resolved, extr
     if (w.name) rememberName(thread, msg.from, w.name, w.helper);
     return keepNames(thread);
   });
-  addToIndex(id);
+  addToIndex(id, version);
   return { thread, msg, found, flags: r.flags, missing: r.missing };
 }
 
 // A new topic (1 to 80 characters); a note in the thread says so. { thread, msg }.
 export function renameTopic({ id, topic, by }) {
   let thread = null;
-  update(threadDoc(id), (v) => {
+  const { version } = updateDoc(threadDoc(id), (v) => {
     const t = readThread(v);
     if (!t) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     thread = renameThread(t, topic, by);
@@ -273,8 +291,8 @@ export function renameTopic({ id, topic, by }) {
     if (!thread.members.includes(by)) thread.members.push(by);
     return keepNames(thread);
   });
-  // The index holds ids only, so the thread stays listed; add it back if it was missing.
-  update(INDEX_DOC, (v) => (readIndex(v).includes(id) ? v : { ids: [...readIndex(v), id].slice(-200) }));
+  // The thread keeps its place in the index (added back if it was missing), with its new version.
+  stampIndex(id, version);
   return { thread, msg: thread.messages[thread.messages.length - 1] };
 }
 
@@ -282,19 +300,20 @@ export function renameTopic({ id, topic, by }) {
 export function changeOwner({ id, owner, by }) {
   const address = resolve(owner);
   let thread = null;
-  update(threadDoc(id), (v) => {
+  const { version } = updateDoc(threadDoc(id), (v) => {
     const t = readThread(v);
     if (!t) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     thread = setOwner(t, address, by);
     if (!thread.members.includes(by)) thread.members.push(by);
     return keepNames(thread);
   });
+  stampIndex(id, version);
   return { thread, msg: thread.messages[thread.messages.length - 1], owner: address };
 }
 
 export function removeThread(id) {
   update(threadDoc(id), () => null);
-  update(INDEX_DOC, (v) => ({ ids: readIndex(v).filter((x) => x !== id) }));
+  dropFromIndex((x) => x === id);
 }
 
 // The lines under every delivered message: how to answer without any tools.

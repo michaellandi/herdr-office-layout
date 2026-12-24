@@ -22,7 +22,8 @@ import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
-import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine } from "./threads.js";
+import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
+import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
 import { workingLabel, MESSAGE_WINDOW } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
@@ -450,9 +451,24 @@ export const ts = (name) => (TYPE[name] || SM) / (scaleNow() || 1);
 
 // ---- Conversations between agents (threads.js) ------------------------------
 
+// The summaries the rail shares (threadsum.js): no messages. The shown
+// thread's messages come from view.currentThread().
 const threadsShared = () => {
   const list = shared("office.threads");
   return Array.isArray(list) ? list : [];
+};
+
+// "Threads couldn't refresh" beside the title while the rail's last read of the
+// list failed, or this view could not read the shown thread. What was read
+// before stays on screen.
+const refreshEl = (view) => {
+  const text = refreshNote(shared("office.threadsError")) || (view.fullError ? REFRESH_NOTE : "");
+  return text
+    ? [div().id("threads-refresh-note").flex_none().px(6).h(18).flex().items_center().rounded(5).bg(C.chip)
+      .text_size(ts("xs")).font_weight(700).text_color(C.bad)
+      .tooltip("The last read of the threads failed. What was read before is shown; it tries again every few seconds.")
+      .child(text)]
+    : [];
 };
 
 const THREAD_LOOK = {
@@ -550,7 +566,8 @@ function ago(at) {
 
 function threadRow(t, on, view) {
   const look = threadLook(t);
-  const last = t.messages[t.messages.length - 1];
+  const last = lastMessage(t);
+  const count = messageCount(t);
   const who = threadParticipants(t);
   return stop(v_flex().id(`thread-${safeId(t.id)}`).w_full().p(8).gap(3).rounded(8).cursor_pointer()
     .bg(on ? C.pick : "#00000000").hover((s) => s.bg(on ? C.pick : C.hover))
@@ -561,7 +578,7 @@ function threadRow(t, on, view) {
     .child(div().id(`thread-who-${safeId(t.id)}`).pl(13).truncate().text_size(ts("xs")).text_color(C.dim).tooltip(who.full).child(who.text))
     .child(h_flex().pl(13).gap(6)
       .child(div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${t.messages.length} messages · ${ago(last.at)}` : "no messages"))));
+      .child(div().text_size(ts("xs")).text_color(C.dim).child(last ? `${count} messages · ${ago(last.at)}` : "no messages"))));
 }
 
 const KIND_COLOR = {
@@ -1054,7 +1071,6 @@ function newThreadForm(view) {
       .child(key("new-cancel", "Cancel", C.chip, C.ink, (cx) => view.cancelNewThread(cx))));
 }
 
-const chosenThread = (view, list) => list.find((t) => t.id === view.chosenId()) || list[0] || null;
 
 const EMPTY_THREADS = () => v_flex().p(20).gap(8)
   .child(div().text_size(ts("sm")).text_color(C.soft).child("No conversations yet."))
@@ -1272,6 +1288,7 @@ const messagesList = (view, chosen, start) => {
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(`Show ${Math.min(start, MESSAGE_WINDOW)} older (${start} hidden)`)))))
+    .when(!!chosen.loading && !chosen.messages.length, (el) => el.child(div().id("thread-loading").flex_none().w_full().py(8).text_size(ts("sm")).text_color(C.dim).child("Loading messages…")))
     .children(chosen.messages.slice(start).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
     .when(view.workingNow(chosen).length > 0, (el) => el.child(workingRow(view, chosen)))
     .child(div().id("thread-end").flex_none().h(4)));
@@ -1363,12 +1380,12 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
 
 function threadsBody(view) {
   const list = threadsShared();
-  const chosen = view.withPending(chosenThread(view, list));
+  const chosen = view.withPending(view.currentThread());
   const right = [
     ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
     iconButton("threads-close", "mods/office/close.svg", "Close", () => view.closeHire()),
   ];
-  const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view)], right, body });
+  const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view), ...refreshEl(view)], right, body });
   if (view.newForm) return frame(newThreadForm(view));
   if (!list.length) return frame(EMPTY_THREADS());
   const look = chosen ? threadLook(chosen) : null;
@@ -1392,7 +1409,7 @@ function threadsBody(view) {
 // and a press opens that thread full width with a back arrow to the list.
 export function drawThreadsDocked(view) {
   const list = threadsShared();
-  const chosen = view.withPending(list.find((t) => t.id === view.dockedId()) || null);
+  const chosen = view.withPending(view.currentThread());
   const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
   // Puts the column away, as the rail's Threads button does.
   const close = () => iconButton("threads-dock-close", "mods/office/close.svg", "Close", () => view.closeThreadsDock());
@@ -1403,7 +1420,7 @@ export function drawThreadsDocked(view) {
         ? stop(div().id("threads-list").flex_1().min_h(0).overflow_y_scrollbar()
           .child(v_flex().p(8).gap(2).children(list.map((t) => threadRow(t, false, view)))))
         : EMPTY_THREADS();
-    return threadsFrameView({ id: "office-threads-docked", title: "Threads", right: [plusButton(view), popout(), close()], body, narrow: true });
+    return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: refreshEl(view), right: [plusButton(view), popout(), close()], body, narrow: true });
   }
   view.followNewest(chosen);
   const look = threadLook(chosen);
@@ -1413,7 +1430,7 @@ export function drawThreadsDocked(view) {
   const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
   if (!consoleFrame()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
+      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).children(refreshEl(view)).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
       .child(threadMeta(chosen));
     return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
   }
@@ -1423,7 +1440,7 @@ export function drawThreadsDocked(view) {
       .child(threadMeta(chosen)))
     .children(messagesArea(view, chosen))
     .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back, ...refreshEl(view)], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
 }
 
 // ----------------------------------------------------------------------------

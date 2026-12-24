@@ -79,6 +79,23 @@ describe("rpc and documents", () => {
     assert.equal(ids.at(-1), "th-new");
     assert.deepEqual(C.listIds(), ids);
   });
+
+  test("the index keeps each thread's version: every write stamps it, removing drops only its own", () => {
+    const c = use(core({ docs: { "office.threads": { value: { ids: [] }, version: 1 } } }));
+    const t = C.createThread({ topic: "Stamps", from: "you", to: [] });
+    const stamp = () => c.doc("office.threads").v[t.id];
+    assert.equal(stamp(), 1, "created at version 1");
+    C.postMessage({ id: t.id, kind: "note", text: "one", from: "you" });
+    assert.equal(stamp(), 2);
+    C.renameTopic({ id: t.id, topic: "Stamped", by: "you" });
+    assert.equal(stamp(), 3);
+    C.changeOwner({ id: t.id, owner: "you", by: "you" });
+    assert.equal(stamp(), 4);
+    const other = C.createThread({ topic: "Other", from: "you", to: [] });
+    C.removeThread(t.id);
+    assert.deepEqual(c.doc("office.threads"), { ids: [other.id], v: { [other.id]: 1 } });
+    assert.deepEqual(C.updateDoc("office.x", () => ({ a: 1 })), { value: { a: 1 }, version: 1 });
+  });
 });
 
 describe("terminals", () => {

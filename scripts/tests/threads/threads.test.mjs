@@ -151,6 +151,16 @@ describe("names", () => {
     assert.equal(T.savedName({}, "t7"), null);
   });
 
+  test("nameFromMessages: worked out once per thread, and again when a message is added", () => {
+    const msgs = Array.from({ length: 500 }, (_, i) => ({ from: `t${i % 5}`, kind: "note", text: "x", at: i, ...(i % 5 ? { name: `n${i}` } : {}) }));
+    const t = thread({ messages: msgs });
+    assert.equal(T.nameFromMessages(t, "t0"), null, "t0 never wrote a name");
+    assert.deepEqual(T.nameFromMessages(t, "t4"), { name: "n499", helper: false });
+    msgs.push({ from: "t0", kind: "note", text: "y", at: 600, name: "zed", helper: true });
+    assert.deepEqual(T.nameFromMessages(t, "t0"), { name: "zed", helper: true }, "a pushed message is seen");
+    assert.equal(T.nameFromMessages(t, "t9"), null);
+  });
+
   test("savedLabel: Helper: for a helper, the name, else the address", () => {
     assert.equal(T.savedLabel({ name: "ada", helper: true }, "t2"), "Helper: ada");
     assert.equal(T.savedLabel({ name: "lead" }, "t1"), "lead");

@@ -14,8 +14,14 @@
 #   - It has one and another live Claude holds it (its record was resumed
 #     twice): fork into a new id, so the two terminals do not write over each
 #     other: PROGRAM --resume UUID --fork-session --session-id NEW ARGS
-#   - Otherwise (first start, or no message was sent before the restart):
-#       PROGRAM --session-id UUID ARGS
+#   - Otherwise (first start, no message sent before the restart, or a
+#     conversation this script cannot find): a fresh session under a NEW id,
+#       PROGRAM --session-id NEW ARGS
+#     --session-id is only ever given an id made here, so it never meets one
+#     Claude already has ("already in use" would end the start).
+# Fail safe: if a Claude update moves projects/ or sessions/, a resume finds
+# nothing and starts a fresh session (the old one stays in claude --resume),
+# and a session open twice is not forked (Claude warns about it itself).
 # Before exec it reports, over OSC 7577 and signed with the terminal's
 # OSC7577_TOKEN, the command that resumes this terminal:
 #   sh <this file> --id UUID PROGRAM ARGS     (cwd: this folder)
@@ -95,6 +101,7 @@ if saved "$id"; then
     set -- --resume "$id" "$@"
   fi
 else
+  id=$(new_uuid)
   set -- --session-id "$id" "$@"
 fi
 

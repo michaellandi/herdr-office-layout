@@ -2927,10 +2927,21 @@ console.log("exit ok");
     // Two starts of the same command get different ids.
     const b = runWrapper([fake]);
     assert.notEqual(b.args[1], a.args[1]);
-    // The reported command, run again: no conversation saved yet -> --session-id with that id.
+    // The reported command, run again with no conversation found (none sent
+    // yet, or a Claude that keeps them elsewhere): a fresh session, new id,
+    // never --session-id with an id Claude may already have.
     const id = a.args[1];
     const c = runWrapper(ra.argv.slice(4));
-    assert.deepEqual(c.args, ["--session-id", id, "--allowedTools=mcp__x", "two words"]);
+    assert.equal(c.args[0], "--session-id");
+    assert.match(c.args[1], UUID);
+    assert.notEqual(c.args[1], id);
+    assert.deepEqual(c.args.slice(2), ["--allowedTools=mcp__x", "two words"]);
+    assert.equal(parse(c.stdout).argv[5], c.args[1], "the new id is the one reported");
+    // No projects/ or sessions/ folder at all (a moved layout): the same, and no error.
+    const moved = runWrapper(ra.argv.slice(4), { env: { CLAUDE_CONFIG_DIR: path.join(tmp, "nowhere") } });
+    assert.equal(moved.args[0], "--session-id");
+    assert.notEqual(moved.args[1], id);
+    assert.equal(moved.stderr, "");
     // A saved conversation -> --resume, and the report names the same id again.
     fs.writeFileSync(path.join(cfg, "projects", "-w", `${id}.jsonl`), "{}\n");
     const d = runWrapper(ra.argv.slice(4));

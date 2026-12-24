@@ -268,6 +268,22 @@ A theme's `threads.frame` (see the [theme guide](https://github.com/michaellandi
 
 Buttons use the theme's `accent` colour for go buttons (Hire, Send, Start) and its `bad` colour for Delete. All of the office's own text uses one scale (11, 13, 14 and 16 px, the 13 matching Herdr's Files and Changes panels), the same in every theme; text inside the office picture keeps its own sizes and zooms with it.
 
+## Updates
+
+**The check.** About once a day, and at start when the last answer is more than a day old, the floor asks GitHub for the latest release: `GET https://api.github.com/repos/michaellandi/herdr-office-layout/releases/latest`, through `curl` with no token, a 10-second timeout and the last `ETag` as `If-None-Match` (an unchanged answer is a 304 and costs nothing). Drafts and prereleases are ignored, and the tag (`vX.Y.Z`) is compared with the version in `mods/office/mod.json` by semver. The answer is kept in the shared document `office.update` (the latest version, its release page, the ETag, when it was checked, and the newest version you have seen). A failed request is silent: no toast, one line in the log at most, and another try an hour later. **Check for updates** in Settings, under Updates, is on by default (the shared document `office.updateCheck`; only an explicit `false` is off), and with it off nothing is ever fetched. The demo floor never checks and never shows a notice.
+
+**The notice.** With a newer release out, the gear in the header gets a small dot, and Settings, under Updates, shows "v1.5.0 available · What's new" (the release page) with an **Update** button. Opening Settings counts as seeing it: the dot goes away until the next version. There is no toast or banner.
+
+**The Update button** opens a dialog that first looks at the checkout the install links point to: `mods/office` in the Herdr app home resolved to its real path, then that folder's git top level. It refuses, with the reason and the commands to run by hand, when
+- `mods/office` is not a link into a checkout, or the folder is not a git checkout;
+- its `origin` is not `github.com/michaellandi/herdr-office-layout` (https or ssh);
+- `git status --porcelain` is not empty (untracked files count);
+- `HEAD` is detached (as when testing a pull request from a commit: switch back with `git switch main`);
+- it is on another branch than `main`, or `main` does not track `origin/main`;
+- `git fetch origin main` fails, or `main` has commits that are not on `origin/main`, so it cannot fast-forward.
+
+Otherwise it shows what it will run, `git -C <checkout> pull --ff-only` and `<checkout>/scripts/install.sh --reload`, and runs them on **Update**: each directly (argv, no shell) with a two-minute timeout, then shows their output and the new version. The fetch in the check only updates `origin/main`; nothing in your folder changes before you confirm. `--reload` switches layouts and back, which restarts the office, so the steps are kept in the shared document `office.updateRun` and the office shows how it went when it comes back.
+
 ## Screenshots still to take
 
 Taken so far: `docs/threads/window.png`, `docs/threads/docked.png`, `docs/themes/{starship,cyberpunk,retro}-threads.png`, `docs/themes/dark.png` and `docs/rail-arrows.png`. They come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with a Threads block pinned to a demo thread by its `thread` prop. These two need typing in the live window, so they are still open. Use the demo floor and `office-say demo`, so no real conversation is in the shot.

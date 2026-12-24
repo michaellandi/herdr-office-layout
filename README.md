@@ -57,6 +57,8 @@ git pull
 scripts/install.sh --reload
 ```
 
+Or let the office do it: when a newer release is out, the gear in the header gets a small dot, and **Settings → Updates** shows "v1.5.0 available · What's new" with an **Update** button. It shows the two commands above for the checkout the install links point to, and runs them only when that checkout is a clean `main` tracking `origin/main` that can fast-forward; otherwise it says why and what to run by hand (see [details](docs/details.md#updates)).
+
 `--reload` loads the new code in the open window by switching to another layout and back (your terminals keep running). Herdr sees changes to the linked layout file at once, but not to a linked mod folder, so without `--reload` the new version shows the next time you switch layouts or restart Herdr. The version is in `mods/office/mod.json`, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 Your own things are kept outside the checkout, so an update does not touch them:
@@ -170,6 +172,7 @@ An agent's card has **Hire** and **Talk** switches, saved as labels on its termi
 | Default Hire (`office.hireDefault`) | Settings | helpers | Hire on a new card: `off` or `helpers`; cards already set keep their own |
 | Default Talk (`office.talkDefault`) | Settings | family | Talk on a new card: `off`, `family`, `space` or `all`; cards already set keep their own |
 | Office MCP for new hires (`office.mcpHires`) | Settings, Agents | on | a Claude Code hire starts with the office's Threads MCP server and its tools allowed, and gets the server's instructions instead of the typed hire brief; other hires' typed brief says to use the `thread_` tools when the agent has them; agents already running are not changed |
+| Check for updates (`office.updateCheck`) | Settings, Updates | on | asks GitHub once a day for the latest release; off: nothing is fetched (the answer is kept in `office.update`) |
 | Start folders (`office.startPaths`) | a space's gear in the space menu; **Default start folder** in Settings | not set | where new hires start: a folder per space, or a default for every space on this computer; unset, hires start in their space's folder |
 | Schedules (`office.schedules`) | ⏰ in the header | none | prompts sent to a desk at set times, while Herdr is open |
 | `demo` | floor block, `layouts/office-demo.json` | `false` | draws a made-up floor (the demo layout only; it never types into anyone) |
@@ -192,6 +195,7 @@ herdr-app do layout.switch '{"name":"office-demo"}'
 - The context gauge keeps a percent and a model name from a fixed list.
 - What a desk is running comes from `ps`: a program name and at most one short sub-command. Arguments never reach the screen.
 - A blocked agent's question and last few lines show in its bubble and card. Nothing else off a screen is drawn or stored.
+- The office asks GitHub once a day for the latest release (no token, nothing about you or your agents is sent); turn it off in Settings → Updates.
 
 ## After a restart
 

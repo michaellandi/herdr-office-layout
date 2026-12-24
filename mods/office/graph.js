@@ -20,6 +20,7 @@ import { withShells, personName } from "./people.js";
 import { archivedIds } from "./archive.js";
 import { violations } from "./permissions.js";
 import { buildForest, layoutForest, capNodes } from "./graph-layout.js";
+import { parentAddress } from "./subtree.js";
 import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
@@ -37,6 +38,9 @@ const FLAG = "#f06a6a";
 export const LABEL_H = 18;
 const CHIP_ROOM = 136;
 const CHIP_CHARS = 9;
+// The layout is flowed as wide as the window would be at this zoom, in steps.
+const FLOW_ZOOM = 0.45;
+const FLOW_STEP = 120;
 const chipWidth = (text) => String(text).length * 5.2 + 8;
 
 // At the size it was last given (office.graphSize, kept by the rail like the
@@ -229,6 +233,21 @@ function toggleFold(view, address, cx) {
   if (cx) cx.notify();
 }
 
+// Unfolds every folded ancestor of `address` (the rail's chip for an agent
+// that is folded away), so it is drawn.
+function revealAgent(view, byAddress, address, cx) {
+  let at = byAddress.get(address);
+  let changed = false;
+  for (let i = 0; at && i < 12; i += 1) {
+    const up = parentAddress(at);
+    if (!up) break;
+    if (view.graphCollapsed.delete(up)) changed = true;
+    at = byAddress.get(up);
+  }
+  if (changed) setShared(COLLAPSED_DOC, [...view.graphCollapsed]);
+  if (cx) cx.notify();
+}
+
 // A click on a desk does what a click on the floor does: focus its terminal
 // (and, with the card open, move the card to it). A double-click opens its
 // card, over the graph: in the floor block's Graph view the card is the
@@ -319,20 +338,19 @@ function graphData(view) {
   // The labels each terminal carries (what the floor shows under a name). When
   // a drawn node has any, every node gets a row for them, so rows stay level.
   const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));
-  const withLabels = layoutForest(forest).nodes.some((n) => (labelsOf.get(n.address) || []).length > 0);
+  const drawn = [];
+  const walkTree = (n) => { drawn.push(n.address); n.children.forEach(walkTree); };
+  for (const b of forest) for (const sp of b.spaces) sp.roots.forEach(walkTree);
+  const withLabels = drawn.some((a) => (labelsOf.get(a) || []).length > 0);
   const sizes = withLabels ? { labelH: LABEL_H } : undefined;
-  // Machines one under the other, or side by side when that fits the
-  // window better (a wide window). Only the window's shape decides, never a
-  // status, so nobody moves while you watch.
+  // Desks, spaces and machines flow into a strip as wide as the window would
+  // be at FLOW_ZOOM (in steps, so a small resize re-flows nothing). Only the
+  // window's width decides, never a status or the number of agents, so a new
+  // helper moves no tree before it.
   const avail = availOf(view);
   const fitOf = (l) => Math.min(1, avail.w / Math.max(1, l.width), avail.h / Math.max(1, l.height));
-  let layout = layoutForest(forest, { sizes });
-  if (forest.length > 1) {
-    const across = layoutForest(forest, { across: true, sizes });
-    // Side by side when that shows more, or as much in a window wider than tall.
-    if (fitOf(across) > fitOf(layout) + 0.02 || (fitOf(across) >= fitOf(layout) && avail.w > avail.h)) layout = across;
-    else layout = layoutForest(forest, { sizes });
-  }
+  const width = Math.max(FLOW_STEP * 4, Math.round(avail.w / FLOW_ZOOM / FLOW_STEP) * FLOW_STEP);
+  const layout = layoutForest(forest, { sizes, width });
 
   // Hire rules, exactly as the floor reads them (main.js watchHelpers):
   // permissions.js violations for the flags, with the same inputs (the
@@ -370,9 +388,19 @@ function graphData(view) {
       labels: labelsOf.get(n.address) || [],
     };
   });
+  // Agents folded away (not drawn): their status still counts in a desk's
+  // strip and the rail lists them when they need you.
+  const shownAt = new Set(nodes.map((n) => n.address));
+  const folded = new Map();
+  for (const t of terms) {
+    if (!t || !t.address || shownAt.has(t.address)) continue;
+    const status = t.status ? officeStatus(t.status) : "shell";
+    const info = helpers[t.address] || {};
+    folded.set(t.address, { address: t.address, desk: false, status, command: info.command || null, name: info.name || t.name || t.program?.name || t.address });
+  }
   // Everyone live, folded or not.
   const total = layout.nodes.reduce((n, x) => n + 1 + (x.hidden || 0), 0);
-  return { layout, nodes, desks: desks.length, total, fitZ: Math.max(0.3, fitOf(layout)) };
+  return { layout, nodes, folded, byAddress, desks: desks.length, total, fitZ: Math.max(0.3, fitOf(layout)) };
 }
 
 // The room the graph has: the scroll area's size (measured on every layout,
@@ -453,7 +481,11 @@ function nodeEl(view, n, z, lk) {
   const s = (v) => v * z;
   const st = stateOf(n.status, n.command);
   const hot = st.word === "NEEDS YOU";
-  const frame = n.desk ? lk.desk : lk.helper;
+  // Status-first paint: NEEDS YOU is loud (tinted fill, status frame), done,
+  // idle and shell are quiet (dimmed face). Paint only: nothing moves.
+  const quiet = st.word === "DONE" || st.word === "IDLE" || st.word === "SHELL";
+  const frame0 = n.desk ? lk.desk : lk.helper;
+  const frame = hot ? { ...frame0, bg: alpha(st.color, "26"), border: st.color, width: 2 } : frame0;
   const ph = n.pillH;
   const r = lk.f === "neon" ? 0 : lk.f === "crt" ? 5 : ph / 2;
   const d = n.desk ? 28 : 24;
@@ -477,8 +509,8 @@ function nodeEl(view, n, z, lk) {
   }
   el = el.child(div().absolute().left(s(ringL)).top(s(ringT)).w(s(d)).h(s(d)).rounded(s(ringR)).border(2).border_color(st.color).bg(alpha(st.color, "1a")))
     .child(image(art(`${n.cast}-${st.pose}`)).absolute().left(s(ringL + d / 2 - 8 * k)).top(s(ringT + d / 2 - 9.2 * k)).w(s(16 * k)).h(s(18.5 * k))
-      .opacity(st.word === "IDLE" ? 0.75 : 1))
-    .child(v_flex().absolute().left(s(textL)).top(0).h(s(ph - (n.flag ? 4 : n.desk ? 4 : 2))).justify_center()
+      .opacity(quiet ? 0.5 : 1))
+    .child(v_flex().absolute().left(s(textL)).top(0).h(s(ph - (n.flag ? 4 : n.desk ? 4 : 2))).justify_center().when(quiet, (x) => x.opacity(0.6))
       .child(text(lk, truncate(n.name, n.desk ? 16 : 15), "xs", z, 800, lk.f ? bar(0) : C.ink))
       .child(h_flex().items_center().gap(s(3))
         .child(text(lk, st.word, "xs", z * 0.85, 800, st.color))
@@ -515,33 +547,105 @@ function foldKey(view, n, z, lk) {
     .when(folded, (x) => x.child(div().flex_none().font_family(MONO).text_size(ts("xs") * z * 0.85).font_weight(800).text_color(ink).child(String(n.hidden))));
 }
 
-// The edges: a curve from each parent's right side to its child's left side,
-// in the child's status colour. One native path element per colour for the
-// whole forest, so the cost is the number of status colours (at most six),
-// not the number of edges. Path coordinates are window pixels, so they take
+// The edges: straight lines. A comb's bus and drops in one neutral colour, the
+// stub into each child in the child's status colour (dimmer for done, idle
+// and shell). One native path element per colour for the whole forest, so the
+// cost is the number of status colours (at most seven), not the number of
+// edges. Path coordinates are window pixels, so they take
 // K as well as the zoom; a box's are in the office's units (K each).
 function edgeLayer(layout, nodes, shownSet, z) {
   const zp = z * K;
   const at = new Map(nodes.map((n) => [n.address, n]));
   const groups = new Map();
+  const put = (color, path) => {
+    if (!groups.has(color)) groups.set(color, []);
+    groups.get(color).push(path);
+  };
   for (const e of layout.edges) {
     if (!shownSet.has(e.to)) continue;
+    // A comb's shared runs (the bus and its drops): one neutral colour.
+    if (e.kind === "bus") {
+      put(alpha(C.dim, "88"), e.path);
+      continue;
+    }
     const child = at.get(e.to);
     if (!child) continue;
-    const color = alpha(statusOf(child.status).fg, "aa");
-    if (!groups.has(color)) groups.set(color, []);
-    groups.get(color).push(e.path);
+    const quiet = child.status === "done" || child.status === "idle" || child.status === "shell";
+    put(alpha(statusOf(child.status).fg, quiet ? "66" : "dd"), e.path);
   }
   const W = layout.width * z;
   const H = layout.height * z;
   return [...groups].map(([color, paths]) => {
     const pb = PathBuilder.stroke(Math.max(1, 1.6 * zp));
-    for (const [[x0, y0], [x1, y1]] of paths) {
-      const dx = (x1 - x0) * 0.5 * zp;
-      pb.move_to(x0 * zp, y0 * zp).cubic_bezier_to(x1 * zp, y1 * zp, x0 * zp + dx, y0 * zp, x1 * zp - dx, y1 * zp);
-    }
+    for (const [[x0, y0], [x1, y1]] of paths) pb.move_to(x0 * zp, y0 * zp).line_to(x1 * zp, y1 * zp);
     return window.paint_path(pb.build(), color).absolute().left(0).top(0).w(W).h(H);
   });
+}
+
+const COUNT_WORDS = [["blocked", "need you"], ["working", "busy"], ["done", "done"], ["idle", "idle"], ["shell", "shell"]];
+const bucket = (st) => (st.word === "NEEDS YOU" ? "blocked" : st.word === "BUSY" ? "working" : st.word === "DONE" ? "done" : st.word === "SHELL" ? "shell" : "idle");
+
+// A desk's status strip, under its capsule: a dot per agent under it in tree
+// order (folded ones too) and the counts, which cover everyone. The slots are
+// the layout's; only the paint follows status. Its tooltip says it in words.
+function stripEl(strip, statusAt, z, lk) {
+  const s = (v) => v * z;
+  const counts = {};
+  for (const a of strip.addresses) {
+    const k = bucket(statusAt.get(a) || stateOf("idle"));
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  const dots = strip.addresses.map((a, i) => {
+    const st = statusAt.get(a) || stateOf("idle");
+    const k = bucket(st);
+    const r = k === "blocked" ? 9 : 6;
+    const col = i % strip.dotsPerRow;
+    const row = Math.floor(i / strip.dotsPerRow);
+    return div().absolute().left(s(col * strip.dot + (strip.dot - r) / 2)).top(s(row * strip.dot + (strip.dot - r) / 2)).w(s(r)).h(s(r)).rounded(s(r / 2))
+      .bg(st.color).opacity(k === "blocked" || k === "working" ? 1 : 0.45);
+  });
+  const rows = Math.ceil(strip.addresses.length / strip.dotsPerRow);
+  const parts = COUNT_WORDS.filter(([k]) => counts[k]).map(([k, w]) => ({ k, label: `${counts[k]} ${w}` }));
+  const tip = parts.length ? `${parts.map((p) => p.label).join(", ")} under this desk` : "";
+  return div().id(`gstrip-${safeId(strip.desk)}`).absolute().left(s(strip.x)).top(s(strip.y)).w(s(strip.w)).h(s(strip.h)).tooltip(tip)
+    .children(dots)
+    .child(h_flex().absolute().left(0).top(s(rows * strip.dot + 2)).w(s(strip.w)).h(s(24)).overflow_hidden().flex_wrap()
+      .children(parts.map(({ k, label }) => text(lk, label, "xs", z * 0.85, k === "blocked" ? 800 : 500, k === "blocked" ? stateOf("blocked").color : alpha(statusOf(k).fg, k === "working" ? "ff" : "bb")).mr(s(6)))));
+}
+
+// The needs-you rail: every agent that needs you, in tree (start) order, as a
+// chip; a click does what a click on the agent does (one that is folded away
+// is unfolded first). Its height is fixed, so nothing moves when one turns up.
+function railEl(view, rail, list, byAddress, z, lk) {
+  const s = (v) => v * z;
+  const amber = stateOf("blocked").color;
+  const room = rail.w - 140;
+  let used = 0;
+  const shown = [];
+  for (const n of list) {
+    const label = truncate(n.desk || !n.deskName ? n.name : `${n.name} · ${n.deskName}`, 28);
+    const w = 30 + label.length * 6.4;
+    if (used + w > room) break;
+    used += w + 6;
+    shown.push({ n, label });
+  }
+  const more = list.length - shown.length;
+  const press = (n, e, cx) => {
+    cx.stop_propagation();
+    if (n.folded) revealAgent(view, byAddress, n.address, cx);
+    else clickNode(view, n, e, cx);
+  };
+  return h_flex().absolute().left(s(rail.x)).top(s(rail.y)).w(s(rail.w)).h(s(rail.h)).px(s(12)).gap(s(6)).items_center()
+    .rounded(s(lk.f === "neon" ? 0 : rail.h / 2)).bg(lk.f ? C.bg : C.card).border(1).border_color(list.length ? alpha(amber, "99") : C.line)
+    .child(div().flex_none().w(s(96)).child(text(lk, list.length ? `${list.length} need${list.length === 1 ? "s" : ""} you` : "Nothing needs you", "xs", z, 800, list.length ? amber : C.dim)))
+    .children(shown.map(({ n, label }) => h_flex().id(`grail-${safeId(n.address)}`).flex_none().h(s(rail.h - 10)).px(s(8)).gap(s(5)).items_center().rounded(s(lk.f === "neon" ? 0 : (rail.h - 10) / 2))
+      .bg(alpha(amber, "26")).border(1).border_color(amber).cursor_pointer()
+      .tooltip(n.folded ? `${n.name} is folded away: show it` : `${n.name} needs you`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((e, cx) => press(n, e, cx))
+      .child(div().flex_none().w(s(7)).h(s(7)).rounded(s(3.5)).bg(amber))
+      .child(text(lk, label, "xs", z * 0.9, 700, lk.f ? bar(0) : C.ink))))
+    .when(more > 0, (el) => el.child(text(lk, `+${more}`, "xs", z * 0.9, 800, amber)));
 }
 
 function labelEl(l, z, lk) {
@@ -585,8 +689,25 @@ export function drawGraph(view, opts = {}) {
   const { shown, more } = capNodes(d.nodes);
   const shownSet = new Set(shown.map((n) => n.address));
   const lines = edgeLayer(layout, d.nodes, shownSet, z);
+  // Status per agent (drawn or folded away) for the strips and the rail; the
+  // rail lists, in tree order, every desk and helper that needs you.
+  const statusAt = new Map(d.nodes.map((n) => [n.address, stateOf(n.status, n.command)]));
+  for (const [a, f] of d.folded) statusAt.set(a, stateOf(f.status, f.command));
+  const nodeAt = new Map(d.nodes.map((n) => [n.address, n]));
+  const hotList = [];
+  for (const dn of d.nodes.filter((n) => n.depth === 0)) {
+    const strip = layout.strips.find((x) => x.desk === dn.address);
+    for (const a of [dn.address, ...(strip ? strip.addresses : [])]) {
+      if (statusAt.get(a)?.word !== "NEEDS YOU") continue;
+      const n = nodeAt.get(a);
+      if (n) hotList.push({ ...n, deskName: a === dn.address ? null : dn.name });
+      else if (d.folded.has(a)) hotList.push({ ...d.folded.get(a), folded: true, deskName: dn.name });
+    }
+  }
   const canvas = div().absolute().left(-vw.x).top(-vw.y).w(layout.width * z).h(layout.height * z)
     .children(lines)
+    .children(layout.strips.map((st) => stripEl(st, statusAt, z, lk)))
+    .when(!!layout.rail, (el) => el.child(railEl(view, layout.rail, hotList, d.byAddress, z, lk)))
     .children(layout.labels.map((l) => labelEl(l, z, lk)))
     .children(shown.map((n) => nodeEl(view, n, z, lk)));
   const empty = !d.nodes.length;

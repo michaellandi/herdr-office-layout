@@ -1,19 +1,23 @@
 // The Agent Graph's layout: every live agent as a tree, left to right. A desk
-// is the root at the left, its helpers in the next column, helpers of helpers
-// in the one after.
+// is the root at the left; its helpers stand in a grid right of it (1 to 4
+// columns by how many there are), and a helper's own helpers hang below it,
+// indented. Edges are a comb: one neutral bus along the top of the grid, a
+// drop per column, and a short stub in the child's status colour into each
+// child.
 //
 // Pure logic, no drawing (graph.js draws). Two steps:
 //   buildForest  Herdr's lists -> groups (machine, then space) of trees.
-//   layoutForest trees -> boxes and edges, in unscaled pixels.
+//   layoutForest trees -> boxes, edges, strips and a rail, in unscaled pixels.
 //
-// The layout is a tidy layered tree turned on its side: each node's subtree
-// gets its own range of rows (as tall as its children one under the other, at
-// least one node), a parent is centred beside its first and last child, and
-// every depth has its own column. Ranges never overlap, so neither do nodes.
-// Nothing in it depends on status: children are in the order they started
-// (created_ms, then address), so a node that turns busy or needs you never
-// moves anyone, and a new helper lands under its siblings, moving only what is
-// below it in its own tree (a parent re-centres) and the trees after it.
+// Desks of a space sit side by side, spaces and machines flow after them, all
+// packed into a strip as wide as the window (opts.width), so a wide fan-out
+// makes a block, not a column. Nothing in it depends on status. Children are
+// in the order they started (created_ms, then address), so a node that turns
+// busy or needs you never moves anyone. A new helper changes only its own
+// tree's block and what flows after it; with a fixed width no earlier tree
+// moves. Each desk with anyone under it reserves a status strip (a slot per
+// agent and two lines of counts, sized by how many agents, never by status),
+// and a rail of fixed height at the top is where graph.js lists what needs you.
 //
 // Later: dashed edges for who talks to whom in Threads. Those would come from
 // the thread messages (sender -> each recipient), drawn over the tree without
@@ -40,8 +44,20 @@ export const GRAPH = {
   helperH: 32,
   labelH: 0, // an extra row under every capsule for its #labels (graph.js sets it when any node has labels)
   gapY: 18, // between siblings (the over budget tag sits in it)
-  gapX: 58, // between columns (the curves run in it, and the fold key)
-  treeGap: 22, // between two desks' trees
+  gapX: 58, // between columns (the bus drops run in it, and the fold key)
+  indent: 28, // a helper's helpers hang below it, this far right of it
+  drop: 16, // a grid column's drop line, this far left of the column
+  busGap: 22, // from the bus down to a multi-column grid's first row (the over budget tag sits in it)
+  flowGapX: 44, // between trees and spaces side by side
+  flowGapY: 26, // between rows of them
+  stripGap: 8, // a desk's capsule to its status strip
+  stripW: 168, // the strip is as wide as the desk
+  dot: 10, // one status dot's slot
+  dotsPerRow: 16,
+  stripDots: 64, // dots drawn per desk (the counts cover everyone)
+  stripTextH: 26, // two lines of counts
+  railH: 30, // the needs-you rail at the top
+  railGap: 14,
   spaceGap: 30, // between spaces of one machine
   bandGap: 36, // between machines
   spaceLabelH: 26,
@@ -172,56 +188,160 @@ export function buildForest({ desks = [], terminals = [], panes = [], machines =
   return out;
 }
 
-// The left of column `depth`, from the left of its tree.
-export function colX(depth, o = GRAPH) {
-  return depth === 0 ? 0 : o.deskW + o.gapX + (depth - 1) * (o.helperW + o.gapX);
-}
+// The width of a node, the height of its capsule, and its whole box (the
+// capsule and, when labels are shown, the row under it).
 const widthOf = (depth, o) => (depth === 0 ? o.deskW : o.helperW);
-const capsuleH = (depth, o) => (depth === 0 ? o.deskH : o.helperH);
-// The whole box: the capsule and, when labels are shown, the row under it.
-const boxH = (depth, o) => capsuleH(depth, o) + o.labelH;
+const pillOf = (depth, o) => (depth === 0 ? o.deskH : o.helperH);
+const boxOf = (depth, o) => pillOf(depth, o) + o.labelH;
 
-function measure(node, o) {
-  let span = 0;
-  for (const c of node.children) span += measure(c, o);
-  if (node.children.length) span += o.gapY * (node.children.length - 1);
-  node._span = span;
-  node._h = Math.max(boxH(node.depth, o), span);
-  return node._h;
+// How many grid columns a fan-out of n helpers gets: 1 to 3 one column, up to
+// 6 two, up to 10 three, more four. Only the count decides, so a new helper
+// changes its own parent's grid and nobody else's.
+export function fixedCols(n) {
+  if (n <= 3) return 1;
+  if (n <= 6) return 2;
+  if (n <= 10) return 3;
+  return 4;
 }
 
-function deepest(node) {
-  let d = node.depth;
-  for (const c of node.children) d = Math.max(d, deepest(c));
-  return d;
-}
-
-// Places one tree with its range starting at `top`, its left at `left`.
-// Nodes are listed parent first (depth first, in start order), so a cut at the
-// first N keeps whole trees from the top and loses only the tail.
-function place(node, left, top, o, out, rootAddress) {
-  const h = capsuleH(node.depth, o);
-  const box = {
-    address: node.address,
-    x: left + colX(node.depth, o), y: top, w: widthOf(node.depth, o), h: boxH(node.depth, o), pillH: h,
-    depth: node.depth, desk: node.desk, root: rootAddress, info: node.info,
-    below: node.below, hidden: node.hidden, collapsed: node.collapsed, orphan: !!node.orphan,
-  };
-  out.nodes.push(box);
-  if (node.children.length) {
-    let cy = top + (node._h - node._span) / 2;
-    const placed = [];
-    for (const c of node.children) {
-      placed.push(place(c, left, cy, o, out, rootAddress));
-      cy += c._h + o.gapY;
-    }
-    // Centred on the capsules (not the label rows) of the first and last child.
-    const ch = capsuleH(placed[0].depth, o);
-    box.y = (placed[0].y + placed[placed.length - 1].y + ch) / 2 - h / 2;
-    const from = [box.x + box.w, box.y + h / 2];
-    for (const c of placed) out.edges.push({ from: node.address, to: c.address, kind: "tree", path: [from, [c.x, c.y + ch / 2]] });
+// Every agent under a node in tree order, folded ones included (`all`), so a
+// desk's strip is the same slots whether or not anything is folded.
+export function agentsUnder(node, out = []) {
+  for (const c of node.all) {
+    out.push(c.address);
+    agentsUnder(c, out);
   }
-  return box;
+  return out;
+}
+
+// A node's block: its size and put(x, y, out), which places it and everything
+// under it. A desk puts its helpers in a grid to its right (a comb: one bus
+// along the top, a drop per column, a stub into each child); a helper's own
+// helpers hang below it, indented.
+function block(node, o, ctx) {
+  const w0 = widthOf(node.depth, o);
+  const p0 = pillOf(node.depth, o);
+  const h0 = boxOf(node.depth, o);
+  const kids = node.children.map((c) => block(c, o, ctx));
+  const root = ctx.root;
+  const box = (x, y) => ({
+    address: node.address, x, y, w: w0, h: h0, pillH: p0, depth: node.depth, desk: node.desk, root, info: node.info,
+    below: node.below, hidden: node.hidden, collapsed: node.collapsed, orphan: !!node.orphan,
+  });
+  // A desk with anyone under it (folded too) gets a status strip under its
+  // capsule: a slot per agent and two lines of counts. Its size follows the
+  // number of agents only, never a status.
+  const addresses = node.desk ? agentsUnder(node).slice(0, o.stripDots) : [];
+  const strip = addresses.length
+    ? { w: o.stripW, h: Math.ceil(addresses.length / o.dotsPerRow) * o.dot + o.stripTextH, dotsPerRow: o.dotsPerRow, dot: o.dot, addresses }
+    : null;
+  const stripBelow = strip ? o.stripGap + strip.h : 0;
+  const putStrip = (x, y, out) => {
+    if (strip) out.strips.push({ desk: node.address, x, y: y + h0 + o.stripGap, ...strip });
+  };
+  if (!kids.length) {
+    return { w: Math.max(w0, strip ? strip.w : 0), h: h0 + stripBelow, put: (x, y, out) => { out.nodes.push(box(x, y)); putStrip(x, y, out); } };
+  }
+
+  if (node.depth > 0) {
+    let h = h0;
+    let w = w0;
+    for (const k of kids) { h += o.gapY + k.h; w = Math.max(w, o.indent + k.w); }
+    return {
+      w, h,
+      put(x, y, out) {
+        out.nodes.push(box(x, y));
+        const dx = x + 14;
+        let cy = y + h0 + o.gapY;
+        let last = y + p0;
+        for (const k of kids) {
+          const at = out.nodes.length;
+          k.put(x + o.indent, cy, out);
+          const kid = out.nodes[at];
+          const m = cy + pillOf(kid.depth, o) / 2;
+          out.edges.push({ from: node.address, to: kid.address, kind: "tree", path: [[dx, m], [kid.x, m]] });
+          last = m;
+          cy += k.h + o.gapY;
+        }
+        out.edges.push({ from: node.address, to: node.address, kind: "bus", path: [[dx, y + p0], [dx, last]] });
+      },
+    };
+  }
+
+  // The desk's grid: child i goes in column i % cols (start order, row by
+  // row), and each column stacks on its own, so a tall cell only pushes down
+  // its own column.
+  const cols = fixedCols(kids.length);
+  const colW = Array(cols).fill(0);
+  const colH = Array(cols).fill(-o.gapY);
+  const cellY = [];
+  kids.forEach((k, i) => {
+    const c = i % cols;
+    colH[c] += o.gapY;
+    cellY.push(colH[c]);
+    colH[c] += k.h;
+    colW[c] = Math.max(colW[c], k.w);
+  });
+  const kp = pillOf(1, o);
+  // One column: the first child level with the desk. More: below the bus.
+  const top = cols === 1 ? p0 / 2 - kp / 2 : p0 / 2 + o.busGap;
+  const gw = colW.reduce((a, b) => a + b, 0) + o.gapX * (cols - 1);
+  const gh = Math.max(...colH);
+  const lift = Math.min(0, top); // a desk is taller than a helper
+  const gridTop = top - lift;
+  return {
+    w: Math.max(w0 + o.gapX + gw, strip ? strip.w : 0),
+    h: Math.max(h0 - lift + stripBelow, gridTop + gh),
+    put(x, y, out) {
+      const ny = y - lift;
+      out.nodes.push(box(x, ny));
+      putStrip(x, ny, out);
+      const busY = ny + p0 / 2;
+      const colX = [];
+      let cx = x + w0 + o.gapX;
+      for (const cw of colW) { colX.push(cx); cx += cw + o.gapX; }
+      const dropX = (c) => colX[c] - (cols === 1 ? o.gapX / 2 : o.drop);
+      const lastMid = Array(cols).fill(busY);
+      kids.forEach((k, i) => {
+        const c = i % cols;
+        const at = out.nodes.length;
+        k.put(colX[c], y + gridTop + cellY[i], out);
+        const kid = out.nodes[at];
+        const m = kid.y + kp / 2;
+        out.edges.push({ from: node.address, to: kid.address, kind: "tree", path: [[dropX(c), m], [kid.x, m]] });
+        lastMid[c] = Math.max(lastMid[c], m);
+      });
+      const used = Math.min(cols, kids.length);
+      out.edges.push({ from: node.address, to: node.address, kind: "bus", path: [[x + w0, busY], [dropX(used - 1), busY]] });
+      for (let c = 0; c < used; c += 1) {
+        if (lastMid[c] > busY) out.edges.push({ from: node.address, to: node.address, kind: "bus", path: [[dropX(c), busY], [dropX(c), lastMid[c]]] });
+      }
+    },
+  };
+}
+
+// Packs items [{ w, h, put }] in order into a strip `width` wide: each goes at
+// the highest spot it fits (then the leftmost), never above an earlier item it
+// would overlap, so a small item fills the hole beside a big one.
+function flow(items, width, gx, gy) {
+  const placed = [];
+  const at = [];
+  let w = 0;
+  let h = 0;
+  for (const it of items) {
+    const xs = [0, ...placed.map((p) => p.x + p.w + gx)].filter((x) => x === 0 || x + it.w <= width);
+    let best = null;
+    for (const x of xs) {
+      let y = 0;
+      for (const p of placed) if (x < p.x + p.w + gx && p.x < x + it.w + gx) y = Math.max(y, p.y + p.h + gy);
+      if (!best || y < best.y || (y === best.y && x < best.x)) best = { x, y };
+    }
+    placed.push({ x: best.x, y: best.y, w: it.w, h: it.h });
+    at.push({ it, x: best.x, y: best.y });
+    w = Math.max(w, best.x + it.w);
+    h = Math.max(h, best.y + it.h);
+  }
+  return { w, h, at };
 }
 
 // Rough width of a label, so a group is never narrower than its name.
@@ -229,54 +349,85 @@ const labelW = (text, px = 7) => 24 + String(text || "").length * px;
 
 // forest: buildForest's output. names(machine) gives a machine's label
 // (default "This computer" / its name). opts.sizes overrides GRAPH (graph.js
-// passes labelH). Returns { nodes, edges, labels, width, height }: nodes
-// [{ address, x, y, w, h, pillH, depth, desk, root, info, below, hidden,
-// collapsed }], edges [{ from, to, kind: "tree", path }] with path the two ends
-// of a curve (the parent's right side, the child's left side), labels
-// [{ kind: "machine" | "space", text, x, y, w }]. All in unscaled pixels from
-// the top left. A machine is a column of its spaces, each space its trees
-// one under the other.
+// passes labelH). opts.width is the strip, in layout pixels, that desks,
+// spaces and machines flow into: graph.js gives the window's width, so only a
+// resize can re-flow anything. Without it the strip is the narrowest whose
+// shape is nearest opts.aspect (wide:tall, default 1.6): a content-driven
+// width, so for fixtures and tools, not for the window.
+// Returns { nodes, edges, labels, strips, rail, width, height }, in unscaled
+// pixels from the top left: nodes [{ address, x, y, w, h, pillH, depth, desk,
+// root, info, below, hidden, collapsed, orphan }], edges [{ from, to, kind,
+// path }] (kind "tree": the short stub into a child; kind "bus": a shared
+// run of a comb, drawn in one neutral colour), labels [{ kind: "machine" |
+// "space", text, x, y, w }], strips [{ desk, x, y, w, h, dot, dotsPerRow,
+// addresses }] (one per desk with anyone under it) and the needs-you rail
+// { x, y, w, h } (null with no desks).
 export function layoutForest(forest, opts = {}) {
   const o = { ...GRAPH, ...(opts.sizes || {}) };
   const name = opts.names || ((m) => (m ? m : "This computer"));
-  // `across`: machines side by side (a wide window) instead of one under
-  // the other.
-  const across = opts.across === true;
-  const out = { nodes: [], edges: [], labels: [] };
-  let x = o.pad;
-  let y = o.pad;
-  let width = 0;
-  let height = 0;
-  for (const band of forest || []) {
-    const bandLeft = x;
-    const bandTop = y;
-    const mw = labelW(name(band.machine), 8);
-    out.labels.push({ kind: "machine", text: name(band.machine), machine: band.machine, x: bandLeft, y: bandTop, w: mw });
-    let cy = bandTop + o.machineLabelH;
-    let right = bandLeft + mw;
-    for (const sp of band.spaces) {
-      if (!sp.roots.length) continue;
-      const labelTop = cy;
-      let ty = cy + o.spaceLabelH;
-      let used = 0;
-      for (const root of sp.roots) {
-        measure(root, o);
-        place(root, bandLeft, ty, o, out, root.address);
-        ty += root._h + o.treeGap;
-        const d = deepest(root);
-        used = Math.max(used, colX(d, o) + widthOf(d, o));
-      }
-      out.labels.push({ kind: "space", text: sp.name, space: sp.id, x: bandLeft, y: labelTop, w: Math.max(used, labelW(sp.name)) });
-      right = Math.max(right, bandLeft + Math.max(used, labelW(sp.name)));
-      cy = ty - o.treeGap + o.spaceGap;
-    }
-    const bottom = cy - o.spaceGap;
-    width = Math.max(width, right + o.pad);
-    height = Math.max(height, bottom + o.pad);
-    if (across) x = right + o.bandGap * 2;
-    else y = bottom + o.bandGap;
+  const aspect = Number.isFinite(opts.aspect) && opts.aspect > 0 ? opts.aspect : 1.6;
+  // Blocks, inside out: trees, then spaces (a label and its trees flowing),
+  // then machines.
+  const trees = new Map();
+  let widest = 0;
+  let total = 0;
+  for (const band of forest || []) for (const sp of band.spaces) for (const root of sp.roots) {
+    const b = block(root, o, { root: root.address });
+    trees.set(root, b);
+    widest = Math.max(widest, b.w);
+    total += b.w + o.flowGapX + o.bandGap * 2;
   }
-  return { ...out, width: Math.ceil(width), height: Math.ceil(height) };
+  const pack = (fullWidth) => {
+    const width = fullWidth - 2 * o.pad;
+    const machineBlocks = [];
+    for (const band of forest || []) {
+      const spaces = [];
+      for (const sp of band.spaces) {
+        const mine = sp.roots.map((r) => trees.get(r));
+        if (!mine.length) continue;
+        const f = flow(mine, width, o.flowGapX, o.flowGapY);
+        const lw = Math.max(f.w, labelW(sp.name));
+        spaces.push({
+          w: lw, h: o.spaceLabelH + f.h,
+          put(x, y, out) {
+            out.labels.push({ kind: "space", text: sp.name, space: sp.id, x, y, w: lw });
+            for (const p of f.at) p.it.put(x + p.x, y + o.spaceLabelH + p.y, out);
+          },
+        });
+      }
+      if (!spaces.length) continue;
+      const f = flow(spaces, width, o.flowGapX, o.spaceGap);
+      const mw = labelW(name(band.machine), 8);
+      machineBlocks.push({
+        w: Math.max(f.w, mw), h: o.machineLabelH + f.h,
+        put(x, y, out) {
+          out.labels.push({ kind: "machine", text: name(band.machine), machine: band.machine, x, y, w: mw });
+          for (const p of f.at) p.it.put(x + p.x, y + o.machineLabelH + p.y, out);
+        },
+      });
+    }
+    return flow(machineBlocks, width, o.bandGap * 2, o.bandGap);
+  };
+  const build = (fullWidth) => {
+    const out = { nodes: [], edges: [], labels: [], strips: [] };
+    const f = pack(fullWidth);
+    if (!out.nodes.length && !f.at.length) return { ...out, rail: null, width: 0, height: 0 };
+    // The needs-you rail: a fixed-height row at the top, whatever it lists.
+    const railTop = o.pad;
+    const body = o.pad + o.railH + o.railGap;
+    for (const p of f.at) p.it.put(o.pad + p.x, body + p.y, out);
+    const width = Math.ceil(f.w + 2 * o.pad);
+    return { ...out, rail: { x: o.pad, y: railTop, w: f.w, h: o.railH }, width, height: Math.ceil(body + f.h + o.pad) };
+  };
+  if (Number.isFinite(opts.width) && opts.width > 0) return build(Math.max(opts.width, widest + 2 * o.pad));
+  let best = null;
+  for (let w = widest + 2 * o.pad; ; w += 120) {
+    const l = build(w);
+    const score = l.height ? Math.abs(Math.log(l.width / l.height / aspect)) : 0;
+    if (!best || score < best.score - 1e-9) best = { score, l };
+    if (w >= total + 2 * o.pad) break;
+  }
+  return best.l;
 }
 
 // Not drawn yet (see the top): a talk edge between two placed nodes, from

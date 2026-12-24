@@ -28,6 +28,7 @@ import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./settings.
 import { briefText, briefTarget } from "./brief.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { hirePlan } from "./hire.js";
+import { SETTINGS_DOC, settingsValue } from "./settingsdoc.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL } from "./steering.js";
 import { descendants } from "./subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./people.js";
@@ -615,6 +616,7 @@ export default class Office extends View {
     this.nameHires();
     this.syncTabNames();
     this.sendBriefs();
+    this.mirrorSettings();
     if (this.ticks === 1) this.launcherExecutable();
     this.runSchedules(cx);
     if (this.ticks % 15 === 0) this.persist();
@@ -1890,6 +1892,43 @@ export default class Office extends View {
       else if (target) this.sendBrief(target, pending.mcp === true);
     }
     setShared("office.hireBriefs", left);
+  }
+
+  // Floor copy, every tick: the settings programs outside the app need (the
+  // MCP server, office-say), mirrored into the core document office.settings
+  // (settingsdoc.js), once at start and again when any of them changes. Herdr
+  // keeps shared values in the app home, where they cannot see them.
+  mirrorSettings() {
+    if (demoOn() || this.settingsBusy) return;
+    const value = settingsValue((name) => shared(name), cardGrants());
+    const text = JSON.stringify(value);
+    if (text === this.settingsSent) return;
+    this.settingsBusy = true;
+    const call = async (method, params) => {
+      const line = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
+      const r = await exec("sh", ["-c", 'printf "%s\\n" "$1" | hc connect', "office-settings", line], { timeout: 8000 });
+      for (const row of String(r.stdout || "").split("\n")) {
+        try {
+          const msg = JSON.parse(row);
+          if (msg && msg.id === 1) return msg;
+        } catch {
+          /* not a reply line */
+        }
+      }
+      return null;
+    };
+    (async () => {
+      for (let i = 0; i < 3; i += 1) {
+        const got = await call("doc.get", { name: SETTINGS_DOC });
+        const set = await call("doc.set", { name: SETTINGS_DOC, value, version: got?.result?.version ?? 0 });
+        if (set && !set.error) {
+          this.settingsSent = text;
+          return;
+        }
+      }
+    })().catch(() => {}).finally(() => {
+      this.settingsBusy = false;
+    });
   }
 
   // Agents run the office-say launcher by its path, so it has to be

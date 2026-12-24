@@ -10,10 +10,9 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HC, OfficeError, SAY_SCRIPT } from "./office-core.mjs";
-import { treeState, subtreeOf, flagsOf, hcJson, doc } from "./office-me.mjs";
-import { CATALOG_DOC, launchable, agentFor, hirePlan } from "./hire.js";
-import { MCP_DOC, mcpOn } from "./mcp.js";
-import { START_DOC, spaceMachine } from "./startpath.js";
+import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
+import { launchable, agentFor, hirePlan } from "./hire.js";
+import { spaceMachine } from "./startpath.js";
 import { LABEL, ownForm } from "./permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
@@ -68,13 +67,14 @@ export function helperHire(caller, args) {
   if (!task) throw fail("task is empty: say what the helper should do, which files, and what to leave alone", "bad_input");
   const st = treeState(caller);
   local(st);
+  if (!st.settings) throw fail(`${NOT_OPEN}. Hiring needs the office's agent list and settings: open the office, or use hc run`, "office_closed");
   hireCheck(st);
   const sibling = st.full.find((t) => t.name === name && st.eff.get(t.address)?.parent === st.me.address);
   if (sibling) throw fail(`you already have a live helper named ${name} (${sibling.address})`, "name_taken");
   const other = hcJson(["get", name, "--json"]);
   if (other && other.state === "live") throw fail(`the name ${name} is already used by a live terminal (${other.address})`, "name_taken");
   // Which agent: one the office can start, by its catalog key; else the caller's own CLI.
-  const catalog = doc(CATALOG_DOC);
+  const catalog = st.settings.catalog;
   const can = launchable(catalog);
   if (!can.length) throw fail("the office has no list of agents yet (open + Hire in the office once, so it can look them up)", "no_catalog");
   let agent;
@@ -87,7 +87,7 @@ export function helperHire(caller, args) {
   }
   const spaceId = st.label(st.me, "herdr.space") || null;
   const space = spaceId ? { id: spaceId, machine: spaceMachine(spaceId) } : null;
-  const plan = hirePlan(agent, { mcp: mcpOn(doc(MCP_DOC)), appHome: appHomeHere(), space, startPaths: doc(START_DOC) });
+  const plan = hirePlan(agent, { mcp: st.settings.mcpHires, appHome: appHomeHere(), space, startPaths: st.settings.startPaths });
   const cwd = plan.folder || st.me.cwd || null;
   const runArgs = ["run", "--bg", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...plan.argv];
   const r = spawnSync(HC, runArgs, { encoding: "utf8", timeout: 20000 });
@@ -99,7 +99,8 @@ export function helperHire(caller, args) {
   }
   if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
   // The desk it belongs to, as the office writes it, so office_me works for it at once.
-  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
+  // Its space too, so its own helper_hire finds the same start folder.
+  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`, ...(spaceId ? [`herdr.space=${spaceId}`] : [])], { encoding: "utf8", timeout: 5000 });
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget, send.js deliver).
   const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: task } });
   waiter.on("error", () => {});
@@ -134,7 +135,7 @@ export function helperList(caller) {
       ...(reason ? { flag: kindOf(reason), reason } : {}),
     };
   });
-  return { helpers, count: helpers.length, budget: st.budget ? { used: st.budget.used, limit: st.budget.limit, left: st.budget.left } : null };
+  return { helpers, count: helpers.length, budget: st.budget ? { used: st.budget.used, limit: st.budget.limit, left: st.budget.left } : null, ...(st.settings ? {} : { office: NOT_OPEN }) };
 }
 
 export function helperDone(caller, args) {

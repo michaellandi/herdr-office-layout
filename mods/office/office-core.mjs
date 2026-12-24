@@ -13,6 +13,7 @@ import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex,
 } from "./threads.js";
 import { steeringText, needsSteering, BRIEFED_LABEL } from "./steering.js";
+import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
 
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
 
@@ -34,6 +35,8 @@ export class OfficeError extends Error {
 }
 
 export function rpc(method, params) {
+  // hc refuses other names; the app's own shared values (capitals and all) are never asked for here.
+  if (/^doc\./.test(method) && !DOC_NAME.test(String(params?.name ?? ""))) throw new OfficeError(`not a core document name: ${params?.name}`, "error");
   const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
   if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
   const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
@@ -49,12 +52,12 @@ export function rpc(method, params) {
 
 export const getDoc = (name) => rpc("doc.get", { name });
 
-// Missing office.talk: the Settings default (office.talkDefault), else family.
+// Missing office.talk: the Settings default (Default Talk, mirrored by the
+// floor into office.settings), else family.
 export const TALK_OK = ["off", "family", "space", "all"];
 function talkDefault() {
   try {
-    const v = getDoc("office.talkDefault").value;
-    return TALK_OK.includes(v) ? v : "family";
+    return fromSettings(getDoc(SETTINGS_DOC).value)?.talkDefault || "family";
   } catch {
     return "family";
   }

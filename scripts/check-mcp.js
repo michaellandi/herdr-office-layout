@@ -10,6 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { mcpInstructions } from '../mods/office/steering.js';
 import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
 import { hirePlan } from '../mods/office/hire.js';
+import { settingsValue, DOC_NAME } from '../mods/office/settingsdoc.js';
+
+// office.settings as the floor writes it (mirrorSettings), from the shared values it would read.
+const settingsDoc = (shared, grants) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const SERVER = here('../mods/office/office-mcp.mjs');
@@ -24,7 +28,8 @@ const TERMINALS = {
 };
 
 let dir;
-const envFor = (me, extra = {}) => ({ ...process.env, HC_BIN: FAKE, FAKE_HC_DIR: dir, FAKE_HC_TERMINALS: JSON.stringify(TERMINALS), HC_TERMINAL_ID: me, ...extra });
+// HERDR_APP_HOME is always a throwaway folder; every core document name asked for is logged to FAKE_HC_DOCLOG.
+const envFor = (me, extra = {}) => ({ ...process.env, HC_BIN: FAKE, FAKE_HC_DIR: dir, FAKE_HC_DOCLOG: `${dir}/docnames.log`, FAKE_HC_TERMINALS: JSON.stringify(TERMINALS), HERDR_APP_HOME: `${dir}/app-home`, HC_TERMINAL_ID: me, ...extra });
 const sent = () => (existsSync(`${dir}/sent.log`) ? readFileSync(`${dir}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const settle = async (n) => { for (let i = 0; i < 100 && sent().length < n; i += 1) await new Promise((r) => setTimeout(r, 20)); };
 
@@ -255,7 +260,7 @@ test('office_me: the same switches and budget as the card (effectiveAll, treeBud
     t9: { name: 'other', labels: { 'office.root': 't9' }, created: 9, where: 'elsewhere / x' },
   };
   const grants = { t1: { created: 1, hire: 'helpers', max: 2, talk: 'family' } };
-  const docs = { 'office.grants': { value: grants, version: 1 }, 'office.send': { value: true, version: 1 }, 'office.threads': { value: { ids: ['th-me1'] }, version: 1 },
+  const docs = { 'office.settings': settingsDoc({ 'office.send': true }, grants), 'office.threads': { value: { ids: ['th-me1'] }, version: 1 },
     'office.thread.th-me1': { value: { id: 'th-me1', topic: 'Port it', from: 't1', members: ['t1', 't4'], created: 1, messages: [] }, version: 1 } };
   writeFileSync(`${own}/docs.json`, JSON.stringify(docs));
   const before = readFileSync(`${own}/docs.json`, 'utf8');
@@ -330,8 +335,8 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
     { key: 'codex', name: 'Codex', run: ['codex', '--no-daemon'], installed: false },
   ];
   const startPaths = { spaces: { sp1: '/work/harbor' } };
-  const docs = { 'office.grants': grants, 'office.catalog': catalog, 'office.mcpHires': true, 'office.startPaths': startPaths };
-  writeFileSync(`${own}/docs.json`, JSON.stringify(Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, { value: v, version: 1 }]))));
+  const shared = { 'office.catalog': catalog, 'office.mcpHires': true, 'office.startPaths': startPaths };
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc(shared, grants) }));
   const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), HERDR_APP_HOME: '/h/app', OFFICE_HIRE_WAIT_MS: '5000' };
   const opened = [];
   const as = (who) => { const c = client(who, env); opened.push(c); return c; };
@@ -354,7 +359,7 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.ok(!runs()[0].argv.some((a) => /trust/.test(a)), 'no trust flags');
   assert.deepEqual([runs()[0].parent, runs()[0].cwd, runs()[0].name], ['t2', '/work/harbor', 'rev-c'], 'a helper of the caller, in the space\'s start folder');
   assert.deepEqual([data(c1).name, data(c1).agent, data(c1).budget_left, data(c1).gets_server], ['rev-c', 'claude', 1, true]);
-  assert.equal(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address]['office.root'], 't1', 'labelled with its desk');
+  assert.deepEqual(JSON.parse(readFileSync(`${own}/labels.json`, 'utf8'))[data(c1).address], { 'office.root': 't1', 'herdr.space': 'sp1' }, 'labelled with its desk and space');
   await err(ben, 'helper_hire', { name: 'rev-c', task: 'again', agent: 'claude' }, 'name_taken');
   await err(ben, 'helper_hire', { name: 'Bad Name', task: 'x' }, 'bad_input');
   await err(ben, 'helper_hire', { name: 'ok', task: '  ' }, 'bad_input');
@@ -386,7 +391,7 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   far.close();
   // The person lowers the limit to 3: the newest helper is over, as on the card.
   const dj = JSON.parse(readFileSync(`${own}/docs.json`, 'utf8'));
-  dj['office.grants'].value.t1.max = 3;
+  dj['office.settings'].value.grants.t1.max = 3;
   writeFileSync(`${own}/docs.json`, JSON.stringify(dj));
   const al = data(await as('t1').call('helper_list', {}));
   assert.deepEqual(al.helpers.map((h) => [h.name, h.depth]).sort(), [['ben', 1], ['eve', 1], ['fix-a', 2], ['rev-c', 2]], 'theirs too');
@@ -406,6 +411,48 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.deepEqual(readFileSync(`${own}/kills.log`, 'utf8').trim().split('\n'), [data(k1).address, 't2'], 'only what was asked');
   for (const c of opened) c.close();
   rmSync(own, { recursive: true, force: true });
+});
+
+test('Settings come only from office.settings, which the floor mirrors; without it the office is not open', async () => {
+  const own = mkdtempSync(`${tmpdir()}/office-settings-`);
+  const tree = {
+    t1: { name: 'ada', labels: { 'office.root': 't1', 'office.hire': 'helpers', 'office.hire_max': '5' }, created: 1 },
+    t2: { name: 'ben', parent: 't1', labels: { 'office.root': 't1' }, created: 2, agent: 'kiro-cli', cwd: '/home/ben' },
+  };
+  const env = { FAKE_HC_DIR: own, FAKE_HC_TERMINALS: JSON.stringify(tree), OFFICE_HIRE_WAIT_MS: '1000' };
+  // No document: the office is not open. office_me says so and goes by labels; helper_hire refuses.
+  let c = client('t2', env);
+  const closed = data(await c.call('office_me', {}));
+  assert.match(closed.office, /the office isn't open/);
+  assert.equal(closed.answer_for_me, null, 'not known, not guessed false');
+  const h0 = await c.call('helper_hire', { name: 'rev', task: 'x', agent: 'claude' });
+  assert.equal(data(h0).error.code, 'office_closed');
+  assert.match(data(await c.call('helper_list', {})).office, /isn't open/);
+  c.close();
+  // The floor's mirror: Office MCP for new hires on, a card record, the catalog.
+  const shared = { 'office.mcpHires': true, 'office.send': true, 'office.hireLimit': 50, 'office.talkDefault': 'space', 'office.catalog': [{ key: 'claude', name: 'Claude Code', run: ['claude'], installed: true }] };
+  writeFileSync(`${own}/docs.json`, JSON.stringify({ 'office.settings': settingsDoc(shared, { t1: { created: 1, hire: 'helpers', max: 4, talk: 'family' } }) }));
+  c = client('t2', { ...env, HERDR_APP_HOME: '/h/app' });
+  const me = data(await c.call('office_me', {}));
+  assert.ok(!('office' in me));
+  assert.deepEqual([me.hire.switch, me.hire.limit, me.talk.switch, me.answer_for_me], ['helpers', 4, 'family', true], 'the card record, not the labels');
+  const h = data(await c.call('helper_hire', { name: 'rev', task: 'Review it.', agent: 'claude' }));
+  assert.equal(h.gets_server, true, 'Office MCP for new hires, from office.settings');
+  const run = JSON.parse(readFileSync(`${own}/runs.log`, 'utf8').trim());
+  assert.ok(run.argv[1].startsWith('--mcp-config=') && run.argv[1].includes('/h/app/mods/office/office-say'));
+  c.close();
+  rmSync(own, { recursive: true, force: true });
+});
+
+test('office-core asks the core only for valid document names', async () => {
+  // hc refuses names with capitals; the app's own shared names (office.mcpHires) are never read through the core.
+  const core = await import('../mods/office/office-core.mjs');
+  assert.throws(() => core.getDoc('office.mcpHires'), /not a core document name/);
+  assert.throws(() => core.getDoc('x'.repeat(33)), /not a core document name/);
+  const names = readFileSync(`${dir}/docnames.log`, 'utf8').trim().split('\n');
+  assert.ok(names.length > 20, 'the checks above asked for documents');
+  const bad = [...new Set(names.filter((n) => !DOC_NAME.test(n)))];
+  assert.deepEqual(bad, [], 'every name the server and office-say asked for is a valid core name');
 });
 
 test('thread_rename and thread_owner', async () => {

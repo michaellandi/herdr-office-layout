@@ -1,0 +1,79 @@
+// The office's settings as one herdr-core document, for programs outside the
+// app (the MCP server, office-say). Herdr keeps setShared values in the app
+// home's shared.json, where nothing outside the app can see them, and core
+// document names may not have capitals (office.mcpHires could never be one).
+// So the floor mirrors what those programs need into `office.settings`: once
+// at start, and again whenever a value changes. Pure: the floor passes the
+// values in; office-me.mjs reads them back with `fromSettings`.
+//
+// Nothing secret goes in: switches, numbers, start folders, the card records
+// ({ created, hire, max, talk, allowed } per address) and the agent catalog
+// entries (key, name, command, match names).
+
+import { LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, cleanLimit, cleanStart, cleanHireDefault, cleanTalkDefault } from "./permissions.js";
+import { storedStartPaths } from "./startpath.js";
+
+export const SETTINGS_DOC = "office.settings";
+export const SETTINGS_V = 1;
+
+// A core document name hc accepts: 1 to 32 of a-z, 0-9, ".", "_" and "-".
+export const DOC_NAME = /^[a-z0-9._-]{1,32}$/;
+
+const cleanGrants = (g) => {
+  const out = {};
+  if (!g || typeof g !== "object") return null;
+  for (const [address, r] of Object.entries(g).slice(0, 500)) {
+    if (!r || typeof r !== "object") continue;
+    const e = {};
+    if (r.created != null) e.created = r.created;
+    for (const k of ["hire", "talk"]) if (typeof r[k] === "string") e[k] = r[k];
+    if (Number.isFinite(r.max)) e.max = r.max;
+    if (r.allowed === true) e.allowed = true;
+    out[String(address)] = e;
+  }
+  return out;
+};
+
+const cleanCatalog = (list) => (Array.isArray(list) ? list : [])
+  .filter((a) => a && a.key && Array.isArray(a.run))
+  .map((a) => ({ key: String(a.key), name: String(a.name || a.key), run: a.run.map(String), ...(Array.isArray(a.match) ? { match: a.match.map(String) } : {}), installed: a.installed === true }));
+
+// The document's value from the floor's shared values. `read(name)` is
+// shared(); `grants` is the card records (cardGrants), null before they exist.
+export function settingsValue(read, grants) {
+  const limit = cleanLimit(read(LIMIT_DOC));
+  return {
+    v: SETTINGS_V,
+    mcpHires: read("office.mcpHires") === true,
+    send: read("office.send") === true,
+    hireLimit: limit,
+    hireStart: cleanStart(read(START_MAX_DOC), limit),
+    hireDefault: cleanHireDefault(read(HIRE_DEFAULT_DOC)),
+    talkDefault: cleanTalkDefault(read(TALK_DEFAULT_DOC)),
+    startPaths: storedStartPaths(read("office.startPaths")),
+    grants: cleanGrants(grants),
+    catalog: cleanCatalog(read("office.catalog")),
+  };
+}
+
+// The values back, or null when there is no document (the office is not
+// running, or never ran on this core). `get(name)` gives a permissions.js
+// source for setLimitSource.
+export function fromSettings(value) {
+  if (!value || typeof value !== "object" || value.v !== SETTINGS_V) return null;
+  const docs = {
+    [LIMIT_DOC]: value.hireLimit,
+    [START_MAX_DOC]: value.hireStart,
+    [HIRE_DEFAULT_DOC]: value.hireDefault,
+    [TALK_DEFAULT_DOC]: value.talkDefault,
+  };
+  return {
+    mcpHires: value.mcpHires === true,
+    send: value.send === true,
+    startPaths: value.startPaths || {},
+    grants: value.grants && typeof value.grants === "object" ? value.grants : null,
+    catalog: Array.isArray(value.catalog) ? value.catalog : [],
+    talkDefault: cleanTalkDefault(value.talkDefault),
+    get: (name) => docs[name],
+  };
+}

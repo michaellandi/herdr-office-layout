@@ -22,6 +22,12 @@ if (cmd === "connect") {
   const req = JSON.parse(readFileSync(0, "utf8").split("\n")[0]);
   const all = docs();
   const { name, value, version } = req.params;
+  if (process.env.FAKE_HC_DOCLOG) appendFileSync(process.env.FAKE_HC_DOCLOG, `${name}\n`);
+  // As hc 0.1.23: a document name is 1-32 of a-z 0-9 . _ -.
+  if (!/^[a-z0-9._-]{1,32}$/.test(String(name))) {
+    console.log(JSON.stringify({ jsonrpc: "2.0", id: req.id, error: { message: `bad name "${name}"`, data: { kind: "bad_request" } } }));
+    process.exit(0);
+  }
   let out;
   if (req.method === "doc.get") {
     out = { result: all[name] || { value: null, version: 0 } };
@@ -80,9 +86,11 @@ if (cmd === "connect") {
   // Labels a test set on a terminal, kept beside the documents: labels.json.
   const file = `${dir}/labels.json`;
   const all = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  const [t, kv] = rest;
-  const i = kv.indexOf("=");
-  all[t] = { ...(all[t] || {}), [kv.slice(0, i)]: kv.slice(i + 1) };
+  const [t, ...kvs] = rest;
+  for (const kv of kvs) {
+    const i = kv.indexOf("=");
+    all[t] = { ...(all[t] || {}), [kv.slice(0, i)]: kv.slice(i + 1) };
+  }
   writeFileSync(file, JSON.stringify(all));
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");

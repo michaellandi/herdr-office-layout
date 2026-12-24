@@ -60,11 +60,11 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync
 import { join } from "node:path";
 import { homedir } from "node:os";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, validId, makeMessage, makeThread, threadState, readThread, readIndex,
+  KINDS, RESULT_STATES, validId, makeMessage, makeThread, threadState,
 } from "./threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "./steering.js";
 import {
-  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getDoc, update, updateDoc, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
 } from "./office-core.mjs";
 
 // The rpc, the reads and writes, names, Talk, mentions and delivery are in
@@ -158,9 +158,10 @@ function cmdRm(o) {
 
 function cmdShow(o) {
   const id = o._[1];
-  const ids = id ? [id] : readIndex(getDoc(INDEX_DOC).value);
+  const ids = id ? [id] : listThreads();
   for (const tid of ids) {
-    const t = readThread(getDoc(threadDoc(tid)).value);
+    // One thread: every message, its archive pages too. The list: the main documents only.
+    const t = getThread(tid, id ? { last: Infinity } : undefined);
     if (!t) continue;
     console.log(`${t.id}  [${threadState(t)}]  ${t.topic}  (${t.members.join(", ")})`);
     if (id) for (const m of t.messages) console.log(`  ${new Date(m.at).toLocaleTimeString()}  ${m.from} ${m.kind}${m.state ? `/${m.state}` : ""}: ${m.text}${m.links ? `  ${m.links.join(" ")}` : ""}${m.flags ? `  [flagged: ${m.flags.join("; ")}]` : ""}`);
@@ -212,14 +213,14 @@ function cmdDemo() {
       at += 3 * 60 * 1000;
       thread.messages.push(makeMessage({ from, kind, text, state, links, at }));
     }
-    const { version } = updateDoc(threadDoc(d.id), () => thread);
+    const { version } = setMeta(d.id, () => thread);
     addToIndex(d.id, version);
   }
   console.log(`wrote ${DEMO.length} demo threads; see them with: office-say show`);
 }
 
 function cmdDemoClear() {
-  for (const d of DEMO) update(threadDoc(d.id), () => null);
+  for (const d of DEMO) removeThread(d.id);
   dropFromIndex((x) => DEMO.some((d) => d.id === x));
   console.log("demo threads removed");
 }
@@ -244,7 +245,7 @@ function cmdCheck(o) {
   if (v.error || v.status !== 0) fail(`cannot run ${HC}: ${v.error ? v.error.code || v.error.message : String(v.stderr || "").trim().slice(0, 80)}`);
   let count = 0;
   try {
-    count = readIndex(getDoc(INDEX_DOC).value).length;
+    count = listThreads().length;
   } catch (e) {
     fail(`cannot reach herdr-core documents (a sandbox may block its socket): ${e.message}`);
   }

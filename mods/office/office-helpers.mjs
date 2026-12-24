@@ -10,8 +10,8 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HC, OfficeError, SAY_SCRIPT, update, loadThread, createThread } from "./office-core.mjs";
-import { threadDoc, readThread, rememberName, validId } from "./threads.js";
+import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread } from "./office-core.mjs";
+import { rememberName, validId } from "./threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
@@ -209,11 +209,10 @@ export function helperHire(caller, args) {
       threadFrom = "made";
     }
   }
-  update(threadDoc(thread), (v) => {
-    const t = readThread(v);
+  setMeta(thread, (t) => {
     if (t && !t.members.includes(made.address)) t.members.push(made.address);
     if (t) rememberName(t, made.address, name, true);
-    return t || v;
+    return t;
   });
   // team: true makes it a sub-coordinator: a team thread of its own, which it
   // owns and its helpers go to (office.thread), and this thread to post its one

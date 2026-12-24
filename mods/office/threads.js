@@ -224,8 +224,29 @@ export function lastMessage(thread) {
   return thread?.last && typeof thread.last === "object" ? thread.last : null;
 }
 export function messageCount(thread) {
-  if (Array.isArray(thread?.messages)) return thread.messages.length;
+  if (Array.isArray(thread?.messages)) return (Number.isInteger(thread.first) ? thread.first : Number.isInteger(thread.base) ? thread.base : 0) + thread.messages.length;
   return Number.isInteger(thread?.count) && thread.count > 0 ? thread.count : 0;
+}
+
+// A long thread keeps its oldest messages in archive pages (threadstore.js):
+// `base` is how many messages are in pages (a message's number is base plus
+// its place in `messages`), `pages` lists them ({ n, count, first_at,
+// last_at }), and `paged` marks a document written by an office-say that
+// knows about pages, so a reader can tell when an older one dropped the list.
+// A thread with no pages has base 0 and an empty list.
+export const PAGED = 1;
+export function readPaging(value) {
+  const pages = [];
+  const listed = Array.isArray(value?.pages) ? value.pages : [];
+  for (const p of listed) {
+    if (!p || !Number.isInteger(p.n) || p.n < 1 || !Number.isInteger(p.count) || p.count < 1) break;
+    if (pages.length && p.n !== pages[pages.length - 1].n + 1) break;
+    pages.push({ n: p.n, count: p.count, first_at: Number(p.first_at) || 0, last_at: Number(p.last_at) || 0 });
+  }
+  // The pages are what counts: base is their total, whatever the document says.
+  const out = { base: pages.reduce((n, p) => n + p.count, 0), pages };
+  if (value?.paged === PAGED) out.paged = PAGED;
+  return out;
 }
 
 // A thread read back from a document, or null if it is not one.
@@ -239,6 +260,7 @@ export function readThread(value) {
     created: Number(value.created) || 0,
     ...(Object.keys(cleanNames(value.names)).length ? { names: cleanNames(value.names) } : {}),
     messages: value.messages.filter((m) => m && typeof m === "object").map((m) => makeMessage(m)),
+    ...readPaging(value),
   };
   // Older threads kept names only on messages; copy those onto the thread so
   // the participant line can use them after the terminal is gone.
@@ -455,6 +477,10 @@ function mapThread(thread, f) {
 }
 export const viewThread = (machine, thread) => (machine ? mapThread(thread, (a) => viewAddress(machine, a)) : thread);
 export const storeThread = (machine, thread) => (machine ? mapThread(thread, (a) => storeAddress(machine, a)) : thread);
+// An archive page (threadstore.js) holds messages only: their authors are mapped the same way.
+const mapPage = (page, f) => (page && Array.isArray(page.messages) ? { ...page, messages: page.messages.map((m) => (m && typeof m === "object" ? { ...m, from: f(m.from) } : m)) } : page);
+export const viewPage = (machine, page) => (machine ? mapPage(page, (a) => viewAddress(machine, a)) : page);
+export const storePage = (machine, page) => (machine ? mapPage(page, (a) => storeAddress(machine, a)) : page);
 
 // Which machine a new thread with these members (this computer's view) goes
 // on: null for this computer, the one other machine they are on, or

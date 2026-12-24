@@ -110,3 +110,42 @@ export const ZWNJ = "\u200c";
 export function keepDashSpaces(str) {
   return String(str ?? "").replace(/ (?=-)|(?<=-) /g, "\u00a0").replace(/-(?=-)/g, `-${ZWNJ}`);
 }
+
+// What a folded message shows: its parsed lines (draw.js parseLines: text,
+// item and gap entries) cut to `maxLines` lines and `maxChars` characters,
+// whichever comes first. A text cut mid-way ends at a word, with an ellipsis.
+// Herdr lays out each character a bubble shows within its render budget, so
+// a thread of long one-line reports needs the character cap as much as the
+// line cap. { shown, lines, chars, cut }: `lines` and `chars` are the whole
+// message's, `cut` whether anything was left out.
+export const CHARS_SHOWN = 700;
+export function foldLines(lines, maxLines, maxChars = CHARS_SHOWN) {
+  const all = Array.isArray(lines) ? lines : [];
+  const lineCount = all.reduce((n, l) => n + (l.kind === "text" ? l.body.split("\n").length : 1), 0);
+  const chars = all.reduce((n, l) => n + (l.body ? l.body.length : 0), 0);
+  if (lineCount <= maxLines && chars <= maxChars) return { shown: all, lines: lineCount, chars, cut: false };
+  const shown = [];
+  let left = maxLines;
+  let room = maxChars;
+  for (const l of all) {
+    if (left <= 0 || room <= 0) break;
+    if (l.kind === "gap") {
+      shown.push(l);
+      continue;
+    }
+    let body = l.body;
+    if (l.kind === "text") {
+      const parts = body.split("\n");
+      if (parts.length > left) body = parts.slice(0, left).join("\n");
+      left -= Math.min(parts.length, left);
+    } else left -= 1;
+    if (body.length > room) {
+      const cut = body.slice(0, room);
+      const at = cut.lastIndexOf(" ");
+      body = `${(at > room / 2 ? cut.slice(0, at) : cut).trimEnd()}…`;
+    }
+    room -= body.length;
+    shown.push(body === l.body ? l : { ...l, body });
+  }
+  return { shown, lines: lineCount, chars, cut: true };
+}

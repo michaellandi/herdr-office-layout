@@ -11,8 +11,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
-  viewThread, storeThread, threadMachine, footerText, deliveryText,
+  viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
 } from "./threads.js";
+import { makeStore, isPageDoc } from "./threadstore.js";
 import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "./steering.js";
 import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
 
@@ -69,12 +70,40 @@ export function rpc(method, params) {
 
 export function getDoc(name) {
   const r = rpc("doc.get", { name });
-  return ON && isThreadDoc(name) && r && r.value && Array.isArray(r.value.messages) ? { ...r, value: viewThread(ON, r.value) } : r;
+  if (!ON || !r || !r.value || !Array.isArray(r.value.messages)) return r;
+  if (isThreadDoc(name)) return { ...r, value: viewThread(ON, r.value) };
+  return isPageDoc(name) ? { ...r, value: viewPage(ON, r.value) } : r;
 }
 // Written as the machine that holds it names everyone (CrossMachine for a third one).
 export function setDoc(name, value, version) {
-  return rpc("doc.set", { name, value: ON && isThreadDoc(name) && value ? storeThread(ON, value) : value, version });
+  const stored = !ON || !value ? value : isThreadDoc(name) ? storeThread(ON, value) : isPageDoc(name) ? storePage(ON, value) : value;
+  return rpc("doc.set", { name, value: stored, version });
 }
+
+// ---- The thread store ------------------------------------------------------
+//
+// Every read and write of a thread goes through these (threadstore.js pages a
+// long thread over several documents). The backend is the core's documents,
+// here or on the machine `ON` names; another backend could replace it.
+const store = () => makeStore({
+  get: (name) => getDoc(name),
+  set: (name, value, version) => setDoc(name, value, version)?.version,
+});
+// The thread with its newest `last` messages (Infinity: every one; left out:
+// what the main document holds). null when there is none.
+export const getThread = (id, opts) => store().getThread(id, opts);
+// One archive page: { id, n, start, messages }, or null.
+export const getPage = (id, n) => store().getPage(id, n);
+// Change a thread and write it (paged when it got too big): { thread, version }.
+// `change(thread or null)` returns the thread to write.
+export const setMeta = (id, change) => store().writeThread(id, change);
+// Add one message, made by makeMessage: { thread, version }.
+export const appendMessage = (id, msg, change = (t) => t) => store().writeThread(id, (t) => {
+  const next = change(t);
+  if (next) next.messages.push(msg);
+  return next;
+});
+export const listThreads = () => store().listThreads();
 
 // The machines this core knows, or [] (on another machine there are none).
 export function machinesHere() {
@@ -309,8 +338,9 @@ export function dropFromIndex(drop) {
   update(INDEX_DOC, (v) => indexValue(v, readIndex(v).filter((x) => !drop(x))));
 }
 
-export const loadThread = (id) => readThread(getDoc(threadDoc(id)).value);
-export const listIds = () => readIndex(getDoc(INDEX_DOC).value);
+// What the main document holds (no page is read); null when there is no thread.
+export const loadThread = (id) => store().main(id).thread;
+export const listIds = () => listThreads();
 
 // A new thread owned by `from`, with `to` (names or addresses) as members.
 // It is kept where its members are: on this computer, or on the one other
@@ -326,7 +356,7 @@ export function createThread({ topic, from, to = [] }) {
     }
   }
   sameMachine([from, ...members]);
-  const thread = makeThread({ id, topic, from, members });
+  const thread = { ...makeThread({ id, topic, from, members }), base: 0, pages: [], paged: PAGED };
   keepNames(thread);
   const r = setDoc(threadDoc(id), thread, 0);
   addToIndex(id, r?.version);
@@ -344,15 +374,14 @@ export function postMessage({ id, kind, text, state, links, from, resolved, extr
   const w = who(from);
   const msg = makeMessage({ from, kind, text, state, links, flags: r.flags, ...w });
   let thread = null;
-  const { version } = updateDoc(threadDoc(id), (v) => {
-    thread = readThread(v);
+  const { version, thread: written } = appendMessage(id, msg, (t) => {
+    thread = t;
     if (!thread && !create) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     // A deleted thread comes back on its next message, named after its id.
     // A helper does not become its owner: its parent does (the person never has one).
     thread = thread || makeThread({ id, topic: id, from: recreatedOwner(msg.from, msg.from === "you" ? null : (info(msg.from)?.parent || null)), members: [msg.from] });
     // Older threads may name a member both ways; settle them on addresses.
     thread.members = [...new Set(thread.members.map((m) => (m === msg.from ? m : resolve(m))))];
-    thread.messages.push(msg);
     if (!thread.members.includes(msg.from)) thread.members.push(msg.from);
     for (const a of found) if (!thread.members.includes(a)) thread.members.push(a);
     // Keep names for every member still live, and any name a message already
@@ -361,14 +390,13 @@ export function postMessage({ id, kind, text, state, links, from, resolved, extr
     return keepNames(thread);
   });
   addToIndex(id, version);
-  return { thread, msg, found, flags: r.flags, missing: r.missing };
+  return { thread: written || thread, msg, found, flags: r.flags, missing: r.missing };
 }
 
 // A new topic (1 to 80 characters); a note in the thread says so. { thread, msg }.
 export function renameTopic({ id, topic, by }) {
   let thread = null;
-  const { version } = updateDoc(threadDoc(id), (v) => {
-    const t = readThread(v);
+  const { version } = setMeta(id, (t) => {
     if (!t) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     thread = renameThread(t, topic, by);
     if (!thread) throw new OfficeError("the new topic is empty", "bad_input");
@@ -384,8 +412,7 @@ export function renameTopic({ id, topic, by }) {
 export function changeOwner({ id, owner, by }) {
   const address = resolve(owner);
   let thread = null;
-  const { version } = updateDoc(threadDoc(id), (v) => {
-    const t = readThread(v);
+  const { version } = setMeta(id, (t) => {
     if (!t) throw new OfficeError(`no thread ${id}`, "unknown_thread");
     thread = setOwner(t, address, by);
     if (!thread.members.includes(by)) thread.members.push(by);
@@ -396,7 +423,7 @@ export function changeOwner({ id, owner, by }) {
 }
 
 export function removeThread(id) {
-  update(threadDoc(id), () => null);
+  store().removeThread(id);
   dropFromIndex((x) => x === id);
 }
 

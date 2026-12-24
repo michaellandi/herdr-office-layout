@@ -17,9 +17,11 @@ import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./r
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./spaces-machine.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./startpath.js";
-import { workingMembers, workingShown, MESSAGE_WINDOW, windowStart } from "./working.js";
+import { workingMembers, workingShown, sizedChunk, capWindow, DRAW_BUDGET, DRAW_MAX, MESSAGE_WINDOW } from "./working.js";
+import { CHARS_SHOWN } from "./text.js";
 import { panelFolder, readVerdict, RECHECK_MS, FULL_DISK_URL } from "./access.js";
-import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames, viewThread, storeThread, relayTargets, deliveryText } from "./threads.js";
+import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, threadState, renameThread, learnNames, cleanNames, viewThread, storeThread, viewPage, relayTargets, deliveryText, messageCount } from "./threads.js";
+import { pageDoc, readPage, joinOlder, pageBefore } from "./threadstore.js";
 import { summarize, planFetch, batches, fitShared, failReason, shownFull, needsLoad } from "./threadsum.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./archive.js";
 import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./theme.js";
@@ -46,7 +48,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./ps.js";
 import { runningCommand } from "./process.js";
 import { notices } from "./notices.js";
-import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv } from "./remote.js";
+import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv, copyVersion, copyUsable } from "./remote.js";
 import { Clocks, dayKey } from "./punch.js";
 import { matches } from "./filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./send.js";
@@ -173,7 +175,11 @@ async function threadsPut(name, value, version, on = null) {
 
 // Where the person's pending message starts counting from: the thread's
 // messages, or the summary's count while they are still being read.
-const baseOf = (thread) => (thread.loading ? thread.count || 0 : thread.messages.length);
+// Counted as message numbers (threads.js messageCount): older messages read
+// from archive pages in front do not move it.
+const baseOf = (thread) => (thread.loading ? thread.count || 0 : messageCount(thread));
+// The number of the first message a view's copy holds.
+const firstOf = (thread) => (Number.isInteger(thread.first) ? thread.first : Number.isInteger(thread.base) ? thread.base : 0);
 
 function readJson(key) {
   try {
@@ -2248,7 +2254,9 @@ export default class Office extends View {
     } catch {
       version = "0";
     }
-    this.remoteStamp = { version: version.replace(/[^0-9A-Za-z._-]/g, "") || "0", stamp: stampOf(version, fnv(text)), dir };
+    // The copy's version carries the storage format (remote.js copyVersion).
+    const copy = copyVersion(version.replace(/[^0-9A-Za-z._-]/g, "") || "0");
+    this.remoteStamp = { version: copy, stamp: stampOf(copy, fnv(text)), dir };
     return this.remoteStamp;
   }
 
@@ -2817,7 +2825,8 @@ export default class Office extends View {
   // The office's copy on another machine (remote.js), when it is in place: { home, say, ... }, else null.
   remoteInstall(machine) {
     const st = (shared(REMOTES_DOC) || {})[machine];
-    return st && st.install && st.install.state === "ok" && st.node && st.node.state === "ok" ? st.install : null;
+    // A copy older than the thread storage (made before paging) is not used until it is replaced.
+    return st && copyUsable(st.install) && st.node && st.node.state === "ok" ? st.install : null;
   }
 
   kiroCheck(cx, force = false, machine = null) {
@@ -3747,7 +3756,15 @@ export default class Office extends View {
         if (thread) {
           if (on) thread.machine = on;
           learnNames(thread, (a) => this.liveThreadName(a));
-          this.full = { id, version: Number.isInteger(raw.version) ? raw.version : 0, thread };
+          // Older pages already read stay in front while the main document
+          // still starts at the same message; a rollover since starts over.
+          const prev = this.full && this.full.id === id && this.full.main.base === thread.base ? this.full.older : [];
+          const full = { id, version: Number.isInteger(raw.version) ? raw.version : 0, main: thread, older: prev };
+          full.thread = this.joined(full);
+          this.full = full;
+          // Just after a rollover the main document holds only the newest few:
+          // read the page before them too, so the window is not nearly empty.
+          if (!full.older.length && thread.base > 0 && thread.messages.length < MESSAGE_WINDOW) this.loadOlder(cx2);
         }
         this.fullError = null;
       } catch (e) {
@@ -3798,7 +3815,7 @@ export default class Office extends View {
     this.pending = this.pending.filter((p) => {
       if (!p.failed && now - p.at > 60000) return false;
       if (p.id !== thread.id) return true;
-      return !thread.messages.slice(p.base).some((m) => m.from === "you" && m.text === p.msg.text);
+      return !thread.messages.slice(Math.max(0, p.base - firstOf(thread))).some((m) => m.from === "you" && m.text === p.msg.text);
     });
     const mine = this.pending.filter((p) => p.id === thread.id);
     if (!mine.length) return thread;
@@ -3889,7 +3906,7 @@ export default class Office extends View {
     // The end spacer after the messages (draw.js messagesArea) is the target.
     const last = this.messageWindow(thread).endIndex;
     const atEnd = h.offset().y + h.viewport_size().height >= h.content_size().height - 0.5;
-    if (atEnd && this.scrolledCount === thread.messages.length) {
+    if (atEnd && this.scrolledCount === messageCount(thread)) {
       c.calm += 1;
       if (c.calm >= 3) this.chase = null;
       return;
@@ -3900,20 +3917,109 @@ export default class Office extends View {
   }
 
 
-  // Which messages of a thread are drawn: the newest MESSAGE_WINDOW, as many more after each
-  // "Show older"; back to 40 when another thread is chosen. The end spacer's index in the list is endIndex.
+  // Which messages of a thread are drawn. Unset: the newest that fit one step
+  // of the draw budget (working.js sizedChunk). "Show older" and "Show newer"
+  // move it, kept by message number (olderShown[id] = { from, to }, to null
+  // for "up to the newest") so pages read in front do not shift it, and never
+  // wider than DRAW_MAX. Back to the newest when another thread is chosen.
+  // `hidden`: older messages not drawn, read or still in pages; `newer`:
+  // newer ones not drawn; endIndex: the end spacer's place in the list.
   messageWindow(thread) {
-    const n = thread.messages.length;
-    const start = windowStart(n, this.olderShown && this.olderShown[thread.id]);
-    // The working row, when shown, sits before the end spacer.
-    const working = this.workingNow(thread).length ? 1 : 0;
-    return { start, endIndex: (start > 0 ? 1 : 0) + (n - start) + working };
+    const msgs = thread.messages;
+    const n = msgs.length;
+    const first = thread.loading ? 0 : firstOf(thread);
+    const w = this.olderShown && this.olderShown[thread.id];
+    let start = Math.max(0, n - sizedChunk(msgs, n, CHARS_SHOWN));
+    let end = n;
+    if (w && typeof w === "object") {
+      end = w.to === null ? n : Math.max(1, Math.min(n, w.to - first));
+      start = Math.max(0, Math.min(end - 1, w.from - first));
+    }
+    const hidden = start + first;
+    const newer = n - end;
+    // The working row, when shown, sits before the end spacer, under the newest message.
+    const working = !newer && this.workingNow(thread).length ? 1 : 0;
+    return { start, end, hidden, newer, endIndex: (hidden > 0 ? 1 : 0) + (end - start) + (newer > 0 ? 1 : 0) + working };
   }
 
+  // One step older: from what is read, else the archive page before it (read
+  // first; the step is taken when it is in).
   showOlder(id, cx) {
-    this.olderShown = this.olderShown || {};
-    this.olderShown[id] = ((this.olderShown[id]) || MESSAGE_WINDOW) + MESSAGE_WINDOW;
+    const t = this.currentThread();
+    if (!t || t.id !== id || t.loading) return;
+    const win = this.messageWindow(t);
+    if (win.start === 0) {
+      if (firstOf(t) > 0) this.loadOlder(cx, true);
+      return;
+    }
+    const step = sizedChunk(t.messages, win.start, CHARS_SHOWN);
+    const cut = capWindow(t.messages, win.start - step, win.end, CHARS_SHOWN, "start", DRAW_MAX);
+    this.setWindow(t, cut.start, cut.end);
     cx.notify();
+  }
+
+  // One step newer; back to following the newest when it gets there.
+  showNewer(id, cx) {
+    const t = this.currentThread();
+    if (!t || t.id !== id || t.loading) return;
+    const win = this.messageWindow(t);
+    const step = sizedChunk(t.messages, win.end, CHARS_SHOWN, DRAW_BUDGET, true);
+    const cut = capWindow(t.messages, win.start, win.end + step, CHARS_SHOWN, "end", DRAW_MAX);
+    this.setWindow(t, cut.start, cut.end);
+    cx.notify();
+  }
+
+  setWindow(t, start, end) {
+    this.olderShown = this.olderShown || {};
+    const first = firstOf(t);
+    this.olderShown[t.id] = { from: first + start, to: end >= t.messages.length ? null : first + end };
+  }
+
+  // Back to the newest messages (a send, the jump button).
+  newestWindow(id) {
+    if (this.olderShown) delete this.olderShown[id];
+  }
+
+  // The archive page just before what this view has read, put in front.
+  loadOlder(cx, step = false) {
+    const full = this.full;
+    if (!full || this.olderBusy || !cx) return;
+    const want = pageBefore(full.main, (full.main.base || 0) - full.older.length);
+    if (!want) return;
+    this.olderBusy = true;
+    const { id } = full;
+    const on = full.main.machine || null;
+    cx.spawn(async (cx2) => {
+      try {
+        const name = pageDoc(id, want.n);
+        const raw = (await threadsAsk([name], on)).get(name);
+        if (!raw) throw new Error(`no answer for ${name}`);
+        const page = readPage(on && raw.value ? viewPage(on, raw.value) : raw.value, id, want.n);
+        if (!page) throw new Error(`${name} could not be read`);
+        // The main document may have been read again meanwhile: only a page
+        // that still ends where this copy starts is put in front.
+        if (this.full === full || (this.full && this.full.id === id && this.full.main.base === full.main.base && this.full.older.length === full.older.length)) {
+          const cur = this.full;
+          cur.older = [...page.messages, ...cur.older];
+          cur.thread = this.joined(cur);
+        }
+        this.fullError = null;
+      } catch (e) {
+        this.fullError = failReason(e);
+        console.log(`office: could not read older messages of ${id}: ${this.fullError}`);
+      } finally {
+        this.olderBusy = false;
+        if (step && !this.fullError) this.showOlder(id, cx2);
+        cx2.notify();
+      }
+    });
+  }
+
+  // A view's copy as drawn: the pages read in front of the main document's messages.
+  joined(full) {
+    const t = joinOlder(full.main, full.older);
+    if (full.main.machine) t.machine = full.main.machine;
+    return t;
   }
 
   toggleLines(key, cx) {
@@ -3927,15 +4033,18 @@ export default class Office extends View {
     // Not before the messages are read: the count would jump from nothing.
     if (thread.loading) return;
     const h = this.messagesScroll;
-    const count = thread.messages.length;
+    const count = messageCount(thread);
     let go = false;
     if (this.scrolledFor !== thread.id) {
       go = true;
     } else if (count > this.scrolledCount) {
       const y = h.offset().y;
-      // A message the person just sent is scrolled to wherever the view was.
-      go = this.sentIn === thread.id || y + h.viewport_size().height >= h.content_size().height - 24;
-      if (this.sentIn === thread.id) this.sentIn = null;
+      // A message the person just sent is scrolled to wherever the view was
+      // (the window goes back to the newest); others only when the newest are drawn and in view.
+      const sent = this.sentIn === thread.id;
+      if (sent) this.newestWindow(thread.id);
+      go = sent || (!this.messageWindow(thread).newer && y + h.viewport_size().height >= h.content_size().height - 24);
+      if (sent) this.sentIn = null;
       if (!go) this.unseen[thread.id] = (this.unseen[thread.id] || 0) + (count - this.scrolledCount);
     }
     if (this.scrolledFor !== thread.id && this.olderShown) this.olderShown = {};
@@ -4169,6 +4278,7 @@ export default class Office extends View {
   jumpToNewest(cx) {
     const t = this.currentThread();
     if (!t) return;
+    this.newestWindow(t.id);
     this.unseen[t.id] = 0;
     this.messagesScroll.scroll_to_item(this.messageWindow(t).endIndex);
     this.chase = { id: t.id, until: Date.now() + 4000, calm: 0 };

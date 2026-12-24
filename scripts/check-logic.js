@@ -3293,7 +3293,17 @@ console.log("exit ok");
   assert.equal(RM.nodeNotice("studio", { node: { state: "ok", version: "v18.0.0" } }), null);
   assert.equal(RM.nodeNotice("studio", null), null, "not asked yet: no notice");
   assert.equal(RM.cardToolsLine("studio", { node: { state: "missing" } }).bad, true);
-  assert.match(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok" } }).text, /on studio \(Node\.js 18\.20\.8\)/);
+  assert.match(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok", version: RM.copyVersion("1.4.0") } }).text, /on studio \(Node\.js 18\.20\.8\)/);
+  // A copy from before paging (its version has no storage mark) is not used until it is replaced.
+  assert.equal(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok", version: "1.4.0" } }).text, "updating the copy on studio…");
+  assert.equal(RM.copyVersion("1.4.0"), `1.4.0.s${RM.STORE_VERSION}`);
+  assert.equal(RM.copyStore("1.4.0"), 1);
+  assert.equal(RM.copyStore(RM.copyVersion("1.4.0")), RM.STORE_VERSION);
+  assert.equal(RM.copyStore(undefined), 1);
+  assert.equal(RM.copyUsable({ state: "ok", version: RM.copyVersion("1.4.0") }), true);
+  assert.equal(RM.copyUsable({ state: "ok", version: "1.4.0" }), false);
+  assert.equal(RM.copyUsable({ state: "error", version: RM.copyVersion("1.4.0") }), false);
+  assert.equal(RM.copyUsable(null), false);
   assert.equal(RM.cardToolsLine("studio", { node: { state: "ok" }, install: { state: "error", error: "x" } }).bad, true);
   // When to ask again.
   const now = 1e12;
@@ -3429,6 +3439,11 @@ console.log("exit ok");
   const remote = path.join(tmp, "studio");
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, "hc"), `#!/bin/sh
+if [ "$1 $2 $4 $5" = "exec --on chmod 755" ]; then
+  echo "$3" >> "${tmp}/machines"; shift 5
+  for p in "$@"; do chmod 755 "${remote}$p" || exit 1; done
+  exit 0
+fi
 [ "$1 $2 $3" = "file write --on" ] || { echo "unexpected: $*" >&2; exit 2; }
 echo "$4" >> "${tmp}/machines"
 mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
@@ -3444,8 +3459,10 @@ mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
   assert.equal(fs.readFileSync(`${inst}/.node`, "utf8").trim(), process.execPath);
   assert.equal(fs.readFileSync(`${remote}${root}/current`, "utf8").trim(), "1.4.0");
   assert.equal(fs.readFileSync(`${remote}${root}/1.4.0/.stamp`, "utf8").trim(), "1.4.0 abc");
-  // The stable launcher runs the installed office-say with the named node, off PATH.
-  const say = spawnSync("sh", [`${remote}${root}/office-say`, "help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
+  // The launchers are executable: agents run them by their path, as the reply line says.
+  for (const f of [`${remote}${root}/office-say`, `${inst}/office-say`, `${inst}/claude-resume`]) assert.ok(fs.statSync(f).mode & 0o100, `${f} is executable`);
+  // The stable launcher runs the installed office-say with the named node, off PATH, run by its path.
+  const say = spawnSync(`${remote}${root}/office-say`, ["help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
   assert.equal(say.status, 0, say.stderr);
   assert.match(say.stdout, /Threads/);
   assert.ok(say.stdout.includes(`${inst}/office-say`), "it tells agents its own path");

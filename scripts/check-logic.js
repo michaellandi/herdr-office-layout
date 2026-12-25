@@ -1385,8 +1385,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
     assert.deepEqual(movePlan(mk({ weight: 0.9 }, { px: WORK_PX }), -1, null).resizes, [{ id: "office-top", weight: 0.9 }, { id: "office-work-frame", weight: 1 }], "no memory: the layout's weights");
     assert.equal(rememberSplit(mk({ weight: 0.9 }, { px: WORK_PX })), null, "a collapsed terminal is never saved as the open split");
   }
-  assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/chevron-up.svg" });
-  assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/chevron-down.svg" });
+  assert.deepEqual(floorToggleSpec(false), { label: "Collapse office", icon: "mods/office/assets/icons/chevron-up.svg" });
+  assert.deepEqual(floorToggleSpec(true), { label: "Show office", icon: "mods/office/assets/icons/chevron-down.svg" });
 }
 
 // Archived spaces: days left, expiry after 30 days, waking when an agent
@@ -1830,7 +1830,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   T.applyTheme("starship", null);
   assert.equal(T.STATUS.working.fg, "#7be0c0");
   assert.equal(T.art("ada-sit"), "mods/office/themes/starship/ada-sit.svg");
-  assert.equal(T.art("chevron-up"), "mods/office/chevron-up.svg");
+  assert.equal(T.art("chevron-up"), "mods/office/assets/icons/chevron-up.svg");
   assert.ok(T.hasArt("desk") && T.hasArt("backdrop") && T.hasArt("viewscreen"));
   assert.equal(T.arrangement(), "bridge");
   {
@@ -1919,7 +1919,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.ok(parseInt(washed.slice(1, 3), 16) > 0xc0 && washed.length === 7, "light rooms are pale");
   assert.ok(T.cleanTheme({ scene: { roomMix: { to: "red", amount: 2 } } }, "x", null).roomMix === null, "a bad roomMix is dropped");
   T.applyTheme("light", null);
-  assert.equal(T.art("ada-sit"), "mods/office/ada-sit.svg");
+  assert.equal(T.art("ada-sit"), "mods/office/assets/cast/ada-sit.svg");
   assert.equal(T.isFlat("helm"), false);
   T.applyTheme("starship", null);
   assert.ok(T.isFlat("helm") && T.isFlat("ops") && T.isFlat("tactical") && !T.isFlat("science"), "the front and tactical stations are flat consoles");

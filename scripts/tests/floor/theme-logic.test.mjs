@@ -226,9 +226,9 @@ test("art: a theme's own picture for names it lists, else the stock one", () => 
   assert.equal(art("desk"), "office-themes/mine/desk.svg");
   assert.equal(art("ada-sit"), "office-themes/mine/ada-sit.svg");
   assert.equal(art("bo-type"), "office-themes/mine/bo-type.svg");
-  assert.equal(art("couch"), "mods/office/couch.svg");
-  assert.equal(art("ada-type"), "mods/office/ada-type.svg");
-  assert.equal(art("desk-helm"), "mods/office/desk-helm.svg", "desk does not match desk-helm");
+  assert.equal(art("couch"), "mods/office/assets/props/couch.svg");
+  assert.equal(art("ada-type"), "mods/office/assets/cast/ada-type.svg");
+  assert.equal(art("desk-helm"), "mods/office/assets/props/desk-helm.svg", "desk does not match desk-helm");
   assert.equal(hasArt("desk"), true);
   assert.equal(hasArt("couch"), false);
   reset();
@@ -247,7 +247,7 @@ test("art: without a folder nothing is the theme's", () => {
   registerThemes([cleanTheme({ assets: ["desk"] }, "nodir")]);
   applyTheme("nodir");
   assert.equal(hasArt("desk"), false);
-  assert.equal(art("desk"), "mods/office/desk.svg");
+  assert.equal(art("desk"), "mods/office/assets/props/desk.svg");
   reset();
 });
 

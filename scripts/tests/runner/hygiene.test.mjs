@@ -247,7 +247,7 @@ const themeIds = readdirSync(THEMES).filter((f) => statSync(join(THEMES, f)).isD
 const POSES = ["sit", "type", "wave", "hand", "doze"];
 const ROLES = [...FRONT_ROLES, "tactical", ...WALL_ROLES];
 // Every picture name the office may ask a theme for.
-const stockSvgs = readdirSync(join(ROOT, "mods/office")).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
+const stockSvgs = ["cast", "icons", "props"].flatMap((d) => readdirSync(join(ROOT, "mods/office/assets", d))).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
 const ART_NAMES = [...new Set([
   ...stockSvgs, "backdrop", "viewscreen", "chair", "tactical-bank", "monitor", "desk", "coffee", "shelf",
   ...CAST.flatMap((c) => POSES.map((p) => `${c.id}-${p}`)),

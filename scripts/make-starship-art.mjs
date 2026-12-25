@@ -270,7 +270,7 @@ writeViewscreen();
 let made = 0;
 for (const cast of CAST) {
   for (const pose of POSES) {
-    const src = fs.readFileSync(path.join(root, `${cast}-${pose}.svg`), "utf8");
+    const src = fs.readFileSync(path.join(root, "assets", "cast", `${cast}-${pose}.svg`), "utf8");
     const next = dress(src, cast);
     if (next === src) throw new Error(`${cast}-${pose}.svg: the body shape changed, update BODY in this script`);
     fs.writeFileSync(path.join(out, `${cast}-${pose}.svg`), next);

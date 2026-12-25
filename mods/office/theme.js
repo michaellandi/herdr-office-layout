@@ -6,7 +6,7 @@
 //
 // A theme is a folder with a theme.json (see themes/README.md): colors, status
 // hues, and optionally its own SVGs for the people and furniture. The built-in
-// ones live in mods/office/themes/<id>/, yours in <app home>/office-themes/<id>/.
+// ones live in mods/office/themes/<id>/, yours in <app home>/office-themes/<id>/. The stock pictures are in mods/office/assets/ (cast/, props/, icons/).
 // This file holds the dark palette (the fallback), the validation, and the
 // switch; main.js finds the folders.
 
@@ -251,12 +251,23 @@ export function rugFill(raw) {
   return `${fill}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
 }
 
+// The folder of a stock picture under mods/office/assets: a look in a pose
+// (ada-sit, gus-wave) is in cast/, the floor's furniture in props/, and the
+// interface icons (gear, close, chevrons...) in icons/. Furniture names a
+// theme alone draws (backdrop, chair, desk-helm...) count as props too.
+export const STOCK_PROPS = ["coffee", "couch", "desk", "shelf", "monitor", "backdrop", "chair", "viewscreen", "tactical-bank"];
+export const stockFolder = (name) => {
+  const n = String(name);
+  if (/^[a-z]+-(sit|type|doze|hand|wave)$/.test(n)) return "cast";
+  return STOCK_PROPS.some((p) => n === p || n.startsWith(`${p}-`)) ? "props" : "icons";
+};
+
 // Where a picture comes from: the theme's own folder when it lists that
 // name (`ada-sit`, `couch`, `*-type`...), else the stock one.
 export function art(name) {
   const { dir, rules } = STORE.art;
   if (dir && rules.some((rule) => rule.test(name))) return `${dir}/${name}.svg`;
-  return `mods/office/${name}.svg`;
+  return `mods/office/assets/${stockFolder(name)}/${name}.svg`;
 }
 
 // Punch-clock bucket. The ported clock still says "unknown" for the shelf.

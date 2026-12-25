@@ -26,7 +26,7 @@ The person sees every artifact. For agents, Mike's rule is that an artifact is v
 
 First, the family. `office.root` is the label the office already writes on every terminal: the desk at the top of its tree. An artifact records its author's root when it is put. Anyone whose root is the same, at any depth, can see it. This is the same test `mentionAllowed` uses for the `family` setting in `src/threads.js`, so the two stay in step, including the rule that the same bare `t1` on two machines is two desks.
 
-Second, the members. An artifact has a list of addresses added by `artifact_share`, the way a mention adds someone to a thread. The author, or anyone in the author's family, may add members. Adding someone outside the sharer's Talk (`office.talk`: off, family, space, all) is allowed and flagged, never blocked, because that is how Talk works for messages today ("watch only"): it tells the person and the other agent, it does not stop anything. The flag is kept on the artifact and shown in the viewer.
+Second, the members. An artifact has a list of addresses added by `artifact_share`, the way a mention adds someone to a thread. The author, or anyone in the author's family, may add members. Adding someone outside the sharer's Talk (`office.talk`: off, family, space, all) is allowed and flagged, never refused, because that is how Talk works for messages today ("watch only"): it tells the person and the other agent, it does not stop anything. Mike confirmed this: anyone who has access to an artifact sees it, and sharing outside Talk is flagged like a mention. The flag is kept on the artifact and shown in the viewer.
 
 Third, the threads. When an artifact is attached to a thread, the thread's members can see it, including members who join later, since the check is made when it is read. That is what "visibility follows threads" means in practice, and it is why attaching needs no separate sharing step.
 
@@ -38,7 +38,9 @@ Bytes are copied at put time into an office-owned folder on the machine where th
 
 Only metadata lives in the core's shared documents, never a body. `office.artifacts` is an index (id, title, kind, author, latest version, updated, size, machine, thread count), kept in pages the way `threadstore.js` pages threads so it can grow, and `office.artifact.<id>` holds one artifact: its versions with file name, size, hash, note, language, image size, and for a diff the file and line counts that the chip shows; its members and threads; its shared lines for a link. Writes use the core's version check with retry, as `update` does for threads.
 
-The limits are 8 MiB per version, 20 versions per artifact, 1 GiB in total, and 2,000 artifacts. Over the per-version limit the tool fails and says the size and the limit; the bytes are never cut. A twenty-first version removes the oldest one's file and marks it `pruned` in the list, so a thread that pinned it shows "this version was removed" and not a broken chip. When the total would pass 1 GiB the put is refused with `store_full` and the sizes; the office never deletes another agent's artifact to make room. The person can delete any artifact or version from the viewer (two presses, as with threads), and an agent can delete its own.
+The limits are 8 MiB per version, 20 versions per artifact, 1 GiB in total, and 2,000 artifacts (Mike kept the ceiling as proposed for now). Over the per-version limit the tool fails and says the size and the limit; the bytes are never cut. A twenty-first version removes the oldest one's file and marks it `pruned` in the list, so a thread that pinned it shows "this version was removed" and not a broken chip. When the total would pass 1 GiB the put is refused with `store_full` and the sizes; the office never deletes another agent's artifact to make room. The person can delete any artifact or version from the viewer (two presses, as with threads), and an agent can delete its own.
+
+Nothing else is ever deleted by itself. An artifact is kept until someone deletes it, unless a time to live was set. `artifact_put` takes an optional `ttl` (seconds, or a short form such as `30m`, `12h` or `7d`; `0` or `none` clears it), and calling it with an `id` and a `ttl` but no `path`, `text` or `url` changes only that, with no new version. The expiry time is fixed when the ttl is set (`expires_at`). The server sweeps: every `artifact_` call and `office-say artifact sweep` first remove the artifacts on that machine whose time has passed (files, index entry and document), and the office runs the same sweep every fifteen minutes in a later step. What remains of an expired artifact is a small tombstone (id, title, kind, the versions' names and sizes, "expired at"), kept for 30 days so a chip in an old thread says "expired" and not "missing", then dropped.
 
 ## The tools
 
@@ -46,16 +48,16 @@ They join the thread and helper tools on the one MCP server (`mcp/office-mcp.mjs
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `artifact_put` | `title`, one of `path`, `text` or `url`; optional `kind`, `lang`, `note`, `id` (a new version of your own), `base` (the version you read, to catch a stale update), `thread` (attach at once), `share` (names) | id, version, kind, size, who can see it |
+| `artifact_put` | `title`, one of `path`, `text` or `url`; optional `kind`, `lang`, `note`, `ttl`, `id` (a new version of your own; with only `title`, `note` or `ttl` it changes those and adds no version), `base` (the version you read, to catch a stale update), `thread` (attach at once), `share` (names) | id, version, kind, size, expires_at, who can see it |
 | `artifact_list` | optional `mine`, `thread`, `kind`, `limit`, `older_than` | visible artifacts, newest first, 20 per page |
 | `artifact_get` | `id`, optional `version` | metadata; the text of a text kind up to 256 KB with `truncated` set and the size when it is longer; the stored file's path for a caller on the same machine |
 | `artifact_share` | `id`, `add` and `remove` names | members, and a flag for anyone outside the sharer's Talk |
 | `artifact_attach` | `id`, `thread` (or `HERDR_THREAD`), optional `version`, `text`, `kind` | posts the message; delivery and mentions as `thread_say` |
 | `artifact_delete` | `id`, optional `version` | author or person only |
 
-The error codes are `no_identity`, `bad_input`, `too_large` (limit and size), `unreadable` (path and reason), `outside_cwd` (the path and the working folder), `bad_kind`, `bad_url`, `not_author`, `stale_base` (the current version), `unknown_artifact` (also what an artifact the caller cannot see answers, so existence is not leaked), `store_full` and `too_many`. The server's instructions, kept under the 2 KB the client reads, say when to use artifacts: share a draft, patch or link as an artifact and attach it to the thread rather than pasting it, and put a new version rather than a second artifact.
+The error codes are `no_identity`, `bad_input`, `too_large` (limit and size), `unreadable` (path and reason), `outside_cwd` (the path and the working folder), `bad_kind`, `bad_url`, `not_author`, `stale_base` (the current version), `unknown_artifact` (also what an artifact the caller cannot see answers, so existence is not leaked), `bad_ttl`, `store_full` and `too_many`. The server's instructions, kept under the 2 KB the client reads, say when to use artifacts: share a draft, patch or link as an artifact and attach it to the thread rather than pasting it, and put a new version rather than a second artifact.
 
-`artifact_attach` is a thread message like any other: mentions are resolved and Talk-checked as in `thread_say` (delivered, flagged), and the recipients' typed line tells them to read it with `artifact_get`. `artifact_put` alone sends nothing, so it needs no Talk check.
+`artifact_attach` is a thread message like any other: mentions are resolved and Talk-checked as in `thread_say` (delivered, flagged), and the recipients' typed line tells them to read it with `artifact_get`. `artifact_put` alone sends nothing, so it needs no Talk check. The one exception is a refused put: when `artifact_put` fails for size, a bad link, a path outside the working folder or a full store, it also posts a short note in the thread named by `thread`, else `HERDR_THREAD`, else the caller's report or own thread label, from the caller, with no mentions ("Tried to share limits-export.zip (11.3 MiB). Refused: over 8 MiB."). With no thread to name, only the tool error is returned. The tool error is returned either way.
 
 ## Other machines
 
@@ -67,7 +69,7 @@ Two consequences follow, and the first slices handle only the simple half. First
 
 **Chips.** Under the message that attached them: a kind icon (an image shows a small thumbnail), the title, then kind, version, author and size in the dim line; for a markdown or text file one line of preview; for a diff the `+84 -6` counts and the number of files; for another machine a badge and "opens from studio". A link chip shows its title or host and the URL under it, cut, with the whole address on hover. A removed version is greyed with a struck-through name, so a thread still reads right.
 
-**The rail button.** A key with the stack icon, the word "Artifacts" and a count badge, beside the icon-only Files and Changes. It uses the rail's existing key skin in every frame. The badge is the number of artifacts the viewer would list.
+**The rail button.** A key with the stack icon, the word "Artifacts" and a count badge, beside the icon-only Files and Changes. It uses the rail's existing key skin in every frame. The badge counts what is new or updated for the person, not everything. The seen state is one shared document, `office.artifacts.seen`, holding `{ at }`, the time the person last opened the Artifacts tab or window; opening it sets `at` to now, which clears the badge. An artifact counts when it is visible and its `updated` time is later than `at`. A new artifact, a new version, and a new "shared by" line on a link set `updated`; a title edit, a share and a ttl change do not. The first time the office sees no document it writes `at` as now, so artifacts that already exist do not light the badge.
 
 **The panel tab.** The viewer is a third child of the `panel-body` stack, id `artifacts`, so it shares the right-hand column with Files and Changes, one at a time, using the same `layout.select` and `layout.show` calls the rail keys make today. The view shows the list by default, with filters; a chip click shows that artifact with a back crumb to the list. When the layout has no such child (a hand-edited copy), the same key and the same chip open the viewer in a window instead.
 
@@ -77,7 +79,7 @@ Two consequences follow, and the first slices handle only the simple half. First
 
 **The viewer.** A header with the title, kind, author, time and size; a version strip with step keys, each version's author and age, and "changes from the previous version" for text kinds; the body by kind; and Copy, Open, Save to Downloads and Reveal in Finder. A markdown page is drawn with the markdown view (raw HTML shown as text, remote images as links). Code is monospace with line numbers, 300 lines a page. A diff has a file list and coloured lines. An image is fitted to the pane with its size shown. A link page shows the title, the address in a selectable box, every "shared by" line, Open in browser and Copy link, and says there is no preview. A binary shows its metadata and Open.
 
-**States.** Loading from another machine, too big (the agent sees the error; the thread gets a note from the author saying the file was refused, which is one of the open questions), a link that is not kept, gone (a removed version, with "Open latest"), an empty list, and a filter with no match.
+**States.** Loading from another machine, too big (the agent sees the error, and the thread gets a note from the author saying the file was refused, see below), a link that is not kept, gone (a removed version, with "Open latest"), an empty list, and a filter with no match.
 
 **Elsewhere.** The desk card gets an "artifacts" row with the latest two chips and "all N", and the graph's wrapped capsule gets a small count chip; double-clicking the chip opens the list filtered to that agent.
 
@@ -114,12 +116,11 @@ Three things came out of it. The view restarts on every layout switch, so its st
 
 The first PR should be step 2 with step 1 inside it. It is the format and the tools, it can be reviewed without any interface, it changes nothing the person sees, and every later step depends on it. Step 3 can start in parallel, since the spike settled its risk.
 
-## Open questions for Mike
+## Decided, and what is left
 
-1. Sharing outside the sharer's Talk is allowed and flagged, like a mention. Should sharing be stricter than messaging, and refuse instead?
-2. The folder is readable by any process of the same user. Is "enforced by the tools, said plainly" enough?
-3. The badge counts what the viewer would list. Should it instead count what is new since the person last looked?
-4. Should a refused put (too big, bad link) leave a note in the thread, or tell only the agent?
-5. Retention: should an artifact go when its last thread is deleted, or stay until the person deletes it? Should a link ever expire?
-6. A Mac agent attaching to a thread on another machine is refused at first. Is that acceptable until the copy-up step?
-7. Is 2,000 artifacts the right ceiling next to 1 GiB, and should the total ever prune?
+Mike's answers: sharing outside Talk is allowed and flagged; the badge counts new or updated artifacts; a refused put leaves a note in the thread; artifacts are kept until deleted unless a ttl is set; the 2,000 ceiling stays. Still open:
+
+1. The folder is readable by any process of the same user. Is "enforced by the tools, said plainly" enough?
+2. A Mac agent attaching to a thread on another machine is refused at first. Is that acceptable until the copy-up step?
+3. Should `ttl` have a default for some kinds (a link, say), or stay unset until an agent asks?
+4. Should an expired artifact's tombstone be shown to the person in the list, or only in chips?

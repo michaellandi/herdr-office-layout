@@ -262,7 +262,7 @@ export function helperList(caller) {
   const now = Date.now();
   const helpers = subtreeOf(st).map(({ t, e, depth }) => {
     const reason = flags.get(t.address) || null;
-    // A direct helper whose last job finished is free for a new one (idle.js).
+    // A direct helper whose last job finished is free for a new one (src/subtree.js isFree).
     const free = depth === 1 && isFree(t, now);
     return {
       address: t.address,

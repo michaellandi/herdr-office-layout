@@ -1,4 +1,4 @@
-// idle.js: which direct helpers are free for a new job, and which one the nudge names.
+// src/subtree.js (isFree, freeHelpers): which direct helpers are free for a new job, and which one the nudge names.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isFree, freeHelpers, statusWord, idleFor, HIRE_GRACE_MS } from "../../../mods/office/src/subtree.js";

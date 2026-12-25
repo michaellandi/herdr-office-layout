@@ -56,7 +56,7 @@ export const DEPTH_LINE = "Split by the work's own parts; don't pair them to fit
 // with hc run). Advisory: the hire still happens.
 export const WIDE_TEAM = 6;
 // `idle` ({ address, name }), when the caller has a helper free for a new job
-// (idle.js freeHelpers, longest idle first), is named so reuse is one step.
+// (subtree.js freeHelpers, longest idle first), is named so reuse is one step.
 export const wideNote = (n, { mcp = true, idle = null } = {}) => {
   if (idle && idle.address) {
     const who = `${idle.address}${idle.name ? ` ${idle.name}` : ""}`;

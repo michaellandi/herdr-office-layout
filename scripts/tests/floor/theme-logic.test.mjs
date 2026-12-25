@@ -158,7 +158,7 @@ test("registerThemes: a folder with the id dark replaces the stock dark", () => 
 });
 
 test("themeIds: auto, then dark, then the rest by name", () => {
-  registerThemes([cleanTheme({ name: "Zulu" }, "z"), cleanTheme({ name: "alpha" }, "a"), cleanTheme({ name: "Mike" }, "m")]);
+  registerThemes([cleanTheme({ name: "Zulu" }, "z"), cleanTheme({ name: "alpha" }, "a"), cleanTheme({ name: "Moss" }, "m")]);
   assert.deepEqual(themeIds(), ["auto", "dark", "a", "m", "z"]);
   reset();
 });

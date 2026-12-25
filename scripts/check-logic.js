@@ -2066,7 +2066,7 @@ console.log("exit ok");
     const th = T.makeThread({ id: "th-n", topic: "n", from: "t1", members: ["t3b"], at: 1 });
     T.rememberName(th, "t3b", "hire-limit", true);
     T.rememberName(th, "t1", "Bo");
-    T.rememberName(th, "you", "Mike");
+    T.rememberName(th, "you", "Ada");
     T.rememberName(th, "t9", "  ");
     th.messages.push(m);
     const back = T.readThread(JSON.parse(JSON.stringify(th)));

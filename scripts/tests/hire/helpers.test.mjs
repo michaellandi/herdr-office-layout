@@ -754,8 +754,8 @@ test("helper_hire: the team thread is named after the caller's floor name, else 
 test("helper_hire: from the 6th live direct helper on, the result carries the nudge; finished ones and grandchildren do not count", async () => {
   const { WIDE_TEAM, wideNote } = await import("../../../mods/office/steering.js");
   const tree = { t1: baseTree().t1 };
-  // Four live direct helpers of ada, one finished one, and two grandchildren under the first.
-  for (let i = 2; i <= 5; i++) tree[`t${i}`] = { name: `h${i}`, parent: "t1", labels: { "office.root": "t1" }, created: i, agent: "kiro-cli", status: "idle" };
+  // Four live direct helpers of ada (all working, so none is named as idle), one finished one, and two grandchildren under the first.
+  for (let i = 2; i <= 5; i++) tree[`t${i}`] = { name: `h${i}`, parent: "t1", labels: { "office.root": "t1" }, created: i, agent: "kiro-cli", status: "working" };
   tree.t6 = { name: "old", parent: "t1", labels: { "office.root": "t1" }, created: 6, agent: "kiro-cli", state: "finished" };
   tree.t7 = { name: "g1", parent: "t2", labels: { "office.root": "t1" }, created: 7, agent: "kiro-cli", status: "idle" };
   tree.t8 = { name: "g2", parent: "t2", labels: { "office.root": "t1" }, created: 8, agent: "kiro-cli", status: "idle" };
@@ -776,4 +776,29 @@ test("helper_hire: from the 6th live direct helper on, the result carries the nu
   const g = H.helperHire("t2", { name: "g3", task: "w" });
   assert.deepEqual([g.direct_helpers, "note" in g], [3, false]);
   await w.typed(4); await w.done();
+});
+
+test("helper_hire and helper_list at the threshold: an idle direct helper is named, the longest idle; none idle keeps the team: true advice", async () => {
+  const { wideNote } = await import("../../../mods/office/steering.js");
+  const tree = { t1: baseTree().t1 };
+  // Five direct helpers: two idle (finished their job), two working, one blocked; a grandchild that is idle.
+  tree.t2 = { name: "parse-tests", parent: "t1", labels: { "office.root": "t1" }, created: 2, agent: "kiro-cli", status: "done" };
+  tree.t3 = { name: "net-readme", parent: "t1", labels: { "office.root": "t1" }, created: 3, agent: "kiro-cli", status: "idle" };
+  tree.t4 = { name: "busy-a", parent: "t1", labels: { "office.root": "t1" }, created: 4, agent: "kiro-cli", status: "working" };
+  tree.t5 = { name: "busy-b", parent: "t1", labels: { "office.root": "t1" }, created: 5, agent: "kiro-cli", status: "working" };
+  tree.t6 = { name: "asking", parent: "t1", labels: { "office.root": "t1" }, created: 6, agent: "kiro-cli", status: "blocked" };
+  tree.t7 = { name: "deep", parent: "t2", labels: { "office.root": "t1" }, created: 7, agent: "kiro-cli", status: "idle" };
+  const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 30, talk: "family" } } });
+  const l = H.helperList("t1");
+  assert.deepEqual(l.helpers.filter((x) => x.free).map((x) => x.name), ["parse-tests", "net-readme"], "direct, done or idle; not working, blocked or a grandchild");
+  const r = H.helperHire("t1", { name: "sixth", task: "x" });
+  assert.equal(r.direct_helpers, 6);
+  assert.match(r.note, /^You now have 6 direct helpers\. t(2|3) (parse-tests|net-readme) is idle: send it the next job with thread_say in your team thread instead of hiring\.$/);
+  assert.ok(r.address, "advisory: the hire happened");
+  await w.typed(1); await w.done();
+  // Nobody idle: the team: true advice, as before.
+  for (const a of ["t2", "t3"]) tree[a] = { ...tree[a], status: "working" };
+  const w2 = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 30, talk: "family" } } });
+  assert.equal(H.helperHire("t1", { name: "sixth", task: "x" }).note, wideNote(6));
+  await w2.typed(1); await w2.done();
 });

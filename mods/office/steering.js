@@ -55,9 +55,19 @@ export const DEPTH_LINE = "Split by the work's own parts; don't pair them to fit
 // with a nudge (helper_hire's note; the floor's notice for a hire it sees made
 // with hc run). Advisory: the hire still happens.
 export const WIDE_TEAM = 6;
-export const wideNote = (n, { mcp = true } = {}) => (mcp
-  ? `You now have ${n} direct helpers. For the next job, reuse an idle one (helper_list) or hire it with team: true so it runs that part as its own team.`
-  : `You now have ${n} direct helpers. For the next job, reuse an idle one, or give it to one helper that runs it as its own team: it hires its own helpers and posts one summary in your thread.`);
+// `idle` ({ address, name }), when the caller has a helper free for a new job
+// (idle.js freeHelpers, longest idle first), is named so reuse is one step.
+export const wideNote = (n, { mcp = true, idle = null } = {}) => {
+  if (idle && idle.address) {
+    const who = `${idle.address}${idle.name ? ` ${idle.name}` : ""}`;
+    return mcp
+      ? `You now have ${n} direct helpers. ${who} is idle: send it the next job with thread_say in your team thread instead of hiring.`
+      : `You now have ${n} direct helpers. ${who} is idle: send it the next job in your team thread (office-say say, mentioning it) instead of hiring.`;
+  }
+  return mcp
+    ? `You now have ${n} direct helpers. For the next job, reuse an idle one (helper_list) or hire it with team: true so it runs that part as its own team.`
+    : `You now have ${n} direct helpers. For the next job, reuse an idle one, or give it to one helper that runs it as its own team: it hires its own helpers and posts one summary in your thread.`;
+};
 export const REPORT_LINE = "Post in your report thread (office_me shows it) unless told otherwise; a tool given no id uses it.";
 
 export const THREADS_STEERING = [

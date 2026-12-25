@@ -16,7 +16,7 @@ import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN, directCount } from "./
 import { launchable, agentFor, hirePlan } from "./hire.js";
 import { spaceMachine } from "./startpath.js";
 import { sayPath, THREAD_LABEL, REPORT_LABEL, WIDE_TEAM, wideNote } from "./steering.js";
-import { DEPTH_CAP } from "./subtree.js";
+import { DEPTH_CAP, freeHelpers, isFree } from "./subtree.js";
 import { LABEL, ownForm } from "./permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
@@ -233,6 +233,8 @@ export function helperHire(caller, args) {
   // Trees get flat by accumulation: from WIDE_TEAM live direct helpers on (this
   // one counted), the result says so. Advisory: the hire has happened.
   const direct = directCount(st) + 1;
+  // The direct helper idle longest, if any, is named in the note: reuse in one step.
+  const idle = direct >= WIDE_TEAM ? freeHelpers(st.full, st.me.address, Date.now())[0] || null : null;
   return {
     address: made.address,
     name,
@@ -248,7 +250,7 @@ export function helperHire(caller, args) {
     task: "typed in once the helper is idle (within 90 seconds), ending with how to report in its thread; if it is still starting by then, post the task in that thread",
     budget_left: Math.max(0, st.budget.left - 1),
     direct_helpers: direct,
-    ...(direct >= WIDE_TEAM ? { note: wideNote(direct) } : {}),
+    ...(direct >= WIDE_TEAM ? { note: wideNote(direct, { idle }) } : {}),
   };
 }
 
@@ -257,8 +259,11 @@ export function helperList(caller) {
   local(st);
   if (st.unknown) throw fail(st.unknown, "refused");
   const flags = flagsOf(st);
+  const now = Date.now();
   const helpers = subtreeOf(st).map(({ t, e, depth }) => {
     const reason = flags.get(t.address) || null;
+    // A direct helper whose last job finished is free for a new one (idle.js).
+    const free = depth === 1 && isFree(t, now);
     return {
       address: t.address,
       name: t.name || null,
@@ -267,6 +272,7 @@ export function helperList(caller) {
       agent: t.agent || null,
       status: statusOf(t),
       for: ago(t.status_ms),
+      ...(free ? { free: true, idle_for: ago(Number(t.status_ms)) } : {}),
       ...(reason ? { flag: kindOf(reason), reason } : {}),
     };
   });

@@ -16,9 +16,9 @@ process.env.HC_BIN = wrapper;
 const H = await import("../../../mods/office/mcp/office-helpers.mjs");
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 const Me = await import("../../../mods/office/mcp/office-me.mjs");
-const { setLimitSource } = await import("../../../mods/office/permissions.js");
+const { setLimitSource } = await import("../../../mods/office/src/permissions.js");
 const { OfficeError } = await import("../../../mods/office/mcp/office-core.mjs");
-const { hirePlan } = await import("../../../mods/office/hire.js");
+const { hirePlan } = await import("../../../mods/office/src/hire.js");
 
 const worlds = [];
 after(() => { top.cleanup(); });
@@ -672,7 +672,7 @@ test("helper_hire: team must be true or false", async () => {
 });
 
 test("helper_hire: a helper past the depth cap is refused, with the depth and the cap", async () => {
-  const { DEPTH_CAP } = await import("../../../mods/office/subtree.js");
+  const { DEPTH_CAP } = await import("../../../mods/office/src/subtree.js");
   const tree = { t1: baseTree().t1 };
   for (let i = 1; i <= DEPTH_CAP; i++) tree[`t${i + 1}`] = { name: `n${i}`, parent: `t${i}`, labels: { "office.root": "t1" }, created: i + 1, agent: "kiro-cli", status: "idle" };
   const w = world({ tree, grants: { t1: { created: 1, hire: "helpers", max: 50, talk: "family" } } });
@@ -752,7 +752,7 @@ test("helper_hire: the team thread is named after the caller's floor name, else 
 // ---------- the wide-team nudge ----------
 
 test("helper_hire: from the 6th live direct helper on, the result carries the nudge; finished ones and grandchildren do not count", async () => {
-  const { WIDE_TEAM, wideNote } = await import("../../../mods/office/steering.js");
+  const { WIDE_TEAM, wideNote } = await import("../../../mods/office/src/steering.js");
   const tree = { t1: baseTree().t1 };
   // Four live direct helpers of ada (all working, so none is named as idle), one finished one, and two grandchildren under the first.
   for (let i = 2; i <= 5; i++) tree[`t${i}`] = { name: `h${i}`, parent: "t1", labels: { "office.root": "t1" }, created: i, agent: "kiro-cli", status: "working" };
@@ -779,7 +779,7 @@ test("helper_hire: from the 6th live direct helper on, the result carries the nu
 });
 
 test("helper_hire and helper_list at the threshold: an idle direct helper is named, the longest idle; none idle keeps the team: true advice", async () => {
-  const { wideNote } = await import("../../../mods/office/steering.js");
+  const { wideNote } = await import("../../../mods/office/src/steering.js");
   const tree = { t1: baseTree().t1 };
   // Five direct helpers: two idle (finished their job), two working, one blocked; a grandchild that is idle.
   tree.t2 = { name: "parse-tests", parent: "t1", labels: { "office.root": "t1" }, created: 2, agent: "kiro-cli", status: "done" };

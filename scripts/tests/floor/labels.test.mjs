@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   LABELS_KEY, LABEL_MAX, LABEL_CHARS, LABEL_RE, validLabel, parseLabels, cleanLabel, readLabels, addLabels, removeLabel, labelArg,
   labelTerms, toggleLabelTerm, labelKey, deskLabelFit, DESK_LABEL_ROWS,
-} from "../../../mods/office/labels.js";
+} from "../../../mods/office/src/labels.js";
 
 test("the numbers and the key", () => {
   assert.equal(LABELS_KEY, "office.labels");

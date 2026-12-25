@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as K from "../../../mods/office/kiromcp.js";
+import * as K from "../../../mods/office/src/kiromcp.js";
 
 const HOME = "/Users/you/.config/herdr-app";
 

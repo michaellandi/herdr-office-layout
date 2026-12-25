@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { launchable, agentFor, hirePlan, CATALOG_DOC } from "../../../mods/office/hire.js";
+import { launchable, agentFor, hirePlan, CATALOG_DOC } from "../../../mods/office/src/hire.js";
 import { catalog } from "./fixtures.mjs";
 
 const HOME = "/Users/you/.config/herdr-app";

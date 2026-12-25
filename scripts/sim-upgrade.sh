@@ -254,12 +254,12 @@ def walk(n):
     if n.get('id')=='office-top': n['size']={'weight':0.8}
     for c in n.get('children',[]): walk(c)
 walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
-s=open('mods/office/draw.js').read(); open('mods/office/draw.js','w').write(s.replace('child("HERDR OFFICE")','child("SIM UPDATED")'))
+s=open('mods/office/src/draw.js').read(); open('mods/office/src/draw.js','w').write(s.replace('child("HERDR OFFICE")','child("SIM UPDATED")'))
 PY
     git -c user.email=sim@example.com -c user.name=sim commit -qam "sim update" )
   inst_live --reload | grep -q "reloaded" && ok "6 --reload switched layouts and back" || bad "6 --reload did not reload"
   sleep 45
-  check "6 the new code is loaded (draw.js)" grep -q 'SIM UPDATED' "$H/mods/office/draw.js"
+  check "6 the new code is loaded (draw.js)" grep -q 'SIM UPDATED' "$H/mods/office/src/draw.js"
   check "6 a second update that leaves the props alone keeps the store: the card permission record" test "$(store_val office.grants.v1)" = "$GR0"
   check "6 and the same store files, with the same keys" test "$(store_files)" = "$F0" -a "$(store_keys)" = "$K0"
   check "6 the person's switches are untouched" test "$(doc office.send)" = "False"

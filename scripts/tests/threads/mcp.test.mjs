@@ -5,7 +5,7 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mcp, fakeCore, threadValue, data, LAUNCHER, NODE, SERVER } from "./fixtures.mjs";
-import { mcpInstructions } from "../../../mods/office/steering.js";
+import { mcpInstructions } from "../../../mods/office/src/steering.js";
 
 const cores = [];
 const core = (o) => { const c = fakeCore(o); cores.push(c); return c; };

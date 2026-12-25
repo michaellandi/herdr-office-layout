@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, hireStart, withStartFolder,
   spaceMachine, pruneStartPaths, newSpaceId, missingNote, tildePath,
-} from "../../../mods/office/startpath.js";
+} from "../../../mods/office/src/startpath.js";
 import { HOME, LINUX_HOME } from "./fixtures.mjs";
 
 test("the shared document name", () => assert.equal(START_DOC, "office.startPaths"));

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAST, castIndex, helperCast, castByIndex, assignCasts, pickCast } from "../../../mods/office/identity.js";
-import { fnv } from "../../../mods/office/text.js";
+import { CAST, castIndex, helperCast, castByIndex, assignCasts, pickCast } from "../../../mods/office/src/identity.js";
+import { fnv } from "../../../mods/office/src/text.js";
 import { CAST_IDS } from "./fixtures.mjs";
 
 const names = (n, prefix = "t") => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);

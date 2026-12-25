@@ -4,8 +4,8 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { fakeCore, inProcess, use, threadValue } from "./fixtures.mjs";
-import { KINDS, RESULT_STATES, MAX_TEXT } from "../../../mods/office/threads.js";
-import { mcpInstructions } from "../../../mods/office/steering.js";
+import { KINDS, RESULT_STATES, MAX_TEXT } from "../../../mods/office/src/threads.js";
+import { mcpInstructions } from "../../../mods/office/src/steering.js";
 
 inProcess();
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");

@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
-import { countDirt, dirtArgs, dirtWords, pile } from "../mods/office/dirt.js";
-import { parseGauge, headWords, pressure } from "../mods/office/head.js";
-import { askFingerprint } from "../mods/office/ask.js";
-import { notices } from "../mods/office/notices.js";
-import { Clocks } from "../mods/office/punch.js";
-import { assignCasts, CAST } from "../mods/office/identity.js";
-import { assignSeats, moveSeat, SEAT_KEEP_MS } from "../mods/office/seats.js";
-import { assignRooms } from "../mods/office/rooms.js";
-import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/place.js";
-import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/send.js";
-import { dirBase, keepDashSpaces } from "../mods/office/text.js";
-import { matches } from "../mods/office/filter.js";
-import { STATUS } from "../mods/office/theme.js";
+import { countDirt, dirtArgs, dirtWords, pile } from "../mods/office/src/dirt.js";
+import { parseGauge, headWords, pressure } from "../mods/office/src/head.js";
+import { askFingerprint } from "../mods/office/src/ask.js";
+import { notices } from "../mods/office/src/notices.js";
+import { Clocks } from "../mods/office/src/punch.js";
+import { assignCasts, CAST } from "../mods/office/src/identity.js";
+import { assignSeats, moveSeat, SEAT_KEEP_MS } from "../mods/office/src/seats.js";
+import { assignRooms } from "../mods/office/src/rooms.js";
+import { layoutFloor, bridgeLayout, wallDrop } from "../mods/office/src/place.js";
+import { deliver, deliverKeys, answerText, keyList, stillSameMenu } from "../mods/office/src/send.js";
+import { dirBase, keepDashSpaces } from "../mods/office/src/text.js";
+import { matches } from "../mods/office/src/filter.js";
+import { STATUS } from "../mods/office/src/theme.js";
 
 const dirt = countDirt("M  src/secret/token.js\nA  other\nUU both\n?? dir/\n");
 assert.deepEqual(dirt, { files: 4, conflicts: 1 });
@@ -183,7 +183,7 @@ assert.equal(matches(person, "flaky needs", "blocked"), true);
 assert.equal(matches(person, "flaky", "idle"), false);
 
 // Plain terminals get a desk as "shell"; an agent in the same terminal wins.
-import("../mods/office/people.js").then(({ withShells }) => {
+import("../mods/office/src/people.js").then(({ withShells }) => {
   const sp = [{ id: "s1", name: "harbor", tabs: [{ id: "tb1", index: 1, name: "api" }, { id: "tb2", index: 2, name: "web" }] }];
   const pn = [{ pane: "p1", terminal: "t1", tab: "tb1" }, { pane: "p2", terminal: "t2", tab: "tb2" }, { pane: "p3", terminal: null, tab: "tb2", mod: "x" }];
   const got = withShells([{ address: "t1", space: "s1", tab: "tb1", status: "working" }], pn, sp);
@@ -197,7 +197,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // A renamed agent (pane.rename) goes by that name; the cast name stays for
 // looks and filtering, and a blank or control-character name falls back.
 {
-  const { buildPeople, personName } = await import("../mods/office/people.js");
+  const { buildPeople, personName } = await import("../mods/office/src/people.js");
   const cast = CAST[0];
   assert.equal(personName({}, { name: "Reviewer" }, cast), "Reviewer");
   assert.equal(personName({ pane_name: "Lint bot" }, null, cast), "Lint bot");
@@ -218,7 +218,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // Hire names: the new tab's pane is found by the tabs that were there before.
 {
-  const { newHirePane } = await import("../mods/office/people.js");
+  const { newHirePane } = await import("../mods/office/src/people.js");
   const pending = { space: "s1", tabs: ["x1"], name: "Reviewer", at: 0 };
   const before = [{ id: "s1", tabs: [{ id: "x1" }] }];
   const after = [{ id: "s1", tabs: [{ id: "x1" }, { id: "x2" }] }];
@@ -232,8 +232,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Helpers in front of a desk: needs-you, then busy, then done, then the rest;
 // start time within a group; the three shown are the most active.
 {
-  const { orderHelpers, helperRank } = await import("../mods/office/helperorder.js");
-  const { helpersByParent } = await import("../mods/office/people.js");
+  const { orderHelpers, helperRank } = await import("../mods/office/src/helperorder.js");
+  const { helpersByParent } = await import("../mods/office/src/people.js");
   assert.equal(helperRank({ status: "blocked" }), 0);
   assert.equal(helperRank({ status: "working" }), 1);
   assert.equal(helperRank({ status: null }, "npm test"), 1, "a plain command running is busy");
@@ -268,8 +268,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // active agent below it, counted by how many are below it, any depth, with
 // machine-qualified addresses; finished terminals and cycles are ignored.
 {
-  const { childrenOf, descendants, subtreeRank, parentAddress, DEPTH_CAP } = await import("../mods/office/subtree.js");
-  const { helpersByParent } = await import("../mods/office/people.js");
+  const { childrenOf, descendants, subtreeRank, parentAddress, DEPTH_CAP } = await import("../mods/office/src/subtree.js");
+  const { helpersByParent } = await import("../mods/office/src/people.js");
   const t = (address, parent, status, created = 1, extra = {}) => ({ address, parent, state: "live", status, created_ms: created, ...extra });
   // t1 (desk) > coord > { trackg2 idle, h0 > h0a > h0aa working }
   const terms = [t("coord", "t1", "idle", 1), t("trackg2", "coord", "idle", 2), t("h0", "coord", "idle", 3), t("h0a", "h0", "idle", 4), t("h0aa", "h0a", "working", 5),
@@ -327,7 +327,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // Tree connectors and "whose helper" (subtree.js layoutTree).
 {
-  const { layoutTree } = await import("../mods/office/subtree.js");
+  const { layoutTree } = await import("../mods/office/src/subtree.js");
   // root > a > { a1 > a1x, a2 }, b
   const rows = layoutTree([
     { address: "a", depth: 1, parent: "r" }, { address: "a1", depth: 2, parent: "a" }, { address: "a1x", depth: 3, parent: "a1" },
@@ -350,7 +350,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Lookups over Herdr's lists (lookup.js indexBy, used by source.js termOf,
 // agentOf, paneOfTerminal and paneById): one Map instead of a find per member.
 {
-  const { indexBy } = await import("../mods/office/lookup.js");
+  const { indexBy } = await import("../mods/office/src/lookup.js");
   const list = [{ address: "t1", n: 1 }, null, { address: "t2" }, { address: "t1", n: 2 }, { address: "" }, { name: "no address" }];
   const m = indexBy(list, (x) => x.address);
   assert.deepEqual([...m.keys()], ["t1", "t2"], "missing, empty and null are skipped");
@@ -367,7 +367,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // ps.js: the arguments of a row are split on first use, and the children map
 // is built once per table (the floor asks once per desk).
 {
-  const { parseProcessTable, descendantsOf } = await import("../mods/office/ps.js");
+  const { parseProcessTable, descendantsOf } = await import("../mods/office/src/ps.js");
   const text = ["  100     1  01:00:00 zsh -zsh", "  200   100  00:30 node node build.js --watch", "  300   200  00:05 npm npm test -- --run", "  400     1  00:01 sleep"].join("\n");
   const t = parseProcessTable(text);
   assert.deepEqual(t.get(300).argv, ["npm", "test", "--", "--run"]);
@@ -384,7 +384,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // the turn's end (its microtasks) or after TURN_MS, and writes the office
 // makes itself never stale.
 {
-  const { makeTurnCache, TURN_MS } = await import("../mods/office/turncache.js");
+  const { makeTurnCache, TURN_MS } = await import("../mods/office/src/turncache.js");
   assert.equal(TURN_MS, 1000);
   let clock = 1000;
   const ends = [];
@@ -445,7 +445,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // violations and labelPlan take a precomputed effectiveAll (opts.eff), so the
 // floor's tick works the switches out once: the same answers either way.
 {
-  const P = await import("../mods/office/permissions.js");
+  const P = await import("../mods/office/src/permissions.js");
   const T = (address, parent, labels = {}, created_ms = 0) => ({ address, parent, labels, created_ms, state: "live" });
   const D = T("d", null, { [P.LABEL.hire]: "helpers", [P.LABEL.max]: "2", [P.LABEL.talk]: "family" }, 1);
   const list = [D, T("h1", "d", {}, 2), T("h2", "d", {}, 3), T("h3", "d", {}, 4), T("h4", "h1", {}, 5)];
@@ -481,7 +481,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // The working row a draw reads (working.js workingShown): the timer's result
 // for the shown thread only.
 {
-  const { workingShown, workingMembers } = await import("../mods/office/working.js");
+  const { workingShown, workingMembers } = await import("../mods/office/src/working.js");
   const thread = { id: "th-1", from: "t1", members: ["t1", "t2", "t3"], messages: [{ from: "t1", kind: "ask", text: "go @t2", at: 5000 }] };
   const status = { t2: { status: "working", since: 6000 }, t3: { status: "idle", since: 1 } };
   const who = workingMembers(thread, (a) => status[a] || null);
@@ -492,7 +492,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(workingShown({ id: "th-1", who }, null), []);
   assert.deepEqual(workingShown({ id: "th-1" }, thread), []);
   // The message window: the newest MESSAGE_WINDOW, more per Show older.
-  const { windowStart, MESSAGE_WINDOW } = await import("../mods/office/working.js");
+  const { windowStart, MESSAGE_WINDOW } = await import("../mods/office/src/working.js");
   assert.equal(MESSAGE_WINDOW, 30);
   assert.equal(windowStart(420), 390);
   assert.equal(windowStart(420, 60), 360);
@@ -507,7 +507,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Update notices (update.js): versions, when to ask, ETags, the notice and
 // dot, and every reason the Update button refuses.
 {
-  const U = await import("../mods/office/update.js");
+  const U = await import("../mods/office/src/update.js");
   // Versions.
   assert.equal(U.compareVersions("1.4.0", "v1.5.0"), -1);
   assert.equal(U.compareVersions("v1.10.0", "1.9.9"), 1, "numeric, not text");
@@ -652,7 +652,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // every card's count. Lowering it cuts the numbers in force, never the records,
 // and the tree budget flags the extras; raising it gives them back.
 {
-  const P = await import("../mods/office/permissions.js");
+  const P = await import("../mods/office/src/permissions.js");
   const { LIMIT_DOC, LIMIT_DEFAULT, LIMIT_TOP, MAX_DEFAULT, cleanLimit, setLimitSource, maxLimit, clampMax, readPerms, recordFor, effectiveAll, treeBudget, violations, settle, LABEL } = P;
   assert.equal(LIMIT_DOC, "office.hireLimit");
   assert.equal(LIMIT_DEFAULT, 100);
@@ -766,7 +766,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // helpers and family unless Settings says otherwise. A card with a record
 // keeps its switches when the default changes; a new or unset card follows.
 {
-  const P = await import("../mods/office/permissions.js");
+  const P = await import("../mods/office/src/permissions.js");
   const { HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC, HIRE_START, TALK_START, cleanHireDefault, cleanTalkDefault, hireDefault, talkDefault, setLimitSource, readPerms, recordFor, effectiveAll, settle, labelPlan, seedGrants, LABEL } = P;
   assert.equal(HIRE_DEFAULT_DOC, "office.hireDefault");
   assert.equal(TALK_DEFAULT_DOC, "office.talkDefault");
@@ -830,8 +830,8 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // the nearest ancestor, live; its own card can only narrow; one budget per
 // desk across every level; labels follow the effective values.
 {
-  const { effectiveAll, effectivePerms, violations, treeBudget, labelPlan, rootOf, recordFor, recordLimits, clampPerms, LABEL } = await import("../mods/office/permissions.js");
-  const { DEPTH_CAP } = await import("../mods/office/subtree.js");
+  const { effectiveAll, effectivePerms, violations, treeBudget, labelPlan, rootOf, recordFor, recordLimits, clampPerms, LABEL } = await import("../mods/office/src/permissions.js");
+  const { DEPTH_CAP } = await import("../mods/office/src/subtree.js");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
   const desk = (t, perms) => recordFor(t, perms);
   // A desk's labels are written by its card; here they ask for everything, so its record decides.
@@ -974,7 +974,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.deepEqual(labelPlan(rooted(clean(greedy, grants.p)), grants)[0].args, [`${LABEL.max}=4`, `${LABEL.talk}=family`], "a self-grant is written back");
 
   // Helpers are told when the tree above them changes, once, and not at the first look.
-  const { treeNotices } = await import("../mods/office/permissions.js");
+  const { treeNotices } = await import("../mods/office/src/permissions.js");
   let first = treeNotices(undefined, effectiveAll(chain, grants));
   assert.deepEqual(first.list, [], "nothing is announced for what was already there");
   assert.equal(first.next.size, 3);
@@ -1036,7 +1036,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
     const rwritten = rtree.map((t) => ({ ...t, labels: { ...t.labels, [LABEL.root]: t.address.startsWith("studio/") ? "t1" : t.address } }));
     assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1e"), []);
     assert.deepEqual(rootArgs(labelPlan(rwritten, gr), "studio/t1"), []);
-    const { ownForm } = await import("../mods/office/permissions.js");
+    const { ownForm } = await import("../mods/office/src/permissions.js");
     assert.equal(ownForm("studio/t1d", "studio/t1"), "t1");
     assert.equal(ownForm("studio/t1d", "t1"), "t1");
     assert.equal(ownForm("t5", "t1"), "t1");
@@ -1069,7 +1069,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // A theme switch moves every desk and person at once, and tokens that keep their element id slide from the
 // old theme's places (issue 59): ids carry the look they are drawn for, so a switch makes new elements.
 {
-  const { lookSuffix, tokenId } = await import("../mods/office/lookkey.js");
+  const { lookSuffix, tokenId } = await import("../mods/office/src/lookkey.js");
   assert.equal(tokenId("desk-t1", "starship"), "desk-t1-starship");
   assert.notEqual(tokenId("who-t3", "dark"), tokenId("who-t3", "starship"), "a switch gives new elements, which start in place instead of sliding");
   assert.equal(tokenId("who-t3", "dark"), tokenId("who-t3", "dark"), "within a look the same element slides on a move");
@@ -1077,7 +1077,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(lookSuffix(""), "");
   assert.equal(lookSuffix(null), "");
   // The floor names its three sliding tokens this way and no other.
-  const src = (await import("node:fs")).readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  const src = (await import("node:fs")).readFileSync(new URL("../mods/office/src/draw.js", import.meta.url), "utf8");
   assert.ok(!/\.id\(`desk-\$\{id\}`\)/.test(src), "a desk id without the look slides across a theme switch");
   assert.ok(!/\.id\(`who-\$\{id\}`\)/.test(src) && !/\.id\(`whoin-\$\{id\}`\)/.test(src), "a person's id without the look slides across a theme switch");
   assert.ok((src.match(/tokenId\(/g) || []).length >= 3, "desks and both kinds of person tokens use tokenId");
@@ -1086,7 +1086,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // The hire brief: one message, with the real office-say path, sent only once the new agent is idle.
 {
-  const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/brief.js");
+  const { briefText, briefTarget, BRIEF_WAIT_MS, THREADS_BRIEF, HELPERS_BRIEF } = await import("../mods/office/src/brief.js");
   const text = briefText("/x/office-say.mjs");
   assert.ok(text.startsWith("<hc from=\"office\">") && text.endsWith("</hc>"));
   assert.ok(text.includes("/x/office-say.mjs") && !text.includes("{say}"), "the path is filled in");
@@ -1098,7 +1098,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(briefTarget(p0, 2000, { terminal: "t9", status: "idle" }), "t9");
   assert.equal(briefTarget(p0, 1000 + BRIEF_WAIT_MS + 1, { terminal: "t9", status: "idle" }), null, "too late: dropped");
   // Decided at send time: an agent with the office MCP server (office.mcp) is not typed the brief.
-  const { briefAction, MCP_GRACE_MS } = await import("../mods/office/brief.js");
+  const { briefAction, MCP_GRACE_MS } = await import("../mods/office/src/brief.js");
   const idle = { terminal: "t9", status: "idle", labels: {} };
   const withMcp = { terminal: "t9", status: "idle", labels: { "office.mcp": "5" } };
   assert.deepEqual(briefAction(p0, 2000, withMcp), { do: "skip", terminal: "t9" }, "the server's instructions carry it (Kiro's global entry, Claude, any CLI)");
@@ -1115,9 +1115,9 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Office MCP for new hires (mcp.js): off by default; on, a local Claude hire gets the server for that launch
 // and every hire's brief names the thread_ tools.
 {
-  const { MCP_DOC, mcpOn, hireArgv, isClaude, serverEntry, getsServer } = await import("../mods/office/mcp.js");
-  const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/steering.js");
-  const { briefText } = await import("../mods/office/brief.js");
+  const { MCP_DOC, mcpOn, hireArgv, isClaude, serverEntry, getsServer } = await import("../mods/office/src/mcp.js");
+  const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/src/steering.js");
+  const { briefText } = await import("../mods/office/src/brief.js");
   assert.equal(MCP_DOC, "office.mcpHires");
   assert.ok(mcpOn(undefined) && mcpOn(null) && mcpOn(true), "on by default: unset is on, and true");
   assert.ok(!mcpOn(false), "only an explicit false is off (the person turned it off)");
@@ -1145,7 +1145,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // hire.js: what can be hired, which agent a program is, and the plan the floor and helper_hire share.
 {
-  const { launchable, agentFor, hirePlan } = await import("../mods/office/hire.js");
+  const { launchable, agentFor, hirePlan } = await import("../mods/office/src/hire.js");
   const cat = [
     { key: "kiro", run: ["kiro-cli"], match: ["kiro-cli"], installed: true },
     { key: "claude", run: ["claude"], match: ["claude-code"], installed: true },
@@ -1183,7 +1183,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // settingsdoc.js: the floor mirrors what programs outside the app need into one core document.
 {
-  const { SETTINGS_DOC, DOC_NAME, settingsValue, fromSettings } = await import("../mods/office/settingsdoc.js");
+  const { SETTINGS_DOC, DOC_NAME, settingsValue, fromSettings } = await import("../mods/office/src/settingsdoc.js");
   assert.ok(DOC_NAME.test(SETTINGS_DOC) && !DOC_NAME.test("office.mcpHires") && !DOC_NAME.test("office.hireLimit"), "a valid core name; the app's own names are not");
   const shared = {
     "office.mcpHires": true, "office.send": false, "office.hireLimit": 20, "office.hireStart": 4, "office.hireDefault": "off", "office.talkDefault": "space",
@@ -1208,7 +1208,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // kiromcp.js: Kiro gets the office tools only from a global kiro-cli entry; the office asks kiro-cli and warns.
 {
-  const K = await import("../mods/office/kiromcp.js");
+  const K = await import("../mods/office/src/kiromcp.js");
   // What kiro-cli 3.14 `mcp list` prints (global entries are listed under the default agent).
   const listed = "\n🤖 default:\n\n  kiro_default\n    • herdr-office sh\n    • other-srv    echo\n\n📄 workspace:\n\n  kiro_help\n    (empty)\n";
   const other = "\n🤖 default:\n\n  kiro_default\n    • herdr-office-old sh\n    • other-srv    echo\n";
@@ -1257,7 +1257,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 
 // Settings: send and enforce live in shared documents; an update seeds them from the last version, else the floor props.
 {
-  const { resolveSettings, sendAllowed } = await import("../mods/office/settings.js");
+  const { resolveSettings, sendAllowed } = await import("../mods/office/src/settings.js");
   // Nothing stored: the props are the defaults, and they seed the documents.
   let r = resolveSettings({}, { send: true, enforce: "end" });
   assert.deepEqual([r.send, r.enforce, r.seed], [true, "end", { send: true, enforce: "end" }], "an existing send: true carries over");
@@ -1299,7 +1299,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 {
   const {
     findNode, spanOf, floorCollapsed, rememberSplit, collapseArgs, expandPlan, floorToggleSpec, RAIL_PX, TOP_ID, WORK_ID,
-  } = await import("../mods/office/collapse.js");
+  } = await import("../mods/office/src/collapse.js");
   const root = {
     id: "office-body",
     children: [
@@ -1361,7 +1361,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(rememberSplit({ id: "other" }), null);
   // The rail's arrows: three positions, one step at a time.
   {
-    const { railPosition, movePlan, terminalCollapsed, WORK_PX } = await import("../mods/office/collapse.js");
+    const { railPosition, movePlan, terminalCollapsed, WORK_PX } = await import("../mods/office/src/collapse.js");
     const mk = (top, work) => ({ id: "office-body", children: [{ id: "office-top", size: top }, { id: "office-work-frame", size: work }] });
     const open = mk({ weight: 0.9 }, { weight: 1 });
     assert.equal(railPosition(open), 1);
@@ -1392,7 +1392,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // Archived spaces: days left, expiry after 30 days, waking when an agent
 // needs you, and gone spaces dropping out.
 {
-  const { withArchived, without, daysLeft, sweep, archivedIds, ARCHIVE_DAYS, RETRY_MS } = await import("../mods/office/archive.js");
+  const { withArchived, without, daysLeft, sweep, archivedIds, ARCHIVE_DAYS, RETRY_MS } = await import("../mods/office/src/archive.js");
   const DAY = 86400000;
   const t0 = 1_000_000_000_000;
   let list = withArchived([], { id: "s1", name: "old" }, t0);
@@ -1437,7 +1437,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   assert.equal(withArchived(list, { id: "s1", name: "again" }, t0 + 5).filter((e) => e.id === "s1").length, 1);
   // The space menu's rows: each live space once, plus the ARCHIVED heading;
   // an archive entry for a gone space draws nothing. Past SPACE_ROWS it scrolls.
-  const { spaceMenuRows, SPACE_ROWS } = await import("../mods/office/archive.js");
+  const { spaceMenuRows, SPACE_ROWS } = await import("../mods/office/src/archive.js");
   assert.equal(spaceMenuRows(spacesNow, []), 2);
   assert.equal(spaceMenuRows(spacesNow, list), 3);
   assert.equal(spaceMenuRows([{ id: "s9" }], list), 1);
@@ -1455,7 +1455,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
   const {
     ARCHIVE_DAYS, DAY_MS, RETRY_MS, archiveList, archivedIds, daysLeft,
     loadArchive, persistArchive, planArchive, planRestore, planSweep, withArchived,
-  } = await import("../mods/office/archive.js");
+  } = await import("../mods/office/src/archive.js");
   const deadlineOf = (at) => at + ARCHIVE_DAYS * DAY_MS;
 
   // Picker writes shared state. The floor tick persists it. A restart is a
@@ -1774,7 +1774,7 @@ import("../mods/office/people.js").then(({ withShells }) => {
 // every shipped theme is well-formed with its pictures in place.
 {
   const fs = await import("node:fs");
-  const T = await import("../mods/office/theme.js");
+  const T = await import("../mods/office/src/theme.js");
   const bad = T.cleanTheme({ name: "  Odd  ", colors: { ink: "#abc", floor: "#112233", nope: "#000000", desk: 7 }, status: { working: "#00ff00", x: "#fff" }, assets: ["couch", "../x", "*-sit"] }, "odd", "office-themes/odd");
   assert.equal(bad.name, "Odd");
   assert.deepEqual(bad.c, { floor: "#112233" });
@@ -1947,7 +1947,7 @@ console.log("themes ok");
 // on a count we do not have. The second press (exitCommit) may run a fresh
 // plan only when it is no more destructive than the one the confirm showed.
 {
-  const { exitPlan, exitCommit } = await import("../mods/office/exit.js");
+  const { exitPlan, exitCommit } = await import("../mods/office/src/exit.js");
   const spacesNow = [
     { id: "s1", name: "work", tabs: [{ id: "t1", panes: 2 }] },
     { id: "s2", name: "solo", tabs: [{ id: "t2", panes: 1 }] },
@@ -2005,7 +2005,7 @@ console.log("exit ok");
 
 // Access: the folder Herdr's Files panel shows, and what reading it said.
 {
-  const { panelFolder, readVerdict } = await import("../mods/office/access.js");
+  const { panelFolder, readVerdict } = await import("../mods/office/src/access.js");
   const spacesNow = [{ id: "s1", active: true, folder: "/home/you", machine: null }, { id: "s2", active: false, folder: "/x", machine: "box" }];
   const panesNow = [{ pane: "p1", cwd: "/home/you/Desktop/repo" }, { pane: "p2", cwd: null }];
   // The focused pane's folder first, then the focused terminal's, then the space's.
@@ -2025,7 +2025,7 @@ console.log("exit ok");
 
 // Threads: conversations between agents kept in shared documents.
 {
-  const T = await import("../mods/office/threads.js");
+  const T = await import("../mods/office/src/threads.js");
   const t = T.makeThread({ id: "th-1", topic: "Fix it", from: "lead", members: ["fix", "lead", ""], at: 1 });
   assert.deepEqual(t.members, ["lead", "fix"], "members: sender first, no repeats or blanks");
   assert.equal(T.threadState(t), "open");
@@ -2270,7 +2270,7 @@ console.log("exit ok");
   assert.deepEqual(dt("t6", "@all stand up", []), ["t7", "t8", "t9"], "the owner's @all skips the owner");
   assert.deepEqual(dt("t7", "@alligator hi", ["t8"]), ["t6", "t8"], "@alligator is not @all");
   {
-    const { splitLinks, openableUrl, openCommand } = await import("../mods/office/links.js");
+    const { splitLinks, openableUrl, openCommand } = await import("../mods/office/src/links.js");
     const urls = (t) => splitLinks(t).filter((p) => p.url).map((p) => p.url);
     assert.deepEqual(urls("see https://example.com/a, then http://x.org/b."), ["https://example.com/a", "http://x.org/b"], "trailing . , are left out");
     assert.deepEqual(urls("(https://example.com/x) and https://en.wikipedia.org/wiki/Foo_(bar);"), ["https://example.com/x", "https://en.wikipedia.org/wiki/Foo_(bar)"], "an unbalanced ) is left out, a balanced one stays");
@@ -2284,7 +2284,7 @@ console.log("exit ok");
     assert.equal(openCommand("javascript:alert(1)", "macos"), null);
   }
   {
-    const { shownThread } = await import("../mods/office/pick.js");
+    const { shownThread } = await import("../mods/office/src/pick.js");
     const list = [{ id: "th-new" }, { id: "th-a" }, { id: "th-b" }];
     assert.equal(shownThread(list, { docked: true, dockedOn: "th-a", chosen: "th-b" }).id, "th-a", "the dock acts on the thread it shows, not the window's pick");
     assert.equal(shownThread(list, { docked: false, dockedOn: "th-a", chosen: "th-b" }).id, "th-b", "the window acts on its own pick");
@@ -2328,7 +2328,7 @@ console.log("exit ok");
   const rec = T.makeThread({ id: "th-x", topic: "th-x", from: T.recreatedOwner("t38", "t6"), members: ["t38"] });
   assert.deepEqual([rec.from, rec.members], ["t6", ["t6", "t38"]], "recreated: parent owns, helper is a member");
   {
-    const { workingMembers, workingLabel } = await import("../mods/office/working.js");
+    const { workingMembers, workingLabel } = await import("../mods/office/src/working.js");
     const th = { id: "th-w", from: "t6", members: ["t6", "t7", "t8", "t9"], messages: [{ from: "t6", kind: "ask", text: "go", at: 10000 }] };
     const st = { t7: { status: "working", since: 10500 }, t8: { status: "working", since: 2000 }, t9: { status: "idle", since: 10500 }, t6: { status: "working", since: 10500 } };
     const look = (a) => st[a] || null;
@@ -2349,7 +2349,7 @@ console.log("exit ok");
     assert.equal(workingLabel(["Bo", "mentions", "Fen", "Gus"]), "Bo, mentions and 2 others are working");
   }
   {
-    const { defaultMachine, newSpaceArgs } = await import("../mods/office/spaces-machine.js");
+    const { defaultMachine, newSpaceArgs } = await import("../mods/office/src/spaces-machine.js");
     const two = [{ name: null, ready: true }, { name: "studio", ready: true }, { name: "lab", ready: false }];
     assert.equal(defaultMachine(two, "studio"), "studio", "starts on the shown space's machine");
     assert.equal(defaultMachine(two, null), null, "this computer when the shown space is here");
@@ -2363,8 +2363,8 @@ console.log("exit ok");
     assert.deepEqual(newSpaceArgs({ name: undefined, machine: undefined, folder: null }), { machine: "" });
   }
   {
-    const R = await import("../mods/office/roomsize.js");
-    const { layoutFloor } = await import("../mods/office/place.js");
+    const R = await import("../mods/office/src/roomsize.js");
+    const { layoutFloor } = await import("../mods/office/src/place.js");
     // rowWidths: nothing stored is the default split; stored shares fill the row; the minimum holds.
     assert.deepEqual(R.rowWidths(1000, [600, 400], [null, null], 224), [600, 400], "nothing stored: the default split");
     assert.deepEqual(R.rowWidths(1000, [600, 400], [0.25, 0.75], 224), [250, 750], "stored shares fill the row");
@@ -2423,7 +2423,7 @@ console.log("exit ok");
     assert.deepEqual(R.dragRoomEdge([500, 500], 0, -900, [440, 224]), [440, 560]);
     assert.deepEqual(R.dragRoomEdge([500, 500], 0, 900, [440, 224]), [776, 224]);
     {
-      const { BRIDGE_MIN_W } = await import("../mods/office/place.js");
+      const { BRIDGE_MIN_W } = await import("../mods/office/src/place.js");
       const four = [{ id: "s1", name: "one", tint: null, people: [person("a1"), person("a2"), person("a3"), person("a4")] }, { id: "s2", name: "two", tint: null, people: [person("b1")] }];
       const br = layoutFloor({ width: 1400, height: 700, groups: four, arrange: "bridge", roomShares: { s1: 0.05, s2: 0.95 } });
       const r1 = br.rugs.find((r) => r.id === "s1");
@@ -2440,7 +2440,7 @@ console.log("exit ok");
 // Edge drags (lounge edge, room edges): a drag always ends, wherever the
 // button comes up, and one drag never leaves state behind for the next.
 {
-  const E = await import("../mods/office/edgedrag.js");
+  const E = await import("../mods/office/src/edgedrag.js");
   const fs = await import("node:fs");
   const down = (x, clicks = 1) => ({ position: { x, y: 10 }, click_count: clicks, button: "left" });
   const held = (x) => ({ position: { x, y: 10 }, pressed_button: "left" });
@@ -2496,7 +2496,7 @@ console.log("exit ok");
 
   // The floor wiring: edge grips must not stop the press (Herdr's layout sees
   // it as it sees any press on a desk), and the drag ends from the window.
-  const draw = fs.readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  const draw = fs.readFileSync(new URL("../mods/office/src/draw.js", import.meta.url), "utf8");
   for (const marker of ['id("lounge-grip")', "id(`room-grip-"]) {
     const at = draw.indexOf(marker);
     assert.ok(at > 0, `${marker} is drawn`);
@@ -2510,7 +2510,7 @@ console.log("exit ok");
 }
 
 {
-  const { demoStep, parseStepCommand, DEMO_STEP_COUNT } = await import("../mods/office/demo-steps.js");
+  const { demoStep, parseStepCommand, DEMO_STEP_COUNT } = await import("../mods/office/src/demo-steps.js");
   assert.equal(demoStep(-1), null);
   assert.equal(demoStep(DEMO_STEP_COUNT), null);
   assert.equal(demoStep("1"), null, "only whole numbers are steps");
@@ -2538,7 +2538,7 @@ console.log("exit ok");
 // Threads window resize from any side: the opposite sides stay put, the size
 // is clamped, and only left/top handles move the top-left.
 {
-  const { sizedFrom, THREADS_MIN, THREADS_MAX } = await import("../mods/office/winsize.js");
+  const { sizedFrom, THREADS_MIN, THREADS_MAX } = await import("../mods/office/src/winsize.js");
   const s = (dir) => ({ dir, w: 1000, h: 620, ox: 100, oy: 50 });
   assert.deepEqual(sizedFrom(s("br"), 40, 30), { w: 1040, h: 650, x: 100, y: 50 });
   assert.deepEqual(sizedFrom(s("r"), 40, 30), { w: 1040, h: 620, x: 100, y: 50 });
@@ -2556,7 +2556,7 @@ console.log("exit ok");
   assert.equal(big.h, THREADS_MAX.h);
   assert.equal(big.y + big.h, 50 + 620);
   // The Agent Graph window resizes the same way, within its own limits.
-  const { clampGraph, GRAPH_MIN, GRAPH_MAX, GRAPH_DEFAULT } = await import("../mods/office/winsize.js");
+  const { clampGraph, GRAPH_MIN, GRAPH_MAX, GRAPH_DEFAULT } = await import("../mods/office/src/winsize.js");
   assert.deepEqual(clampGraph(undefined, undefined), GRAPH_DEFAULT);
   const gs = (dir) => ({ dir, w: 1200, h: 760, ox: 100, oy: 50 });
   assert.deepEqual(sizedFrom(gs("br"), 40, 30, clampGraph), { w: 1240, h: 790, x: 100, y: 50 });
@@ -2621,7 +2621,7 @@ console.log("exit ok");
 
 // Hire's install help: a checked page per known agent, else a web search; only https.
 {
-  const { installHelp, runLine } = await import("../mods/office/installs.js");
+  const { installHelp, runLine } = await import("../mods/office/src/installs.js");
   assert.deepEqual(installHelp({ key: "codex", name: "Codex" }), { url: "https://github.com/openai/codex", page: true });
   const odd = installHelp({ key: "pig", name: "PiG" });
   assert.equal(odd.page, false);
@@ -2630,15 +2630,15 @@ console.log("exit ok");
   assert.equal(runLine({ run: ["codex", "--no-daemon"] }), "codex --no-daemon");
   assert.equal(runLine({}), "");
   assert.equal(runLine({ run: ["agent", "--prompt", "be brief", "it's"] }), "agent --prompt 'be brief' 'it'\\''s'");
-  const { agentId } = await import("../mods/office/installs.js");
+  const { agentId } = await import("../mods/office/src/installs.js");
   assert.equal(agentId({ key: "codex", name: "Codex" }), "codex");
   assert.equal(agentId({ name: "Mystery" }), "Mystery", "no key: the name");
 }
 
 // Labels: several per agent, saved as office.labels, and the filter's #words.
 {
-  const L = await import("../mods/office/labels.js");
-  const { matches } = await import("../mods/office/filter.js");
+  const L = await import("../mods/office/src/labels.js");
+  const { matches } = await import("../mods/office/src/filter.js");
   // Only letters, numbers, - and _; commas split several; a leading # is fine.
   assert.deepEqual(L.parseLabels("auth, #UI_2 ,side-project"), { labels: ["auth", "UI_2", "side-project"], bad: [] });
   assert.deepEqual(L.parseLabels("side project, ok, a.b, naïve"), { labels: ["ok"], bad: ["side project", "a.b", "naïve"] });
@@ -2684,7 +2684,7 @@ console.log("exit ok");
 
 // Pan and zoom for the Agent Graph (panzoom.js).
 {
-  const P = await import("../mods/office/panzoom.js");
+  const P = await import("../mods/office/src/panzoom.js");
   const size = { w: 2000, h: 1000 };
   const box = { w: 800, h: 500 };
   assert.equal(P.clampZoom(5), P.ZOOM_MAX);
@@ -2756,7 +2756,7 @@ console.log("exit ok");
 
 // Workspace settings: where new hires start (startpath.js).
 {
-  const S = await import("../mods/office/startpath.js");
+  const S = await import("../mods/office/src/startpath.js");
   const H = "/Users/you";
   // parseStartPath
   assert.deepEqual(S.parseStartPath("", H), { empty: true });
@@ -2855,7 +2855,7 @@ console.log("exit ok");
 // Schedules (schedule.js): presets, cron, next runs, DST, words, the doc and
 // the delivery state machine. Local time is set per block with TZ and put back.
 {
-  const S = await import("../mods/office/schedule.js");
+  const S = await import("../mods/office/src/schedule.js");
   const oldTZ = process.env.TZ;
   const inTZ = (tz, fn) => { process.env.TZ = tz; try { fn(); } finally { if (oldTZ === undefined) delete process.env.TZ; else process.env.TZ = oldTZ; } };
   const at = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -3099,7 +3099,7 @@ console.log("exit ok");
 // argv, and the OSC 7577 report the wrapper prints, checked against an
 // independent encoder of the protocol (mac = sha256 of "<body>:<token>").
 {
-  const R = await import("../mods/office/resume.js");
+  const R = await import("../mods/office/src/resume.js");
   const home = "/home/x/.config/herdr-app";
   const wrapper = `${home}/mods/office/claude-resume`;
   assert.equal(R.resumePath(home + "/"), wrapper);
@@ -3246,7 +3246,7 @@ console.log("exit ok");
 // draw.js permMarks): no + for Hire and no ⇄ for Talk, whatever the
 // switches; " ?" only when its labels give it more than the card set.
 {
-  const { nameMark, HIRE, TALK } = await import("../mods/office/permissions.js");
+  const { nameMark, HIRE, TALK } = await import("../mods/office/src/permissions.js");
   const fsm = await import("node:fs");
   for (const hire of HIRE) for (const talk of TALK) for (const outside of [[], ["hire: helpers"], undefined, null]) {
     const mark = nameMark(outside, { hire, talk, max: 3 });
@@ -3254,7 +3254,7 @@ console.log("exit ok");
     assert.equal(mark.includes("⇄"), false, `no ⇄ for ${hire}/${talk}`);
     assert.equal(mark, Array.isArray(outside) && outside.length ? " ?" : "");
   }
-  const draw = fsm.readFileSync(new URL("../mods/office/draw.js", import.meta.url), "utf8");
+  const draw = fsm.readFileSync(new URL("../mods/office/src/draw.js", import.meta.url), "utf8");
   const body = draw.slice(draw.indexOf("function permMarks("), draw.indexOf("function nameTag("));
   assert.ok(body.includes("nameMark("), "permMarks uses nameMark");
   assert.equal(/" \+"|" ⇄"|"⇄"/.test(body), false, "permMarks adds no hire or talk mark");
@@ -3264,7 +3264,7 @@ console.log("exit ok");
 // Office tools on another machine (remote.js): finding Node.js there, and what
 // the floor, the card and the Hire screen say when it is missing or too old.
 {
-  const RM = await import("../mods/office/remote.js");
+  const RM = await import("../mods/office/src/remote.js");
   const fs = await import("node:fs");
   const os = await import("node:os");
   const path = await import("node:path");
@@ -3407,7 +3407,7 @@ console.log("exit ok");
 // load, written with hc file write --on (a stand-in here), then a stable
 // launcher that runs the version "current" names, with the node the office found.
 {
-  const RM = await import("../mods/office/remote.js");
+  const RM = await import("../mods/office/src/remote.js");
   const fs = await import("node:fs");
   const os = await import("node:os");
   const path = await import("node:path");
@@ -3489,7 +3489,7 @@ mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
 // Threads kept on another machine (threads.js): its addresses and this computer's,
 // which machine a new thread goes on, and what this computer passes on.
 {
-  const T = await import("../mods/office/threads.js");
+  const T = await import("../mods/office/src/threads.js");
   const stored = { id: "th-a1", topic: "Port", from: "office:t5", members: ["office:t5", "t1", "t2", "you", "docs"], names: { t1: { name: "bo" }, "office:t5": { name: "ada" } }, created: 1, messages: [{ from: "t1", kind: "note", text: "hi", at: 1 }, { from: "you", kind: "note", text: "x", at: 2 }] };
   const view = T.viewThread("studio", stored);
   assert.equal(view.from, "t5");

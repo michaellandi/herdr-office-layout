@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fakeCore, say, threadValue, LAUNCHER, SAY } from "./fixtures.mjs";
-import { steeringText, skillMarkdown, SKILL_NAME } from "../../../mods/office/steering.js";
+import { steeringText, skillMarkdown, SKILL_NAME } from "../../../mods/office/src/steering.js";
 
 const cores = [];
 const core = (o) => { const c = fakeCore(o); cores.push(c); return c; };

@@ -79,7 +79,7 @@ Before you commit, look through your diff for absolute home paths other than `/U
    ```js
    import { test } from "node:test";
    import assert from "node:assert/strict";
-   import { matches } from "../../../mods/office/filter.js";
+   import { matches } from "../../../mods/office/src/filter.js";
 
    test("the filter matches a cast name", () => {
      assert.equal(matches({ name: "Ada" }, "ad"), true);

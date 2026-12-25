@@ -2,8 +2,8 @@
 // mentions, Talk, who a message reaches). No hc, no files.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import * as T from "../../../mods/office/threads.js";
-import { DOC_NAME } from "../../../mods/office/settingsdoc.js";
+import * as T from "../../../mods/office/src/threads.js";
+import { DOC_NAME } from "../../../mods/office/src/settingsdoc.js";
 
 const thread = (over = {}) => ({ id: "th-test0001", topic: "Port the parser", from: "t1", members: ["t1", "t2"], created: 100, messages: [], ...over });
 

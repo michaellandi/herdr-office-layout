@@ -4,9 +4,9 @@
 // the summary-aware helpers in threads.js and working.js, and the index stamps.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import * as S from "../../../mods/office/threadsum.js";
-import * as T from "../../../mods/office/threads.js";
-import { workingMembers } from "../../../mods/office/working.js";
+import * as S from "../../../mods/office/src/threadsum.js";
+import * as T from "../../../mods/office/src/threads.js";
+import { workingMembers } from "../../../mods/office/src/working.js";
 
 const msg = (i, over = {}) => ({ from: i % 2 ? "t2" : "t1", kind: "note", text: `message ${i}`, at: 1000 + i, ...over });
 const thread = (n = 3, over = {}) => ({ id: "th-test0001", topic: "Port the parser", from: "t1", members: ["t1", "t2"], created: 900, messages: Array.from({ length: n }, (_, i) => msg(i)), ...over });

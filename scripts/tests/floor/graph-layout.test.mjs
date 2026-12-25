@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildForest, layoutForest, capNodes, budgetWords, talkEdges, fixedCols, machineOf, MAX_NODES, GRAPH,
-} from "../../../mods/office/graph-layout.js";
-import { DEPTH_CAP } from "../../../mods/office/subtree.js";
+} from "../../../mods/office/src/graph-layout.js";
+import { DEPTH_CAP } from "../../../mods/office/src/subtree.js";
 import { term as T, deskNode as D, overlapping } from "./fixtures.mjs";
 
 const graph = (args, opts) => layoutForest(buildForest(args), opts);

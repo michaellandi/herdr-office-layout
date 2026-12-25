@@ -5,9 +5,9 @@
 // Every name and message is invented.
 import { test, describe, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import * as S from "../../../mods/office/threadstore.js";
-import * as T from "../../../mods/office/threads.js";
-import { DOC_NAME } from "../../../mods/office/settingsdoc.js";
+import * as S from "../../../mods/office/src/threadstore.js";
+import * as T from "../../../mods/office/src/threads.js";
+import { DOC_NAME } from "../../../mods/office/src/settingsdoc.js";
 import { fakeCore, inProcess, use, say, TERMINALS } from "./fixtures.mjs";
 
 inProcess();

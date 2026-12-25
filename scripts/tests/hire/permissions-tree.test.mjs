@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import * as P from "../../../mods/office/permissions.js";
-import { DEPTH_CAP } from "../../../mods/office/subtree.js";
+import * as P from "../../../mods/office/src/permissions.js";
+import { DEPTH_CAP } from "../../../mods/office/src/subtree.js";
 import { useSettings, noSettings, term, chain, fan, L } from "./fixtures.mjs";
 
 beforeEach(() => noSettings());

@@ -1,7 +1,7 @@
 // idle.js: which direct helpers are free for a new job, and which one the nudge names.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isFree, freeHelpers, statusWord, idleFor, HIRE_GRACE_MS } from "../../../mods/office/subtree.js";
+import { isFree, freeHelpers, statusWord, idleFor, HIRE_GRACE_MS } from "../../../mods/office/src/subtree.js";
 
 const NOW = 10 * 60 * 60 * 1000;
 const t = (address, o = {}) => ({ address, parent: "t1", state: "live", created_ms: NOW - 3600e3, status: "done", status_ms: NOW - 60e3, ...o });

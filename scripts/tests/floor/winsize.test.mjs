@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   THREADS_MIN, THREADS_MAX, THREADS_DEFAULT, clampThreads, GRAPH_MIN, GRAPH_MAX, GRAPH_DEFAULT, clampGraph, sizedFrom,
-} from "../../../mods/office/winsize.js";
+} from "../../../mods/office/src/winsize.js";
 
 test("limits and defaults sit inside each other", () => {
   for (const [min, def, max] of [[THREADS_MIN, THREADS_DEFAULT, THREADS_MAX], [GRAPH_MIN, GRAPH_DEFAULT, GRAPH_MAX]]) {

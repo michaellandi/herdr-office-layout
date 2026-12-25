@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanSpec, nextRun, nextRuns, describeSpec, specFromForm, formFromSpec, clock, whenWords,
   resultWords, nextWords, KINDS, KIND_WORDS, EVERY_MIN, EVERY_MAX, DAYS,
-} from "../../../mods/office/schedule.js";
+} from "../../../mods/office/src/schedule.js";
 import { withTZ, iso, MIN, HOUR, DAY, sched } from "./fixtures.mjs";
 
 test("KINDS and KIND_WORDS agree", () => {

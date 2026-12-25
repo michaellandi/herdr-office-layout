@@ -4,7 +4,7 @@ import {
   cleanTheme, registerThemes, themeIds, themeSpec, themeLabel, hasTheme, fromApp, applyTheme, C, STATUS, COLOR_KEYS, STATUS_KEYS,
   roleArt, isFlat, labelFor, threadsFrame, aftOn, servesNow, propsOn, arrangement, arcDepthNow, hasArt, roomColor, rugFill, art,
   statusOf, clockStatus, officeStatus,
-} from "../../../mods/office/theme.js";
+} from "../../../mods/office/src/theme.js";
 
 const DARK = { ...C };
 const DARK_STATUS = Object.fromEntries(STATUS_KEYS.map((k) => [k, STATUS[k].fg]));

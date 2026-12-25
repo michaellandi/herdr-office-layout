@@ -6,8 +6,8 @@
 
 import { spawnSync } from "node:child_process";
 import { HC } from "./office-core.mjs";
-import { briefTarget, BRIEF_WAIT_MS } from "../brief.js";
-import { deliver } from "../send.js";
+import { briefTarget, BRIEF_WAIT_MS } from "../src/brief.js";
+import { deliver } from "../src/send.js";
 
 const address = process.argv[2];
 const task = process.env.OFFICE_HIRE_TASK || "";

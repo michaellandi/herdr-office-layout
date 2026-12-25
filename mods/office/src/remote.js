@@ -32,8 +32,8 @@ export const RETRY_MS = 2 * 60 * 1000;
 // package.json (ES modules). Kept in step with their imports by check-logic.
 export const REMOTE_FILES = [
   "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs",
-  "threads.js", "threadstore.js", "steering.js", "settingsdoc.js", "permissions.js", "subtree.js", "startpath.js", "hire.js", "mcp.js", "resume.js",
-  "brief.js", "send.js", "helperorder.js", "theme.js", "claude-resume", "mod.json", "package.json",
+  "src/threads.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
+  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "mod.json", "package.json",
 ];
 
 // The storage format the copy writes threads in. 2: archive pages

@@ -3,8 +3,8 @@
 // and characters (text.js foldLines). Pure; made-up text.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { sizedChunk, capWindow, drawCost, DRAW_BUDGET, DRAW_MAX, BUBBLE_COST, MESSAGE_WINDOW } from "../../../mods/office/working.js";
-import { foldLines, CHARS_SHOWN } from "../../../mods/office/text.js";
+import { sizedChunk, capWindow, drawCost, DRAW_BUDGET, DRAW_MAX, BUBBLE_COST, MESSAGE_WINDOW } from "../../../mods/office/src/working.js";
+import { foldLines, CHARS_SHOWN } from "../../../mods/office/src/text.js";
 
 const msgs = (n, size) => Array.from({ length: n }, (_, i) => ({ text: "x".repeat(size), at: i }));
 

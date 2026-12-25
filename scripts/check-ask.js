@@ -1,12 +1,12 @@
 // Ported from herdr-office test/summary.test.mjs (MIT): the same screens, against
-// mods/office/ask.js, so the floor answers prompts exactly the way the TUI does.
+// mods/office/src/ask.js, so the floor answers prompts exactly the way the TUI does.
 // Reading an agent's screen. approvalChoice decides which keys get sent to a
 // real agent when the user presses `y`, so being wrong here is not a rendering
 // glitch: it answers a prompt the user never read. The screens below are the
 // shapes the agents named in docs/design.md actually draw.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOutput, findAsk, bubbleText, approvalChoice, cursorMenu, alwaysOption, lastSaid, readAsk } from '../mods/office/ask.js';
+import { cleanOutput, findAsk, bubbleText, approvalChoice, cursorMenu, alwaysOption, lastSaid, readAsk } from '../mods/office/src/ask.js';
 
 const screen = (s) => cleanOutput(s.trimEnd());
 

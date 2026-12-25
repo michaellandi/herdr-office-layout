@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import * as P from "../../../mods/office/permissions.js";
+import * as P from "../../../mods/office/src/permissions.js";
 import { useSettings, noSettings, term, L } from "./fixtures.mjs";
 
 beforeEach(() => noSettings());

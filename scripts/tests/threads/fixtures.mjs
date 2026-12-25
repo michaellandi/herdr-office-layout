@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { settingsValue } from "../../../mods/office/settingsdoc.js";
+import { settingsValue } from "../../../mods/office/src/settingsdoc.js";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 export const MOD = here("../../../mods/office/");

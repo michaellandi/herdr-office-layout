@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   cleanPrompt, cleanSchedule, cleanSchedules, closedSince, foreignVersion, newScheduleId, withSchedule, withoutSchedule,
   toggled, pausedAll, runNow, markFailed, waitingCount, SCHEDULES_V, LIST_MAX, PROMPT_MAX, GRACE_MS, SCHEDULES_DOC,
-} from "../../../mods/office/schedule.js";
+} from "../../../mods/office/src/schedule.js";
 import { sched, doc, iso, MIN, HOUR } from "./fixtures.mjs";
 
 const NOW = iso("2025-06-11T10:00:00Z");

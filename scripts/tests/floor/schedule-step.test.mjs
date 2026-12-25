@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stepSchedules, resolveTarget, isIdle, cleanSchedules, GRACE_MS } from "../../../mods/office/schedule.js";
+import { stepSchedules, resolveTarget, isIdle, cleanSchedules, GRACE_MS } from "../../../mods/office/src/schedule.js";
 import { sched, doc, desk, iso, MIN, HOUR } from "./fixtures.mjs";
 
 const T0 = iso("2025-06-11T10:00:00Z");

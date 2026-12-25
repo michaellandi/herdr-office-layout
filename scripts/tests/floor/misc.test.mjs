@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { lookSuffix, tokenId } from "../../../mods/office/lookkey.js";
-import { DEMO_STEP_COUNT, demoStep, parseStepCommand } from "../../../mods/office/demo-steps.js";
+import { lookSuffix, tokenId } from "../../../mods/office/src/lookkey.js";
+import { DEMO_STEP_COUNT, demoStep, parseStepCommand } from "../../../mods/office/src/demo-steps.js";
 
 // view.js imports Herdr's own "herdr" module, which only exists inside the app.
 // A tiny resolver stands in for it: shared(name) reads globalThis.__sharedDocs.
@@ -14,7 +14,7 @@ export async function resolve(specifier, context, next) {
   return next(specifier, context);
 }`),
 );
-const { VIEW_DOC, viewNow } = await import("../../../mods/office/view.js");
+const { VIEW_DOC, viewNow } = await import("../../../mods/office/src/view.js");
 
 test("lookSuffix: a dash and the theme id, safe for an element name", () => {
   assert.equal(lookSuffix("dark"), "-dark");

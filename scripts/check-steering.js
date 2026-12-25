@@ -1,4 +1,4 @@
-// Threads steering (mods/office/steering.js) and the office-say commands that
+// Threads steering (mods/office/src/steering.js) and the office-say commands that
 // carry it: the first-contact brief, check, the sender rule and the skill
 // installer. office-say runs for real against a stand-in for hc that keeps
 // documents, labels and sends in a JSON file, so no Herdr is needed.
@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import {
   THREADS_STEERING, steeringText, skillMarkdown, skillPlan, healthLabel, threadsHealth, needsSteering, sayPath,
   SKILL_NAME, SKILL_DESCRIPTION, THREADS_LABEL, BRIEFED_LABEL,
-} from "../mods/office/steering.js";
-import { briefText } from "../mods/office/brief.js";
+} from "../mods/office/src/steering.js";
+import { briefText } from "../mods/office/src/brief.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -39,8 +39,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 // The MCP server's instructions: the same pieces as the brief, with the tools in place of office-say.
 {
-  const { mcpInstructions, MCP_THREADS, MCP_HELPERS, HELPERS_STEERING } = await import("../mods/office/steering.js");
-  const { HELPERS_BRIEF } = await import("../mods/office/brief.js");
+  const { mcpInstructions, MCP_THREADS, MCP_HELPERS, HELPERS_STEERING } = await import("../mods/office/src/steering.js");
+  const { HELPERS_BRIEF } = await import("../mods/office/src/brief.js");
   const text = mcpInstructions();
   // Kiro drops anything past 2048 without a word; keep a margin so a small edit cannot cross it.
   assert.ok(text.length <= 2000, `instructions are ${text.length} characters; Kiro keeps 2048, and these keep a margin under 2000`);
@@ -53,7 +53,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(text.includes("Never have a helper report with hc send"), "helpers report in Threads, not hc send");
   assert.ok(THREADS_STEERING.some((l) => l.startsWith("A message reaches the thread's owner and whoever you @name; @all reaches every member.")), "the shared reach line");
   // One report thread per coordinator: the instructions, the brief and the skill say so.
-  const { REPORT_LINE, reportThreadLine } = await import("../mods/office/steering.js");
+  const { REPORT_LINE, reportThreadLine } = await import("../mods/office/src/steering.js");
   assert.ok(text.includes(REPORT_LINE) && /a tool given no id uses it/i.test(text), "instructions: post in your report thread");
   assert.ok(THREADS_STEERING.some((l) => /report thread/.test(l) && /one team thread/.test(l)), "brief and skill: the report thread");
   assert.ok(/one team thread for all your helpers/.test(HELPERS_STEERING.join(" ")), "brief Helpers: one team thread");
@@ -68,8 +68,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   assert.ok(/hc send only when Threads are not available/.test(HELPERS_STEERING.join(" ")), "hc send only as a last resort");
   // A graph, not a flat hierarchy: any agent may hire, one budget, a depth cap, sub-teams with team: true,
   // the cost of a wide team, and a soft number for when to go deeper (guidance, never a limit).
-  const { DEPTH_CAP } = await import("../mods/office/subtree.js");
-  const { DEPTH_LINE } = await import("../mods/office/steering.js");
+  const { DEPTH_CAP } = await import("../mods/office/src/subtree.js");
+  const { DEPTH_LINE } = await import("../mods/office/src/steering.js");
   assert.ok(/Any agent with Hire on may hire/.test(text), "helpers may coordinate");
   assert.ok(/one budget covers the whole tree/.test(text) && text.includes(`depth is capped at ${DEPTH_CAP}`), "the budget and the depth cap");
   assert.ok(/Every direct helper's asks and results reach you, so a wide team means more messages/.test(text), "the cost of a wide team");
@@ -93,14 +93,14 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   // thread_new's first message goes to `to`: real information, kept.
   assert.ok(text.includes("thread_new starts one you own (its text goes to `to`)"));
   // The hire-time nudge: one threshold constant, the text names the count, reuse and team: true; advisory words only.
-  const { WIDE_TEAM, wideNote } = await import("../mods/office/steering.js");
+  const { WIDE_TEAM, wideNote } = await import("../mods/office/src/steering.js");
   assert.equal(WIDE_TEAM, 6);
   assert.equal(wideNote(6), "You now have 6 direct helpers. For the next job, reuse an idle one (helper_list) or hire it with team: true so it runs that part as its own team.");
   assert.match(wideNote(7, { mcp: false }), /^You now have 7 direct helpers\. For the next job, reuse an idle one, or give it to one helper that runs it as its own team/);
   assert.doesNotMatch(wideNote(7, { mcp: false }), /helper_list|team: true/, "the typed one names no tool it may not have");
   for (const t of [wideNote(9), wideNote(9, { mcp: false })]) assert.ok(!/\bmax\b|maximum|at most|never more than|no more than|limit|refus|must|cannot/i.test(t), `reads as a limit: ${t}`);
   // Never get a helper past an approval: the instructions and the brief's Helpers lines say so.
-  const { APPROVAL_LINE } = await import("../mods/office/steering.js");
+  const { APPROVAL_LINE } = await import("../mods/office/src/steering.js");
   assert.equal(APPROVAL_LINE, "Never answer a helper's approval or permission prompts, or type into its terminal to get past one; the person approves. If a helper is stuck on one, say so in its thread.");
   assert.ok(text.includes(APPROVAL_LINE) && HELPERS_STEERING.includes(APPROVAL_LINE), "in the instructions and the brief");
   assert.ok(!/status only if/.test(text) && !THREADS_STEERING.some((l) => /status only if/.test(l)), "status is posted freely");

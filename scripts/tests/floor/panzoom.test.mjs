@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ZOOM_MIN, ZOOM_MAX, KEEP, FIT_PAD, VIEWS_VERSION, clampZoom, stepZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView,
   pressPan, movePan, keptViews, withKeptView, cleanView,
-} from "../../../mods/office/panzoom.js";
+} from "../../../mods/office/src/panzoom.js";
 
 const SIZE = { w: 1000, h: 600 };
 const BOX = { w: 800, h: 500 };

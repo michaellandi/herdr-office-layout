@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
   viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
-} from "../threads.js";
-import { makeStore, isPageDoc } from "../threadstore.js";
-import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "../steering.js";
-import { SETTINGS_DOC, DOC_NAME, fromSettings } from "../settingsdoc.js";
+} from "../src/threads.js";
+import { makeStore, isPageDoc } from "../src/threadstore.js";
+import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "../src/steering.js";
+import { SETTINGS_DOC, DOC_NAME, fromSettings } from "../src/settingsdoc.js";
 
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
 

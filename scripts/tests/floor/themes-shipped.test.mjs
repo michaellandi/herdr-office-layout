@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanTheme, COLOR_KEYS, STATUS_KEYS, SERVES, registerThemes, applyTheme, C, STATUS, themeIds, hasArt, art } from "../../../mods/office/theme.js";
+import { cleanTheme, COLOR_KEYS, STATUS_KEYS, SERVES, registerThemes, applyTheme, C, STATUS, themeIds, hasArt, art } from "../../../mods/office/src/theme.js";
 import { CAST_IDS, POSES } from "./fixtures.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "mods", "office", "themes");

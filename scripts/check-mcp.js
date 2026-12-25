@@ -8,10 +8,10 @@ import { mkdtempSync, mkdirSync, chmodSync, readFileSync, writeFileSync, existsS
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
-import { mcpInstructions } from '../mods/office/steering.js';
-import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/permissions.js';
-import { hirePlan } from '../mods/office/hire.js';
-import { settingsValue, machineSettings, DOC_NAME } from '../mods/office/settingsdoc.js';
+import { mcpInstructions } from '../mods/office/src/steering.js';
+import { effectiveAll, treeBudget, setLimitSource } from '../mods/office/src/permissions.js';
+import { hirePlan } from '../mods/office/src/hire.js';
+import { settingsValue, machineSettings, DOC_NAME } from '../mods/office/src/settingsdoc.js';
 
 // office.settings as the floor writes it (mirrorSettings), from the shared values it would read.
 const settingsDoc = (shared, grants) => ({ value: settingsValue((n) => shared[n], grants), version: 1 });

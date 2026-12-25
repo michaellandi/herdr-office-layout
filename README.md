@@ -78,7 +78,7 @@ More in [docs/details.md](docs/details.md#hiring-and-helper-trees).
 
 The header's **Graph** button swaps the floor for every live agent drawn as a tree, left to right: a desk at the left, its helpers in a grid beside it (a few columns, not one long one), theirs hanging below them, desks side by side and grouped by machine and space. Each agent is a capsule with its status and how long, joined to its desk by a comb of lines with a stub in its status colour, and helpers over budget or started against the rules are tagged. A rail at the top lists what needs you (click a chip to go there), and each desk has a strip of status dots and counts. Click a helper for its window, a desk to focus it (double-click for its card), fold a subtree with its chevron, drag and scroll to move, zoom with the slider, Cmd and the wheel or a pinch, and **Fit** to see everything. The same button, now reading **Office**, brings the floor back, and the pop-out moves the graph into a window.
 
-![The Graph view in the floor's place: three desks on two machines, each a capsule at the left with its helpers in columns to the right, joined by curves in each helper's status colour; two helpers under Ada are marked over budget, and the helpers on the studio machine are marked not allowed](docs/agent-graph/graph.png)
+![The Graph view in the floor's place: a needs-you rail at the top, then two desks under "This computer" (Ada's tree with helpers coder, tests and lint, and the planner's research helpers, both on the harbor desk; Cass alone on lighthouse), each agent a capsule joined to its parent by a comb of lines in its status colour](docs/agent-graph/graph.png)
 
 More in [docs/details.md](docs/details.md#agent-graph).
 
@@ -137,7 +137,7 @@ A theme can change colours, backgrounds, desks, monitors, people, furniture, roo
 | --- | --- | --- |
 | ![Starship with Threads open](docs/themes/starship-threads.png) **Starship** | ![Cyberpunk with Threads open](docs/themes/cyberpunk-threads.png) **Cyberpunk** | ![Retro terminal with Threads open](docs/themes/retro-threads.png) **Retro terminal** |
 
-![The Graph view in the Cyberpunk theme: the same left-to-right capsules in neon boxes, with the over budget and not allowed tags](docs/agent-graph/graph-cyberpunk.png)
+![The Graph view in the Cyberpunk theme: the same capsules and comb of lines in neon boxes](docs/agent-graph/graph-cyberpunk.png)
 
 ## Update
 

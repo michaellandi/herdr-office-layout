@@ -2,9 +2,9 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
-## Unreleased
+## 1.5.0
 
-Draft for v1.5.0: Settings in one menu, Schedules, the office tools for agents over MCP, update notices, and Claude hires that come back after a restart.
+The agent graph wraps and shows what needs you, agents on other machines get the office tools, long threads are paged, Settings and Schedules arrive, Claude hires come back after a restart, and `mods/office` is organized into folders.
 
 ### New
 

@@ -11,8 +11,8 @@ import { join, dirname, basename } from "node:path";
 import { MOD, inProcess } from "./fixtures.mjs";
 
 inProcess();
-const C = await import("../../../mods/office/office-core.mjs");
-const H = await import("../../../mods/office/office-helpers.mjs");
+const C = await import("../../../mods/office/mcp/office-core.mjs");
+const H = await import("../../../mods/office/mcp/office-helpers.mjs");
 const { sayPath } = await import("../../../mods/office/steering.js");
 const { resumePath } = await import("../../../mods/office/resume.js");
 const { REMOTE_FILES } = await import("../../../mods/office/remote.js");

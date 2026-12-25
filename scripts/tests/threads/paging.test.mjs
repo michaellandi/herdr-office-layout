@@ -11,8 +11,8 @@ import { DOC_NAME } from "../../../mods/office/settingsdoc.js";
 import { fakeCore, inProcess, use, say, TERMINALS } from "./fixtures.mjs";
 
 inProcess();
-const C = await import("../../../mods/office/office-core.mjs");
-const M = await import("../../../mods/office/office-mcp.mjs");
+const C = await import("../../../mods/office/mcp/office-core.mjs");
+const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 
 // Documents in memory, with the core's version check. `hook(name, value)`
 // runs before each write and may throw (a crash) or write first (a race).

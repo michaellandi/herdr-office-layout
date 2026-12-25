@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as S from "../../../mods/office/steering.js";
 import { MAX_TEXT, KINDS, RESULT_STATES } from "../../../mods/office/threads.js";
-import { TOOLS } from "../../../mods/office/office-mcp.mjs";
+import { TOOLS } from "../../../mods/office/mcp/office-mcp.mjs";
 
 const SAY = "/Users/you/.config/herdr-app/mods/office/office-say";
 const ALL_TEXTS = () => ({

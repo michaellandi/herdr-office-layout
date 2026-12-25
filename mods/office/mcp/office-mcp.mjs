@@ -23,9 +23,9 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState, messageCount } from "./threads.js";
+import { KINDS, RESULT_STATES, MAX_TEXT, validId, sortThreads, threadState, messageCount } from "../threads.js";
 import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, getThread, createThread, postMessage, renameTopic, changeOwner, mentions, info, deliver, checkText as coreCheckText, splitText } from "./office-core.mjs";
-import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "./steering.js";
+import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "../steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
 
@@ -359,7 +359,7 @@ const asError = (e, version) => {
 
 function serverVersion() {
   try {
-    return JSON.parse(readFileSync(fileURLToPath(new URL("./mod.json", import.meta.url)), "utf8")).version || "0";
+    return JSON.parse(readFileSync(fileURLToPath(new URL("../mod.json", import.meta.url)), "utf8")).version || "0";
   } catch {
     return "0";
   }

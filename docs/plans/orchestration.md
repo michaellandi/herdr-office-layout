@@ -84,7 +84,7 @@ An optional policy hook for `hc run` and `hc send`, already raised in [agent-hir
 
 ## Prototype: conversations
 
-A first cut of the conversation idea is on the `orchestration-research` branch. A conversation is one shared document, `office.thread.<id>`, holding a topic, its members and an ordered list of messages; each message has a sender, a time, the text and a kind (`ask`, `question`, `answer`, `status`, `note`, or `result`, which closes it as done, failed or blocked). The core cannot list documents, so `office.threads` keeps the list of ids. `mods/office/threads.js` holds the format, and `mods/office/office-say.mjs` is the command agents and people use:
+A first cut of the conversation idea is on the `orchestration-research` branch. A conversation is one shared document, `office.thread.<id>`, holding a topic, its members and an ordered list of messages; each message has a sender, a time, the text and a kind (`ask`, `question`, `answer`, `status`, `note`, or `result`, which closes it as done, failed or blocked). The core cannot list documents, so `office.threads` keeps the list of ids. `mods/office/threads.js` holds the format, and `mods/office/mcp/office-say.mjs` is the command agents and people use:
 
 ```sh
 office-say new "Fix the flaky login test" --to t7     # prints the new id

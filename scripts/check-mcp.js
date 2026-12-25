@@ -1,4 +1,4 @@
-// The Threads MCP server (mods/office/office-mcp.mjs) and office-say, both over the
+// The Threads MCP server (mods/office/mcp/office-mcp.mjs) and office-say, both over the
 // shared office-core.mjs, against a fake `hc` (scripts/fake-hc.mjs) so no Herdr is needed.
 // The server is spoken to as a client would: raw JSON-RPC, one message per line.
 import { test, before, after } from 'node:test';
@@ -22,8 +22,8 @@ const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 // version the remote install needs); the stand-in hc keeps the node on PATH.
 const MODS = process.env.OFFICE_MODS || here('../mods/office');
 const NODE = process.env.OFFICE_NODE || process.execPath;
-const SERVER = `${MODS}/office-mcp.mjs`;
-const SAY = `${MODS}/office-say.mjs`;
+const SERVER = `${MODS}/mcp/office-mcp.mjs`;
+const SAY = `${MODS}/mcp/office-say.mjs`;
 const LAUNCHER = `${MODS}/office-say`;
 const FAKE = here('./fake-hc.mjs');
 const TERMINALS = {
@@ -602,7 +602,7 @@ test('Settings come only from office.settings, which the floor mirrors; without 
 
 test('office-core asks the core only for valid document names', async () => {
   // hc refuses names with capitals; the app's own shared names (office.mcpHires) are never read through the core.
-  const core = await import('../mods/office/office-core.mjs');
+  const core = await import('../mods/office/mcp/office-core.mjs');
   assert.throws(() => core.getDoc('office.mcpHires'), /not a core document name/);
   assert.throws(() => core.getDoc('x'.repeat(33)), /not a core document name/);
   const names = readFileSync(`${dir}/docnames.log`, 'utf8').trim().split('\n');
@@ -681,7 +681,7 @@ test('one report thread per coordinator: team thread, inheritance, a split, and 
   const l = data(await one.call('thread_list', {}));
   assert.equal(l.report_thread, team);
   assert.ok(l.threads.find((t) => t.id === team).report_thread);
-  const { teamTopic } = await import('../mods/office/office-helpers.mjs');
+  const { teamTopic } = await import('../mods/office/mcp/office-helpers.mjs');
   assert.equal(teamTopic('ada', 'x'), "ada's team");
   assert.equal(teamTopic(['', null, 't7'], 'Look up three things.\nDetails'), "t7's team", 'an unnamed coordinator: its address, not the task');
   // An explicit id still wins.

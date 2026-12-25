@@ -61,8 +61,8 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import {
   KINDS, RESULT_STATES, validId, makeMessage, makeThread, threadState,
-} from "./threads.js";
-import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "./steering.js";
+} from "../threads.js";
+import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "../steering.js";
 import {
   HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
 } from "./office-core.mjs";

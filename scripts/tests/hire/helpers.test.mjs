@@ -13,11 +13,11 @@ script(wrapper, `if [ "$1" = run ] && [ -n "$FAKE_RUN_FAIL" ]; then echo "hc: ca
 if [ "$1" = kill ] && [ -n "$FAKE_NO_KILL" ]; then exit 0; fi
 exec "${process.execPath}" "${FAKE_HC}" "$@"`);
 process.env.HC_BIN = wrapper;
-const H = await import("../../../mods/office/office-helpers.mjs");
-const M = await import("../../../mods/office/office-mcp.mjs");
-const Me = await import("../../../mods/office/office-me.mjs");
+const H = await import("../../../mods/office/mcp/office-helpers.mjs");
+const M = await import("../../../mods/office/mcp/office-mcp.mjs");
+const Me = await import("../../../mods/office/mcp/office-me.mjs");
 const { setLimitSource } = await import("../../../mods/office/permissions.js");
-const { OfficeError } = await import("../../../mods/office/office-core.mjs");
+const { OfficeError } = await import("../../../mods/office/mcp/office-core.mjs");
 const { hirePlan } = await import("../../../mods/office/hire.js");
 
 const worlds = [];
@@ -115,12 +115,12 @@ test("teamTopic, callerNames and reportLine", () => {
 });
 
 test("appHomeHere: the launcher's own path, else HERDR_APP_HOME", () => {
-  assert.equal(H.appHomeHere("/home/you/herdr-app/mods/office/office-say.mjs"), "/home/you/herdr-app");
+  assert.equal(H.appHomeHere("/home/you/herdr-app/mods/office/mcp/office-say.mjs"), "/home/you/herdr-app");
   const saved = process.env.HERDR_APP_HOME;
   process.env.HERDR_APP_HOME = "/home/you/herdr-app";
   assert.equal(H.appHomeHere("/elsewhere/other.mjs"), "/home/you/herdr-app", "HERDR_APP_HOME");
   if (saved === undefined) delete process.env.HERDR_APP_HOME; else process.env.HERDR_APP_HOME = saved;
-  assert.equal(H.appHomeHere("/x/mods/office/office-say.mjs"), "/x");
+  assert.equal(H.appHomeHere("/x/mods/office/mcp/office-say.mjs"), "/x");
 });
 
 // ---------- helper_hire: refusals ----------
@@ -627,7 +627,7 @@ test("the server answers helper_list over stdio and exits cleanly when its stdin
   const w = world({ tree });
   const env = { ...process.env, HC_TERMINAL_ID: "t1" };
   if (process.env.NODE_V8_COVERAGE) env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
-  const p = spawn(process.execPath, ["--no-warnings", new URL("../../../mods/office/office-mcp.mjs", import.meta.url).pathname], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const p = spawn(process.execPath, ["--no-warnings", new URL("../../../mods/office/mcp/office-mcp.mjs", import.meta.url).pathname], { env, stdio: ["pipe", "pipe", "inherit"] });
   let out = "";
   p.stdout.on("data", (d) => { out += d; });
   const exited = new Promise((r) => p.on("exit", (c, sig) => r({ c, sig })));

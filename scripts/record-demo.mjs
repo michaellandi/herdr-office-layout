@@ -25,7 +25,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const say = resolve(here, "../mods/office/office-say.mjs");
+const say = resolve(here, "../mods/office/mcp/office-say.mjs");
 const out = resolve(process.argv[2] || join(here, "../docs/herdr-office.gif"));
 const home = process.env.HERDR_APP_HOME;
 if (!home || resolve(home) === resolve(process.env.HOME, ".config/herdr-app")) {

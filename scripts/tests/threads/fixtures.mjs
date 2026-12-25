@@ -13,9 +13,9 @@ import { settingsValue } from "../../../mods/office/settingsdoc.js";
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 export const MOD = here("../../../mods/office/");
-export const SAY = join(MOD, "office-say.mjs");
+export const SAY = join(MOD, "mcp/office-say.mjs");
 export const LAUNCHER = join(MOD, "office-say");
-export const SERVER = join(MOD, "office-mcp.mjs");
+export const SERVER = join(MOD, "mcp/office-mcp.mjs");
 export const FAKE_HC = here("../../fake-hc.mjs");
 export const NODE = process.execPath;
 

@@ -8,7 +8,7 @@ import { KINDS, RESULT_STATES, MAX_TEXT } from "../../../mods/office/threads.js"
 import { mcpInstructions } from "../../../mods/office/steering.js";
 
 inProcess();
-const M = await import("../../../mods/office/office-mcp.mjs");
+const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 
 const cores = [];
 const core = (o) => { const c = fakeCore(o); cores.push(c); return c; };

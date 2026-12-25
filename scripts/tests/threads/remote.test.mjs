@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { fakeCore, inProcess, use, TERMINALS } from "./fixtures.mjs";
 
 inProcess();
-const C = await import("../../../mods/office/office-core.mjs");
+const C = await import("../../../mods/office/mcp/office-core.mjs");
 const T = await import("../../../mods/office/threads.js");
 
 const STUDIO_SAY = "/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say";

@@ -11,13 +11,13 @@ import { homedir } from "node:os";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread } from "./office-core.mjs";
-import { rememberName, validId } from "./threads.js";
+import { rememberName, validId } from "../threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN, directCount } from "./office-me.mjs";
-import { launchable, agentFor, hirePlan } from "./hire.js";
-import { spaceMachine } from "./startpath.js";
-import { sayPath, THREAD_LABEL, REPORT_LABEL, WIDE_TEAM, wideNote } from "./steering.js";
-import { DEPTH_CAP, freeHelpers, isFree } from "./subtree.js";
-import { LABEL, ownForm } from "./permissions.js";
+import { launchable, agentFor, hirePlan } from "../hire.js";
+import { spaceMachine } from "../startpath.js";
+import { sayPath, THREAD_LABEL, REPORT_LABEL, WIDE_TEAM, wideNote } from "../steering.js";
+import { DEPTH_CAP, freeHelpers, isFree } from "../subtree.js";
+import { LABEL, ownForm } from "../permissions.js";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
 const NAME = /^[a-z0-9_-]{1,32}$/;
@@ -27,11 +27,11 @@ const WAITER = fileURLToPath(new URL("./hire-wait.mjs", import.meta.url));
 // the folder the launcher ran office-say.mjs from (the install's link, not
 // the checkout it points at), else HERDR_APP_HOME, else the default.
 export function appHomeHere(argv1 = process.argv[1]) {
-  const tail = "/mods/office/office-say.mjs";
+  const tail = "/mods/office/mcp/office-say.mjs";
   if (argv1 && String(argv1).endsWith(tail)) return String(argv1).slice(0, -tail.length);
   if (process.env.HERDR_APP_HOME) return process.env.HERDR_APP_HOME;
   const def = join(process.env.HOME || homedir(), ".config/herdr-app");
-  return existsSync(join(def, "mods/office/office-say")) ? def : dirname(dirname(dirname(SAY_SCRIPT)));
+  return existsSync(join(def, "mods/office/office-say")) ? def : dirname(dirname(dirname(dirname(SAY_SCRIPT))));
 }
 
 const statusOf = (t) => (t && t.status && typeof t.status === "object" ? t.status.state : t && t.status) || null;

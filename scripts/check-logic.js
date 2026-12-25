@@ -3296,7 +3296,9 @@ console.log("exit ok");
   assert.match(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok", version: RM.copyVersion("1.4.0") } }).text, /on studio \(Node\.js 18\.20\.8\)/);
   // A copy from before paging (its version has no storage mark) is not used until it is replaced.
   assert.equal(RM.cardToolsLine("studio", { node: { state: "ok", version: "v18.20.8" }, install: { state: "ok", version: "1.4.0" } }).text, "updating the copy on studio…");
-  assert.equal(RM.copyVersion("1.4.0"), `1.4.0.s${RM.STORE_VERSION}`);
+  assert.equal(RM.copyVersion("1.4.0"), `1.4.0.s${RM.STORE_VERSION}.f${RM.COPY_LAYOUT}`);
+  assert.equal(RM.copyStore("1.4.0.s2"), 2, "a copy from before the file layout was in the version");
+  assert.equal(RM.copyUsable({ state: "ok", version: "1.4.0.s2" }), true, "an older layout's copy still works: its launcher runs its own files");
   assert.equal(RM.copyStore("1.4.0"), 1);
   assert.equal(RM.copyStore(RM.copyVersion("1.4.0")), RM.STORE_VERSION);
   assert.equal(RM.copyStore(undefined), 1);
@@ -3417,7 +3419,7 @@ console.log("exit ok");
   // Paths are relative to mods/office, followed from each file's own folder, so
   // "./x.js", "../src/x.js" and "./sub/x.js" all count (the files may sit in
   // subfolders); one that leaves mods/office is an error.
-  const todo = ["office-say.mjs", "office-mcp.mjs", "hire-wait.mjs"];
+  const todo = ["mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/hire-wait.mjs"];
   const specsOf = (src) => [
     ...[...src.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((m) => m[1]),
     ...[...src.matchAll(/new URL\(\s*["'](\.\.?\/[^"']+\.m?js)["']/g)].map((m) => m[1]),

@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
   viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
-} from "./threads.js";
-import { makeStore, isPageDoc } from "./threadstore.js";
-import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "./steering.js";
-import { SETTINGS_DOC, DOC_NAME, fromSettings } from "./settingsdoc.js";
+} from "../threads.js";
+import { makeStore, isPageDoc } from "../threadstore.js";
+import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "../steering.js";
+import { SETTINGS_DOC, DOC_NAME, fromSettings } from "../settingsdoc.js";
 
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
 
@@ -23,7 +23,8 @@ export const HC = process.env.HC_BIN || "hc";
 // How a recipient replies: office-say by its full path, since it is not on
 // PATH; the launcher beside it when it is there, since that finds node and hc itself.
 export const SAY_SCRIPT = fileURLToPath(new URL("./office-say.mjs", import.meta.url));
-const LAUNCHER = join(dirname(SAY_SCRIPT), "office-say");
+// The launcher sits at the root of mods/office, one folder up from mcp/.
+const LAUNCHER = join(dirname(SAY_SCRIPT), "..", "office-say");
 export const SAY_PATH = existsSync(LAUNCHER) ? LAUNCHER : SAY_SCRIPT;
 
 // An error callers can tell apart. `code`: unknown_thread, unknown_mention,

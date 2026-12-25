@@ -14,11 +14,11 @@
 
 import { spawnSync } from "node:child_process";
 import { HC, OfficeError, getDoc, listIds, loadThread } from "./office-core.mjs";
-import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL } from "./permissions.js";
-import { parentAddress } from "./subtree.js";
-import { qualifyParent, threadState } from "./threads.js";
-import { SETTINGS_DOC, fromSettings } from "./settingsdoc.js";
-import { THREAD_LABEL, reportThreadOf } from "./steering.js";
+import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL } from "../permissions.js";
+import { parentAddress } from "../subtree.js";
+import { qualifyParent, threadState } from "../threads.js";
+import { SETTINGS_DOC, fromSettings } from "../settingsdoc.js";
+import { THREAD_LABEL, reportThreadOf } from "../steering.js";
 
 export const hcJson = (args) => {
   const r = spawnSync(HC, args, { encoding: "utf8", timeout: 10000 });

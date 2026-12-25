@@ -73,7 +73,7 @@
       "lines": 100,
       "branches": 96.4
     },
-    "mods/office/hire-wait.mjs": {
+    "mods/office/mcp/hire-wait.mjs": {
       "lines": 93,
       "branches": 33.3
     },
@@ -121,23 +121,23 @@
       "lines": 88.5,
       "branches": 66.6
     },
-    "mods/office/office-core.mjs": {
+    "mods/office/mcp/office-core.mjs": {
       "lines": 99.1,
       "branches": 96.1
     },
-    "mods/office/office-helpers.mjs": {
+    "mods/office/mcp/office-helpers.mjs": {
       "lines": 99.6,
       "branches": 89.8
     },
-    "mods/office/office-mcp.mjs": {
+    "mods/office/mcp/office-mcp.mjs": {
       "lines": 98.6,
       "branches": 94.2
     },
-    "mods/office/office-me.mjs": {
+    "mods/office/mcp/office-me.mjs": {
       "lines": 98.4,
       "branches": 81
     },
-    "mods/office/office-say.mjs": {
+    "mods/office/mcp/office-say.mjs": {
       "lines": 100,
       "branches": 93
     },

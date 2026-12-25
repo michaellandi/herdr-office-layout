@@ -14,6 +14,19 @@ Threads, `office-say` and the MCP server need Node.js 16 or newer, here and on a
 - **`--uninstall`** removes the links and puts the newest backup back. Herdr's own layouts and mods are untouched.
 - [herdr-pkg](https://github.com/manastalukdar/herdr-pkg) installs the repo as copies that it merges on update. Use it or `scripts/install.sh` for one install, not both.
 
+The mod's folder, `mods/office`:
+
+| Where | What |
+| --- | --- |
+| `main.js`, `mod.json`, `package.json` | the mod Herdr loads, its version, and `"type": "module"` for node |
+| `office-say`, `claude-resume` | the launchers agents and Claude hires run by path (they stay here, so MCP entries and reply lines keep working) |
+| `src/` | the modules, flat: the floor, the views and the rules shared with the node programs |
+| `mcp/` | the node programs: `office-say.mjs`, the MCP server `office-mcp.mjs`, `office-core.mjs`, `office-me.mjs`, `office-helpers.mjs`, `hire-wait.mjs` |
+| `assets/cast/`, `assets/props/`, `assets/icons/` | the stock pictures: each look in each pose, the furniture, the interface icons |
+| `themes/` | the shipped themes |
+
+A copy install from before 1.5.0 (herdr-pkg merges copies) can keep the old flat files at the root of `mods/office` beside the new folders. Herdr only loads `main.js`, so they are not used, but they are stale; `scripts/install.sh` replaces a copy with a link (the old copy goes to `data/office-backups/`), and with herdr-pkg, delete the old `.js`, `.mjs` and `.svg` files at the root (all but `main.js`).
+
 What an update leaves alone: the switches in Settings and the start folders are in Herdr's shared documents; your themes are in `<home>/office-themes/`; looks, desk order, the lounge, room widths, the punch clock and the card's permission records are in the mod's local storage in `<home>/data/office/`; window sizes and which columns are shown are kept by Herdr in `layouts/.state/`.
 
 ## The floor and cards
@@ -411,7 +424,7 @@ Otherwise it shows what it will run, `git -C <checkout> pull --ff-only` and `<ch
 The checks need no Herdr app, and run on every push and pull request (`.github/workflows/check.yml`, Node 22):
 
 ```sh
-for f in mods/*/*.js mods/*/*.mjs; do node --check "$f"; done
+find mods -name themes -prune -o \( -name '*.js' -o -name '*.mjs' \) -print | while read -r f; do node --check "$f"; done
 node --experimental-default-type=module scripts/check-logic.js     # the pure logic: counters, seating, the send gate, permissions, the graph layout, schedules, updates, text
 node --experimental-default-type=module scripts/check-process.js   # the process allowlist, seats, helpers and looks
 node --experimental-default-type=module scripts/check-steering.js  # the Threads steering and office-say, against a stand-in hc

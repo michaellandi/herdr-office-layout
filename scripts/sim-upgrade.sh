@@ -6,7 +6,7 @@
 # send and enforce props to this one renames the office's storage file (Herdr
 # names it after a hash of the block's props), once. Later updates keep it.
 #
-#   sh scripts/sim-upgrade.sh            files only: no Herdr window needed (scenarios 1, 4, 5, 7)
+#   sh scripts/sim-upgrade.sh            files only: no Herdr window needed (scenarios 1, 4, 5, 7, 9, 10)
 #   sh scripts/sim-upgrade.sh --live     also runs a real Herdr window against a private
 #                                        herdr-core (scenarios 2, 3, 6, 8); takes about 6 minutes
 #
@@ -26,6 +26,9 @@
 #      HERDR_APP_HOME unset (default path under a temp HOME)
 #   9  the notice for a layout with edits (and none for a stock layout of any release),
 #      backups never inside mods/, a backup left in mods/ by an older install moved out
+#  10  v1.4.0 copy install (the flat layout) -> this checkout (mods/office in folders):
+#      the linked tree has no stale root files and the old copy is backed up; a
+#      herdr-pkg-style merge (cp -R over the copy) does keep stale root files
 #   8  Herdr closed during install, the window on another layout during --reload,  (--live)
 #      and an install with the window open
 # Not automated: looking at the window (the ◐ menu rows, seats as before). Take those
@@ -53,6 +56,8 @@ trap cleanup EXIT
 mkdir -p "$W/v100" "$W/v110"
 git -C "$HERE" archive v1.0.0 | tar -x -C "$W/v100" || { echo "need the v1.0.0 tag"; exit 2; }
 git -C "$HERE" archive v1.1.0 | tar -x -C "$W/v110" || { echo "need the v1.1.0 tag"; exit 2; }
+mkdir -p "$W/v140"
+git -C "$HERE" archive v1.4.0 | tar -x -C "$W/v140" || { echo "need the v1.4.0 tag"; exit 2; }
 git clone -q "$HERE" "$W/new" 2>/dev/null
 git -C "$W/new" checkout -q "$(git -C "$HERE" rev-parse HEAD)" 2>/dev/null
 NEW=$W/new
@@ -146,6 +151,22 @@ check "9 and the edited file itself is in that backup" grep -q '"weight": 3' "$H
 H=$W/h9d; mkdir -p "$H/layouts" "$H/mods/office.bak-20240101" "$H/mods/office-peek.bak-20240101-2"
 inst >"$W/out9d"
 check "9 an old in-mods backup is moved out, with a line saying so" test -d "$H/data/office-backups/20240101/mods/office" -a -d "$H/data/office-backups/20240101-2/mods/office-peek" -a -n "$(grep 'out of mods/' "$W/out9d")" && nobak_in_mods
+
+echo "== 10 a copy of the flat layout -> mods/office in folders"
+# Files at the root of mods/office that this checkout does not have there: what a
+# merge of an old copy leaves behind (only main.js stays a .js at the root now).
+stale_root() { ( cd "$1" && ls | grep -E '\.(js|mjs|svg)$' | grep -vx main.js ); }
+H=$W/h10; old_install "$W/v140" "$H"
+check "10 the 1.4.0 copy has the flat files at the root" test -n "$(stale_root "$H/mods/office")"
+inst >/dev/null
+check "10 links in place" links_ok
+check "10 the linked mods/office has no stale root files" test -z "$(stale_root "$H/mods/office")"
+check "10 and has src/, mcp/ and assets/" test -f "$H/mods/office/src/draw.js" -a -f "$H/mods/office/mcp/office-say.mjs" -a -f "$H/mods/office/assets/cast/ada-sit.svg"
+check "10 the old flat copy is in the backup" test -f "$H/data/office-backups/$TODAY/mods/office/draw.js"
+check "10 the launchers kept their paths" test -f "$H/mods/office/office-say" -a -f "$H/mods/office/claude-resume"
+H=$W/h10b; old_install "$W/v140" "$H"; cp -R "$NEW/mods/office/." "$H/mods/office/"
+check "10 a merged copy (herdr-pkg style) keeps stale root files, as the CHANGELOG says" test -n "$(stale_root "$H/mods/office")"
+check "10 and install.sh over it leaves none" sh -c 'HERDR_APP_HOME="$1" sh "$2/scripts/install.sh" >/dev/null 2>&1; cd "$1/mods/office" && test -z "$(ls | grep -E "\.(js|mjs|svg)$" | grep -vx main.js)"' x "$H" "$NEW"
 
 if [ "$LIVE" = 1 ]; then
   command -v herdr-app >/dev/null || { echo "--live needs herdr-app"; exit 2; }

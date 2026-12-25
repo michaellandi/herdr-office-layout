@@ -169,7 +169,7 @@ node scripts/test.mjs --coverage  # with a per-module coverage table, as CI runs
 [docs/testing.md](docs/testing.md) has the conventions and how to add a test. The checks on their own:
 
 ```sh
-for f in mods/*/*.js mods/*/*.mjs; do node --check "$f"; done
+find mods -name themes -prune -o \( -name '*.js' -o -name '*.mjs' \) -print | while read -r f; do node --check "$f"; done
 node --experimental-default-type=module scripts/check-logic.js
 node --experimental-default-type=module scripts/check-process.js
 node --experimental-default-type=module scripts/check-steering.js

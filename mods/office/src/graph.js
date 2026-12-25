@@ -543,7 +543,7 @@ function foldKey(view, n, z, lk) {
     .tooltip(n.collapsed ? `Show the ${n.hidden} below` : n.hidden > 0 ? `${n.hidden} more levels below, not drawn` : "Fold this subtree")
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); if (n.collapsed || !n.hidden) toggleFold(view, n.address, cx); })
-    .child(svg(folded ? "mods/office/chevron-right.svg" : "mods/office/chevron-left.svg").size(s(10)).text_color(ink))
+    .child(svg(folded ? "mods/office/assets/icons/chevron-right.svg" : "mods/office/assets/icons/chevron-left.svg").size(s(10)).text_color(ink))
     .when(folded, (x) => x.child(div().flex_none().font_family(MONO).text_size(ts("xs") * z * 0.85).font_weight(800).text_color(ink).child(String(n.hidden))));
 }
 
@@ -735,7 +735,7 @@ export function drawGraph(view, opts = {}) {
     // slim bar. Pop out opens the window; the switch in the header leaves.
     const bar2 = h_flex().flex_none().h(30).px(12).gap(8).items_center().bg(C.header).border_b(1).border_color(lk.f ? lk.line : C.line)
       .children(left).child(div().flex_1()).child(fitKey)
-      .child(iconButton("graph-popout", "mods/office/popout.svg", "Move to a window", (cx) => popOutGraph(view, cx)));
+      .child(iconButton("graph-popout", "mods/office/assets/icons/popout.svg", "Move to a window", (cx) => popOutGraph(view, cx)));
     return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
       .on_size_change((size, cx) => view.resized(size, cx))
       .child(bar2).child(body)
@@ -744,7 +744,7 @@ export function drawGraph(view, opts = {}) {
   }
   const right = [
     fitKey,
-    iconButton("graph-close", "mods/office/close.svg", "Close", () => view.closeHire()),
+    iconButton("graph-close", "mods/office/assets/icons/close.svg", "Close", () => view.closeHire()),
   ];
   // Every edge and corner resizes it, as the Threads window does; the
   // viewport and Fit follow the new size (measured, on_size_change).

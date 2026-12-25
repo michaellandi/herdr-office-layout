@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { art } from "../../../mods/office/theme.js";
-import { CAST } from "../../../mods/office/identity.js";
+import { art } from "../../../mods/office/src/theme.js";
+import { CAST } from "../../../mods/office/src/identity.js";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MOD = join(ROOT, "mods/office");

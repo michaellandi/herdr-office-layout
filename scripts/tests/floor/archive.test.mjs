@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   ARCHIVE_DAYS, DAY_MS, ARCHIVE_STORE, RETRY_MS, SPACE_ROWS, archiveList, archivedIds, withArchived, without, daysLeft, sweep,
   planArchive, planRestore, planSweep, loadArchive, persistArchive, spaceMenuRows,
-} from "../../../mods/office/archive.js";
+} from "../../../mods/office/src/archive.js";
 
 const NOW = Date.UTC(2025, 5, 11, 10, 0, 0);
 const LIMIT = ARCHIVE_DAYS * DAY_MS;

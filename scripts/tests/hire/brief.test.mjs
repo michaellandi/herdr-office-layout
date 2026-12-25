@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { briefText, briefTarget, briefAction, BRIEF_WAIT_MS, MCP_GRACE_MS, BRIEF_INTRO, THREADS_BRIEF, HELPERS_BRIEF } from "../../../mods/office/brief.js";
-import { MCP_STEERING, MCP_LABEL } from "../../../mods/office/steering.js";
+import { briefText, briefTarget, briefAction, BRIEF_WAIT_MS, MCP_GRACE_MS, BRIEF_INTRO, THREADS_BRIEF, HELPERS_BRIEF } from "../../../mods/office/src/brief.js";
+import { MCP_STEERING, MCP_LABEL } from "../../../mods/office/src/steering.js";
 
 const SAY = "/Users/you/.config/herdr-app/mods/office/office-say";
 

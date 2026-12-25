@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropdownAt, GAP } from "../../../mods/office/dropdown.js";
+import { dropdownAt, GAP } from "../../../mods/office/src/dropdown.js";
 
 // The rail's Team ▾ button: 24 px high, its top at 380 in an 820 px window.
 const button = { x: 424, y: 380, h: 24 };

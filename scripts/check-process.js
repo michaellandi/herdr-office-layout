@@ -1,7 +1,7 @@
 // The running-command port: tree walk (ps.js) and allowlist (process.js).
 import assert from "node:assert/strict";
-import { parseProcessTable, paneProcesses } from "../mods/office/ps.js";
-import { runningCommand, describeProcess } from "../mods/office/process.js";
+import { parseProcessTable, paneProcesses } from "../mods/office/src/ps.js";
+import { runningCommand, describeProcess } from "../mods/office/src/process.js";
 
 const table = parseProcessTable([
   "  100     1 01:00:00 devtool-exec devtool sandbox --client kiro-cli",
@@ -19,7 +19,7 @@ console.log("process ok");
 assert.equal(describeProcess({ name: "node", argv0: "node", argv: ["node", "node", "x"] }), null);
 assert.equal(describeProcess({ name: "node", argv0: "node", argv: ["node", "vitest"] }), "node vitest");
 console.log("runtime ok");
-const { chatFrames, pickScript, SCRIPTS } = await import("../mods/office/chatter.js");
+const { chatFrames, pickScript, SCRIPTS } = await import("../mods/office/src/chatter.js");
 const sc = pickScript("t1", "t2", 0);
 assert.ok(SCRIPTS.includes(sc));
 const a = chatFrames(sc, 0), b = chatFrames(sc, 1);
@@ -28,8 +28,8 @@ for (let i = 0; i < a.length; i += 1) assert.ok(!(a[i] && b[i]), "they take turn
 assert.equal(a[0], sc[0]);
 assert.equal(b[1], sc[1]);
 console.log("chatter ok");
-const { layoutFloor } = await import("../mods/office/place.js");
-const { WANDER_MS } = await import("../mods/office/wander.js");
+const { layoutFloor } = await import("../mods/office/src/place.js");
+const { WANDER_MS } = await import("../mods/office/src/wander.js");
 const seats = new Map();
 const g = (ids) => [{ id: "s", name: "s", people: ids.map((a) => ({ address: a, status: "idle" })) }];
 const first = layoutFloor({ width: 1200, height: 500, groups: g(["a", "b", "c"]), loungeSeats: seats });
@@ -41,13 +41,13 @@ const back = layoutFloor({ width: 1200, height: 500, groups: g(["c", "d"]), loun
 assert.equal(seats.get("d"), 0, "a newcomer takes the lowest free seat");
 assert.equal(back.spots.c.x, cX);
 console.log("seats ok");
-const { assignCasts } = await import("../mods/office/identity.js");
+const { assignCasts } = await import("../mods/office/src/identity.js");
 const kept = assignCasts(["a", "b", "c"], { a: 2, b: 2, c: 5 });
 assert.equal(new Set(Object.values(kept)).size, 3, "duplicate saved looks are reassigned");
 assert.equal(kept.a, 2);
 assert.equal(kept.c, 5);
 console.log("casts ok");
-const { helpersByParent } = await import("../mods/office/people.js");
+const { helpersByParent } = await import("../mods/office/src/people.js");
 const hp = helpersByParent([
   { address: "t9", parent: "t6", state: "live", status: "working" },
   { address: "t10", parent: "t6", state: "exited" },
@@ -86,7 +86,7 @@ console.log("helpers ok");
 // Errands: now and then someone walks to the shelf, the coffee machine or
 // another lounger, one person per destination, and keeps what they fetched.
 {
-  const { errands, ROUND_MS } = await import("../mods/office/wander.js");
+  const { errands, ROUND_MS } = await import("../mods/office/src/wander.js");
   const who = ["a", "b", "c", "d", "e", "f"];
   let runs = 0;
   const kinds = new Set();
@@ -170,7 +170,7 @@ console.log("helpers ok");
   console.log("errands ok");
 }
 {
-  const { moveSeat } = await import("../mods/office/seats.js");
+  const { moveSeat } = await import("../mods/office/src/seats.js");
   const saved = { a: { space: "s", n: 0 }, b: { space: "s", n: 1 }, c: { space: "s", n: 2 }, d: { space: "s", n: 3 }, x: { space: "o", n: 0 } };
   const fwd = moveSeat(saved, "s", "a", "c");
   assert.deepEqual(["a", "b", "c", "d"].sort((p, q) => fwd[p].n - fwd[q].n), ["b", "c", "a", "d"], "moving right takes the target's place");
@@ -182,7 +182,7 @@ console.log("helpers ok");
   console.log("desk drag ok");
 }
 {
-  const { pickCast, assignCasts } = await import("../mods/office/identity.js");
+  const { pickCast, assignCasts } = await import("../mods/office/src/identity.js");
   const saved = { a: 0, b: 1, c: 2 };
   const picked = pickCast(saved, "a", 1);
   assert.equal(picked.a, 1, "a gets the look it picked");
@@ -193,7 +193,7 @@ console.log("helpers ok");
   console.log("look pick ok");
 }
 {
-  const { oneConversation, ROUND_MS } = await import("../mods/office/chatter.js");
+  const { oneConversation, ROUND_MS } = await import("../mods/office/src/chatter.js");
   const couchP = [["a", "b"], ["c", "d"], ["e", "f"]];
   const picked = new Set();
   for (let r = 0; r < 6; r += 1) {
@@ -207,7 +207,7 @@ console.log("helpers ok");
   console.log("one conversation ok");
 }
 {
-  const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/permissions.js");
+  const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/src/permissions.js");
   assert.deepEqual(readPerms({}), { hire: "helpers", talk: "family", max: 3 }, "helpers and family by default");
   assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 9 }, "under the helper limit (100)");
   assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "250" }).max, 100, "max is capped at the helper limit");
@@ -239,7 +239,7 @@ console.log("helpers ok");
   console.log("permissions ok");
 }
 {
-  const { swallowsClick, DRAG_CLICK_MS } = await import("../mods/office/seats.js");
+  const { swallowsClick, DRAG_CLICK_MS } = await import("../mods/office/src/seats.js");
   const t = 1000;
   assert.equal(swallowsClick(null, t), false, "no drag, no swallow");
   assert.equal(swallowsClick({ moved: false, at: t }, t + 5), false, "a wobble that moved nothing is a click");
@@ -248,7 +248,7 @@ console.log("helpers ok");
   console.log("click after drag ok");
   // Grants made outside the card: the office keeps its own record of what
   // the person set, and a label that gives more than that is not counted.
-  const { settle, cardRecord, recordFor, seedGrants, pruneGrants, violations, LABEL } = await import("../mods/office/permissions.js");
+  const { settle, cardRecord, recordFor, seedGrants, pruneGrants, violations, LABEL } = await import("../mods/office/src/permissions.js");
   const T = (address, parent, labels = {}, created_ms = 0, state = "live") => ({ address, parent, labels, created_ms, state });
   const helpers = { [LABEL.hire]: "helpers", [LABEL.max]: "3" };
   // No record: the Settings defaults (helpers, family). A label above that is named.
@@ -256,7 +256,7 @@ console.log("helpers ok");
   assert.deepEqual(s2.perms, { hire: "helpers", talk: "family", max: 3 }, "a self-grant above the default is not counted");
   assert.deepEqual(s2.extra, ["talk to any agent"]);
   // Default Hire off: a helpers label with no record is still a grant outside the card.
-  const { setLimitSource, HIRE_DEFAULT_DOC } = await import("../mods/office/permissions.js");
+  const { setLimitSource, HIRE_DEFAULT_DOC } = await import("../mods/office/src/permissions.js");
   setLimitSource((name) => (name === HIRE_DEFAULT_DOC ? "off" : undefined));
   s2 = settle({ ...helpers, [LABEL.talk]: "all" }, null);
   assert.deepEqual(s2.perms, { hire: "off", talk: "family", max: 3 }, "with Default Hire off, a self-grant is not counted");

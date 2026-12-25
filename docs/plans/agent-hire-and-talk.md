@@ -86,10 +86,10 @@ Since a delivered message wakes its recipient, the office could draw a brief "pa
 
 | File | Change |
 | --- | --- |
-| `mods/office/permissions.js` (new) | read and write the `office.*` labels; decide whether a helper is allowed; build the notice text |
+| `mods/office/src/permissions.js` (new) | read and write the `office.*` labels; decide whether a helper is allowed; build the notice text |
 | `mods/office/main.js` | card actions (`setHire`, `setTalk`); call `hc label`; send notices behind the `send` gate; per-tick violation check with the `enforce` level |
-| `mods/office/draw.js` | Permissions section on the card; badges on name tags; red outline and tag on disallowed helpers |
-| `mods/office/people.js` | carry each terminal's labels onto the person and helper objects |
+| `mods/office/src/draw.js` | Permissions section on the card; badges on name tags; red outline and tag on disallowed helpers |
+| `mods/office/src/people.js` | carry each terminal's labels onto the person and helper objects |
 | `layouts/office.json` | the `enforce` prop on the floor block, default `show` |
 | `README.md` | the switches, the instruction paragraph to copy, and an honest note on what is and is not enforced |
 | `scripts/check-*.js` | permission decisions, violation detection, notice text |

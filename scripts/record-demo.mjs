@@ -7,7 +7,7 @@
 // show a layout whose floor block has `"demo": true` and the Threads column
 // open (a copy of layouts/office.json with the dock unhidden and the work frame
 // hidden, so no real terminal is on screen). The script refuses to start
-// otherwise. It plays the demo floor's script (mods/office/demo-steps.js) with
+// otherwise. It plays the demo floor's script (mods/office/src/demo-steps.js) with
 // `herdr-app do office.demo-step-N`, takes a screenshot about every 100 ms with
 // `herdr-app shot`, and turns the frames into a GIF with ffmpeg's palette
 // filters (gifski is not needed). The thread message is written with
@@ -25,7 +25,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const say = resolve(here, "../mods/office/office-say.mjs");
+const say = resolve(here, "../mods/office/mcp/office-say.mjs");
 const out = resolve(process.argv[2] || join(here, "../docs/herdr-office.gif"));
 const home = process.env.HERDR_APP_HOME;
 if (!home || resolve(home) === resolve(process.env.HOME, ".config/herdr-app")) {
@@ -48,7 +48,7 @@ if (!/demo/.test(String(status.layout))) {
 }
 
 // [seconds, what happens]. About 26 seconds; the theme changes with the steps
-// (mods/office/demo-steps.js has the story). The office reads threads every 4 s,
+// (mods/office/src/demo-steps.js has the story). The office reads threads every 4 s,
 // so a message shows up within about 5 s of being sent.
 const ASK = "Can you write the rate limits page for the API reference? Start with the 429 response.";
 const RESULT = "Limits page is up: https://example.com/docs/limits";

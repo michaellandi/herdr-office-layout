@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settingsValue, fromSettings, SETTINGS_DOC, SETTINGS_V, DOC_NAME } from "../../../mods/office/settingsdoc.js";
-import { LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC } from "../../../mods/office/permissions.js";
+import { settingsValue, fromSettings, SETTINGS_DOC, SETTINGS_V, DOC_NAME } from "../../../mods/office/src/settingsdoc.js";
+import { LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEFAULT_DOC } from "../../../mods/office/src/permissions.js";
 import { catalog } from "./fixtures.mjs";
 
 const reader = (shared) => (name) => shared[name];
@@ -125,7 +125,7 @@ test("settingsValue: desk names as the floor shows them, cleaned, and read back"
 });
 
 test("machineSettings: that machine's records, names and spaces without its prefix; no default folder; its agents and copy", async () => {
-  const { machineSettings } = await import("../../../mods/office/settingsdoc.js");
+  const { machineSettings } = await import("../../../mods/office/src/settingsdoc.js");
   const base = settingsValue(reader({ "office.startPaths": { default: "/Users/you/work", spaces: { "studio/sp1": "/home/you/proj", sp9: "/Users/you/x" } } }),
     { "studio/t1": { created: 1, hire: "helpers", max: 2 }, t1: { created: 1, max: 7 } }, { "studio/t1": "Bo", t1: "Ada" });
   const v = machineSettings(base, "studio", catalog, "/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say");

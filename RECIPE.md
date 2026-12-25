@@ -59,7 +59,7 @@ Every agent has one home desk. The desk number sticks for that terminal in that 
 - **Data:** `agents()`, `spaces()`, `panes()`, `props()`, `shared` / `setShared`, `window()`, `knownAgents()`.
 - **Commands:** `agent.focus`, `space.select`, `tab.new`, `pane.focus`, `pane.split`, `pane.zoom`, `pane.close`, `layout.resize` (collapse the floor), `window.minimize`, `window.maximize`, `window.close`, `setAgentOrder`, `setWindowTitle`, `setBadge`, `openOverlay` / `closeOverlay`. The rail listens for `office.floor` with `nextCommand()`.
 - **Programs:** `exec("git", dirtArgs(cwd), { cwd, on: space.machine, timeout: 4000 })`. Args include `--no-optional-locks`, `-c core.fsmonitor=false`, `-c core.quotePath=true`, `-C`, `status --porcelain=v1 --untracked-files=normal`. `hc(["read", address, "--lines", "24"])` for the gauge. `hc(["send", address, text])` only when `send` is true.
-- **Art:** `mods/office/<cast>-<sit|hand|doze>.svg`, plus `coffee.svg`, `couch.svg`, `shelf.svg`. Full color via `image()`, not `svg()`.
+- **Art:** `mods/office/assets/cast/<cast>-<sit|hand|doze>.svg`, plus `coffee.svg`, `couch.svg`, `shelf.svg` in `mods/office/assets/props/`. Full color via `image()`, not `svg()`.
 
 ## Watch out
 

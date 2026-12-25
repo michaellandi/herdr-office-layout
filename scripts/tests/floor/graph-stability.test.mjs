@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildForest, layoutForest } from "../../../mods/office/graph-layout.js";
+import { buildForest, layoutForest } from "../../../mods/office/src/graph-layout.js";
 import { term as T, deskNode as D, overlapping } from "./fixtures.mjs";
 
 const graph = (args, opts) => layoutForest(buildForest(args), opts);

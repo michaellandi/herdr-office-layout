@@ -12,7 +12,7 @@ node scripts/test.mjs --update-coverage  # as --coverage, then raises the minimu
 
 `scripts/test.mjs` does what CI does (`.github/workflows/check.yml` runs `node scripts/test.mjs --coverage`):
 
-1. `node --check` on every `mods/*/*.js` and `mods/*/*.mjs`.
+1. `node --check` on every `.js` and `.mjs` under `mods/`, in subfolders too (`mods/office/src/`, `mods/office/mcp/`), but not in a theme's folder.
 2. Every `scripts/check-*` file, each the way it has always run: a `.sh` with `sh`, a file that imports `node:test` with `node --test`, any other with `node --experimental-default-type=module`. A new `scripts/check-*` file is picked up by itself.
 3. `node --test` over every `scripts/tests/**/*.test.mjs`.
 
@@ -79,7 +79,7 @@ Before you commit, look through your diff for absolute home paths other than `/U
    ```js
    import { test } from "node:test";
    import assert from "node:assert/strict";
-   import { matches } from "../../../mods/office/filter.js";
+   import { matches } from "../../../mods/office/src/filter.js";
 
    test("the filter matches a cast name", () => {
      assert.equal(matches({ name: "Ada" }, "ad"), true);

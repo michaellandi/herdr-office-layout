@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCron, cronNext, localAt, specCron } from "../../../mods/office/schedule.js";
+import { parseCron, cronNext, localAt, specCron } from "../../../mods/office/src/schedule.js";
 import { withTZ, iso } from "./fixtures.mjs";
 
 const ok = (line) => {

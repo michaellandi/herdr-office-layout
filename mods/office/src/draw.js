@@ -59,7 +59,7 @@ function themeButton(view) {
 // A newer version that Settings has not shown yet puts a small dot on the
 // gear (update.js noticeOf); opening Settings clears it.
 function settingsButton(view) {
-  const gear = "mods/office/gear.svg";
+  const gear = "mods/office/assets/icons/gear.svg";
   const notice = typeof view.updateNotice === "function" ? view.updateNotice() : { dot: false };
   const tip = notice.dot ? `Settings: v${notice.version} available` : "Settings";
   const dot = () => div().absolute().top(3).right(3).size(6).rounded(3).bg(C.good);
@@ -73,7 +73,7 @@ function settingsButton(view) {
 // (drawSchedules, schedule.js). Icon only, skinned like the gear, with a small
 // count while runs wait for their desk to be idle.
 function schedulesButton(view) {
-  const icon = "mods/office/clock.svg";
+  const icon = "mods/office/assets/icons/clock.svg";
   const waiting = waitingCount(shared(SCHEDULES_DOC));
   const badge = (bg, ink) => div().id("schedules-badge").flex_none().min_w(14).h(14).px(3).flex().items_center().justify_center().rounded(7).bg(bg)
     .text_size(ts("xs")).font_weight(800).text_color(ink).child(String(waiting));
@@ -90,7 +90,7 @@ function schedulesButton(view) {
 // theme button; no caret and no popup, there are only two views.
 function viewButton(compact) {
   const toGraph = viewNow() === "office";
-  const icon = toGraph ? "mods/office/graph.svg" : "mods/office/desk.svg";
+  const icon = toGraph ? "mods/office/assets/icons/graph.svg" : "mods/office/assets/props/desk.svg";
   const label = toGraph ? "Graph" : "Office";
   return skinKey(h_flex().id("view-switch").tooltip(toGraph ? "Switch to the agent graph" : "Switch to the office").on_click(() => setShared(VIEW_DOC, toGraph ? "graph" : "office")), {},
     (sk) => [svg(icon).size(12).text_color(sk.ink), ...(compact ? [] : [skinText(sk, label, "xs", 600)])],
@@ -156,7 +156,7 @@ export function drawSpaces(view) {
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex_none().flex().items_center().justify_center().rounded(4)
         .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
         .on_click((_e, cx) => { cx.stop_propagation(); view.renameSpace(space.id); })
-        .child(svg("mods/office/gear.svg").size(13).text_color(C.dim))))
+        .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim))))
       .child(smallKey(`archive-space-${safeId(space.id)}`, "archive", C.dim, () => view.archiveSpace(space.id)))
       .child(div().w(18).flex_none().text_size(ts("xs")).text_color(C.dim).child(i < 8 ? `⌃${i + 1}` : "")));
   });
@@ -335,7 +335,7 @@ function defaultStartRow(view) {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
-    .child(svg("mods/office/gear.svg").size(13).text_color(C.dim)));
+    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
 }
 
 // Settings, Agents: Office MCP for new hires. When Kiro is installed and set
@@ -507,7 +507,7 @@ function threadsButton(view) {
   return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
     .tooltip(on ? "Hide Threads" : "Conversations between agents")
     .on_click(() => view.toggleThreads())
-    .child(svg("mods/office/threads.svg").size(13).text_color(ink))
+    .child(svg("mods/office/assets/icons/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
@@ -1036,7 +1036,7 @@ function mentionMenu(view, input) {
       .child(div().flex_1().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(it.hint || it.address))));
 }
 
-const plusButton = (view) => iconButton("threads-new", "mods/office/plus.svg", "New thread", (cx) => view.openNewThread(cx));
+const plusButton = (view) => iconButton("threads-new", "mods/office/assets/icons/plus.svg", "New thread", (cx) => view.openNewThread(cx));
 
 const formLabel = (text) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text);
 const fieldLook = (el) => el.px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
@@ -1091,8 +1091,8 @@ const bar = (n) => {
 // more, offset by a pixel in cyan and magenta, behind it.
 const alpha = (hex, a) => (/^#[0-9a-f]{6}$/i.test(hex) ? hex + a : hex);
 const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).w(size).h(size)
-  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-fill.svg").size(size).text_color(under)))
-  .child(div().absolute().top(0).left(0).child(svg("mods/office/corner-line.svg").size(size).text_color(color)));
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/assets/icons/corner-fill.svg").size(size).text_color(under)))
+  .child(div().absolute().top(0).left(0).child(svg("mods/office/assets/icons/corner-line.svg").size(size).text_color(color)));
 const glitch = (text, color, size) => div().relative().flex_none()
   .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
   .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
@@ -1176,8 +1176,8 @@ const iconButton = (id, icon, tip, action) => skinKey(div().id(id).tooltip(tip).
 // The armed state names its thread, so a press aimed at the wrong one shows.
 const deleteButton = (view, armed, thread) => skinKey(div().id("thread-delete").tooltip(armed ? `Delete "${truncate(String(thread?.topic || thread?.id || "this thread"), 40)}" for good? Press again` : "Delete thread").on_click((_e, cx) => view.deleteThread(cx)),
   { color: C.bad, fill: armed ? C.bad : null, under: C.bg },
-  (sk) => [svg("mods/office/trash.svg").size(14).text_color(sk.ink)],
-  (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
+  (sk) => [svg("mods/office/assets/icons/trash.svg").size(14).text_color(sk.ink)],
+  (el) => el.px(6).h(22).flex().items_center().rounded(6).bg(armed ? C.bad : "#00000000").cursor_pointer().child(svg("mods/office/assets/icons/trash.svg").size(16).text_color(armed ? C.bg : C.bad)));
 
 // The shown thread's title, renamed in place: double-click it or press the
 // pencil; Enter or leaving the field saves, Esc cancels.
@@ -1193,7 +1193,7 @@ function threadTitle(view, chosen) {
       .tooltip("Double-click to rename")
       .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
       .child(text)))
-    .child(iconButton("thread-rename", "mods/office/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)))
+    .child(iconButton("thread-rename", "mods/office/assets/icons/pencil.svg", "Rename thread", (cx) => view.startRename(chosen, cx)))
     .when(!!chosen.machine, (el) => el.child(machineBadge(chosen.machine)));
 }
 
@@ -1257,7 +1257,7 @@ function jumpButton(view, chosen) {
     .hover((x) => x.bg(f === "console" ? C.ink : C.hover))
     .tooltip(tip)
     .on_click((_e, cx) => view.jumpToNewest(cx))
-    .child(svg("mods/office/arrow-down.svg").size(16).text_color(ink))
+    .child(svg("mods/office/assets/icons/arrow-down.svg").size(16).text_color(ink))
     .when(!!label, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(ink).when(f === "neon" || f === "crt", (e2) => e2.font_family(MONO)).child(label)))
     .when(f === "neon", (el) => el.child(cutCorner(edge, C.card, 8)));
   return h_flex().id("thread-jump-wrap").absolute().left(0).right(0).bottom(14).justify_center()
@@ -1322,7 +1322,7 @@ function replyBox(view) {
         .on_click((_e, cx) => view.sayInThread(cx)).child(div().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(C.accentInk).child("SEND")))))
       .when(!consoleFrame() && !neon() && !crt(), (el) => el.child(stop(div().id("thread-send").px(10).h(30).flex().items_center().rounded(6).bg(C.accent).cursor_pointer()
               .tooltip("Send (Enter)")
-              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/send.svg").size(16).text_color(C.accentInk))))))
+              .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/assets/icons/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !quiet, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
       .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
 }
@@ -1386,8 +1386,8 @@ function threadsBody(view) {
   const list = threadsShared();
   const chosen = view.withPending(view.currentThread());
   const right = [
-    ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
-    iconButton("threads-close", "mods/office/close.svg", "Close", () => view.closeHire()),
+    ...(threadsDock().has ? [iconButton("threads-dock", "mods/office/assets/icons/dock.svg", "Dock", (cx) => view.dockThreads(cx))] : []),
+    iconButton("threads-close", "mods/office/assets/icons/close.svg", "Close", () => view.closeHire()),
   ];
   const frame = (body) => threadsFrameView({ id: "office-threads", title: "Threads", left: [plusButton(view), ...refreshEl(view)], right, body });
   if (view.newForm) return frame(newThreadForm(view));
@@ -1414,9 +1414,9 @@ function threadsBody(view) {
 export function drawThreadsDocked(view) {
   const list = threadsShared();
   const chosen = view.withPending(view.currentThread());
-  const popout = () => iconButton("threads-popout", "mods/office/popout.svg", "Pop out", () => view.popOutThreads());
+  const popout = () => iconButton("threads-popout", "mods/office/assets/icons/popout.svg", "Pop out", () => view.popOutThreads());
   // Puts the column away, as the rail's Threads button does.
-  const close = () => iconButton("threads-dock-close", "mods/office/close.svg", "Close", () => view.closeThreadsDock());
+  const close = () => iconButton("threads-dock-close", "mods/office/assets/icons/close.svg", "Close", () => view.closeThreadsDock());
   if (!chosen) {
     const body = view.newForm
       ? newThreadForm(view)
@@ -1817,7 +1817,7 @@ function belowBadge(n) {
   else if (f === "crt") { ink = bar(0); base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(2).border(1).border_color(bar(0)).bg("#000000"); }
   else if (f === "console") { ink = "#000000"; base = div().absolute().top(25).left(19).h(10).px(2).flex().items_center().gap(2).rounded(5).bg(bar(0)); }
   return base.tooltip(`${n} agent${n === 1 ? "" : "s"} below it`)
-    .child(svg("mods/office/below.svg").size(7).text_color(ink))
+    .child(svg("mods/office/assets/icons/below.svg").size(7).text_color(ink))
     .child(div().flex_none().font_family(MONO).text_size(8).font_weight(800).text_color(ink).whitespace_nowrap().child(String(n)));
 }
 
@@ -3319,8 +3319,8 @@ function scheduleRow(view, s, desks, paused, now) {
         .child(div().min_w(0).truncate().text_size(ts("xs")).text_color(toneColor(res.tone)).child(res.text))))
     .child(schedSwitch(`sched-on-${safeId(s.id)}`, s.on, s.on ? "Turn this schedule off" : "Turn this schedule on", (cx) => view.toggleSchedule(s.id, cx)))
     .child(schedButton(`sched-run-${safeId(s.id)}`, "▶ Run now", false, (cx) => view.runScheduleNow(s.id, cx), { h: 22, px: 8, size: "xs", tip: "Send it now, or as soon as the desk is idle" }))
-    .child(schedIcon(`sched-edit-${safeId(s.id)}`, "mods/office/pencil.svg", "Edit", C.soft, (cx) => view.editSchedule(s.id, cx)))
-    .child(schedIcon(`sched-del-${safeId(s.id)}`, "mods/office/trash.svg", armed ? "Delete this schedule? Press again" : "Delete", C.bad, (cx) => view.deleteSchedule(s.id, cx), armed));
+    .child(schedIcon(`sched-edit-${safeId(s.id)}`, "mods/office/assets/icons/pencil.svg", "Edit", C.soft, (cx) => view.editSchedule(s.id, cx)))
+    .child(schedIcon(`sched-del-${safeId(s.id)}`, "mods/office/assets/icons/trash.svg", armed ? "Delete this schedule? Press again" : "Delete", C.bad, (cx) => view.deleteSchedule(s.id, cx), armed));
 }
 
 function schedulesList(view) {

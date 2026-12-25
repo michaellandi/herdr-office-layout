@@ -278,7 +278,7 @@ until_ 30 "6 old desk restored: c1 follows again" 'labels_are $C1 helpers 5 fami
 echo "== 6b talk family and the promoted helper: office.root labels, the floor, and office-say's mention check"
 until_ 45 "6b office.root: the old desk and c1 read the desk; the promoted c2 and its subtree (c3, c6) read c2" '[ "$(lab $DESK office.root)" = "$DESK" ] && [ "$(lab $C1 office.root)" = "$DESK" ] && [ "$(lab $C2 office.root)" = "$C2" ] && [ "$(lab $C3 office.root)" = "$C2" ] && [ "$(lab $C6 office.root)" = "$C2" ]'
 until_ 20 "6b the floor agrees: c1 is in the desk's tree, c6 in c2's" 'dump_is "d[\"eff\"][\"$C1\"][\"root\"]" $DESK && dump_is "d[\"eff\"][\"$C6\"][\"root\"]" $C2'
-SAY="node $HERE/mods/office/office-say.mjs"
+SAY="node $HERE/mods/office/mcp/office-say.mjs"
 TH=$(HC_TERMINAL_ID=$C3 $SAY new "family check" --to "$C3" 2>/dev/null | tail -n 1)
 HC_TERMINAL_ID=$C6 $SAY say "$TH" note "inside-subtree @c2" --quiet >/dev/null 2>&1
 HC_TERMINAL_ID=$C6 $SAY say "$TH" note "across-trees @c1" --quiet >/dev/null 2>&1
@@ -323,7 +323,7 @@ if [ -n "$RD" ]; then
   until_ 10 "8 and this computer's own desk reads its own address, not the remote one" '[ "$(lab $DESK office.root)" = "$DESK" ]'
   # office-say on this computer, as a remote helper. Names are per machine, so from here only this computer's
   # own terminals can be mentioned: a remote helper mentioning c1 is across machines (a remote t1 is not this computer's t1).
-  SAY="node $HERE/mods/office/office-say.mjs"
+  SAY="node $HERE/mods/office/mcp/office-say.mjs"
   TH2=$(HC_TERMINAL_ID=$R2 $SAY new "remote family" --to "$R2" 2>/dev/null | tail -n 1)
   HC_TERMINAL_ID=$R2 $SAY say "$TH2" note "across-machines @c1" --quiet >/dev/null 2>&1
   SHOWN2=$($SAY show "$TH2" 2>/dev/null)

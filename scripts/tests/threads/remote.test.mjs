@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { fakeCore, inProcess, use, TERMINALS } from "./fixtures.mjs";
 
 inProcess();
-const C = await import("../../../mods/office/office-core.mjs");
-const T = await import("../../../mods/office/threads.js");
+const C = await import("../../../mods/office/mcp/office-core.mjs");
+const T = await import("../../../mods/office/src/threads.js");
 
 const STUDIO_SAY = "/home/you/.local/share/herdr-office/1.4.0/mods/office/office-say";
 const tree = { ...TERMINALS, "studio/t1": { name: "bo-far", created: 21 }, "studio/t2": { name: "cy-far", parent: "studio/t1", created: 22 }, "loft/t1": { name: "dee-far", created: 31 } };

@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { fakeCore, inProcess, use, threadValue, LAUNCHER, TERMINALS } from "./fixtures.mjs";
 
 inProcess();
-const C = await import("../../../mods/office/office-core.mjs");
-const { MAX_TEXT } = await import("../../../mods/office/threads.js");
+const C = await import("../../../mods/office/mcp/office-core.mjs");
+const { MAX_TEXT } = await import("../../../mods/office/src/threads.js");
 
 const cores = [];
 const core = (o) => { const c = fakeCore(o); cores.push(c); return c; };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripAnsi, width, sanitize, truncate, formatDuration, dirBase, safeId, fnv, keepDashSpaces, ZWNJ } from "../../../mods/office/text.js";
+import { stripAnsi, width, sanitize, truncate, formatDuration, dirBase, safeId, fnv, keepDashSpaces, ZWNJ } from "../../../mods/office/src/text.js";
 import { LINUX_HOME, HOME } from "./fixtures.mjs";
 
 test("stripAnsi: colour and cursor codes go, text stays", () => {

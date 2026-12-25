@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mcpOn, serverEntry, isClaude, hireArgv, getsServer, MCP_DOC, MCP_NAME } from "../../../mods/office/mcp.js";
+import { mcpOn, serverEntry, isClaude, hireArgv, getsServer, MCP_DOC, MCP_NAME } from "../../../mods/office/src/mcp.js";
 
 const HOME = "/Users/you/.config/herdr-app";
 const claude = { key: "claude", run: ["claude", "--model", "sonnet"], installed: true };

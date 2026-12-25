@@ -31,9 +31,9 @@ export const RETRY_MS = 2 * 60 * 1000;
 // launcher, the Claude wrapper, mod.json (the server's version) and
 // package.json (ES modules). Kept in step with their imports by check-logic.
 export const REMOTE_FILES = [
-  "office-say", "office-say.mjs", "office-mcp.mjs", "office-core.mjs", "office-me.mjs", "office-helpers.mjs", "hire-wait.mjs",
-  "threads.js", "threadstore.js", "steering.js", "settingsdoc.js", "permissions.js", "subtree.js", "startpath.js", "hire.js", "mcp.js", "resume.js",
-  "brief.js", "send.js", "helperorder.js", "theme.js", "claude-resume", "mod.json", "package.json",
+  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs",
+  "src/threads.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
+  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "mod.json", "package.json",
 ];
 
 // The storage format the copy writes threads in. 2: archive pages
@@ -41,9 +41,12 @@ export const REMOTE_FILES = [
 // made before paging is replaced, and is not used meanwhile (copyUsable):
 // an office-say that does not know about pages must not write a paged thread.
 export const STORE_VERSION = 2;
-export const copyVersion = (version) => `${version}.s${STORE_VERSION}`;
+// The files' layout in the copy: 2 is mcp/ and src/ (the 1.5.0 reorg). It goes
+// in the version so a new layout is copied into a folder of its own.
+export const COPY_LAYOUT = 2;
+export const copyVersion = (version) => `${version}.s${STORE_VERSION}.f${COPY_LAYOUT}`;
 export function copyStore(version) {
-  const m = /\.s(\d+)$/.exec(String(version || ""));
+  const m = /\.s(\d+)(?:\.f\d+)?$/.exec(String(version || ""));
   return m ? Number(m[1]) : 1;
 }
 export const copyUsable = (install) => !!install && install.state === "ok" && copyStore(install.version) >= STORE_VERSION;

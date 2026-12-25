@@ -102,8 +102,8 @@ export const SHOW_LABEL = "Show office";
 
 export function floorToggleSpec(collapsed) {
   return collapsed
-    ? { label: SHOW_LABEL, icon: "mods/office/chevron-down.svg" }
-    : { label: COLLAPSE_LABEL, icon: "mods/office/chevron-up.svg" };
+    ? { label: SHOW_LABEL, icon: "mods/office/assets/icons/chevron-down.svg" }
+    : { label: COLLAPSE_LABEL, icon: "mods/office/assets/icons/chevron-up.svg" };
 }
 
 // A saved top size worth restoring. A collapsed px is not an open floor.

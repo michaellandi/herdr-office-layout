@@ -9,9 +9,9 @@ import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, SHAPES, SAFE, makePng, PNG_SIGNATURE } from "./fixtures.mjs";
 import { modFiles } from "../../test.mjs";
-import { cleanTheme, COLOR_KEYS, STATUS_KEYS } from "../../../mods/office/theme.js";
-import { CAST } from "../../../mods/office/identity.js";
-import { FRONT_ROLES, WALL_ROLES } from "../../../mods/office/place.js";
+import { cleanTheme, COLOR_KEYS, STATUS_KEYS } from "../../../mods/office/src/theme.js";
+import { CAST } from "../../../mods/office/src/identity.js";
+import { FRONT_ROLES, WALL_ROLES } from "../../../mods/office/src/place.js";
 
 // --- Scanners --------------------------------------------------------------
 
@@ -45,7 +45,7 @@ const LEGACY = {
   "scripts/check-logic.js": [MAC + "secret-name", LINUX + "remote", LINUX + "me", MAC + "youx", LINUX + "x", AT_B],
   "scripts/check-mcp.js": [LINUX + "ben"],
   "scripts/check-process.js": [MAC + "someone"],
-  "mods/office/threads.js": [AT_B],
+  "mods/office/src/threads.js": [AT_B],
 };
 
 // Every finding in a text: [{ kind, match, line }].
@@ -247,7 +247,7 @@ const themeIds = readdirSync(THEMES).filter((f) => statSync(join(THEMES, f)).isD
 const POSES = ["sit", "type", "wave", "hand", "doze"];
 const ROLES = [...FRONT_ROLES, "tactical", ...WALL_ROLES];
 // Every picture name the office may ask a theme for.
-const stockSvgs = readdirSync(join(ROOT, "mods/office")).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
+const stockSvgs = ["cast", "icons", "props"].flatMap((d) => readdirSync(join(ROOT, "mods/office/assets", d))).filter((f) => f.endsWith(".svg")).map((f) => f.slice(0, -4));
 const ART_NAMES = [...new Set([
   ...stockSvgs, "backdrop", "viewscreen", "chair", "tactical-bank", "monitor", "desk", "coffee", "shelf",
   ...CAST.flatMap((c) => POSES.map((p) => `${c.id}-${p}`)),

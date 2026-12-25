@@ -4,8 +4,8 @@
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { setLimitSource, LABEL } from "../../../mods/office/permissions.js";
-import { settingsValue } from "../../../mods/office/settingsdoc.js";
+import { setLimitSource, LABEL } from "../../../mods/office/src/permissions.js";
+import { settingsValue } from "../../../mods/office/src/settingsdoc.js";
 
 export const OFFICE = fileURLToPath(new URL("../../../mods/office/", import.meta.url));
 export const FAKE_HC = fileURLToPath(new URL("../../fake-hc.mjs", import.meta.url));

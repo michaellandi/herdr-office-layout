@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { withResume, isWrapped, resumePath, RESUME_SCRIPT } from "../../../mods/office/resume.js";
+import { withResume, isWrapped, resumePath, RESUME_SCRIPT } from "../../../mods/office/src/resume.js";
 
 const HOME = "/Users/you/.config/herdr-app";
 const W = ["sh", `${HOME}/mods/office/claude-resume`];

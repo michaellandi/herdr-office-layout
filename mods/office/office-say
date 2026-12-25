@@ -1,6 +1,6 @@
 #!/bin/sh
 # office-say for agents and the Threads view: finds node and hc, then runs
-# office-say.mjs from this folder. An agent's shell often has no node on PATH
+# mcp/office-say.mjs below this folder. An agent's shell often has no node on PATH
 # (nvm and Volta set it up only in interactive shells), so this looks on PATH
 # first, then in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta.
 # The same shells often have no hc on PATH either (Herdr installs it in
@@ -74,4 +74,4 @@ if [ -z "${HC_BIN:-}" ]; then
     /*) HC_BIN=$h; export HC_BIN ;;
   esac
 fi
-exec "$n" --no-warnings "$dir/office-say.mjs" "$@"
+exec "$n" --no-warnings "$dir/mcp/office-say.mjs" "$@"

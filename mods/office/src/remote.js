@@ -31,8 +31,8 @@ export const RETRY_MS = 2 * 60 * 1000;
 // launcher, the Claude wrapper, mod.json (the server's version) and
 // package.json (ES modules). Kept in step with their imports by check-logic.
 export const REMOTE_FILES = [
-  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs",
-  "src/threads.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
+  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs",
+  "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
   "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "mod.json", "package.json",
 ];
 

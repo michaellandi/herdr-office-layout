@@ -23,6 +23,17 @@
 //                                                           skills folder (only when the person asks)
 //   office-say uninstall-skill [--for ...] [--dry-run]      remove what install-skill wrote
 //   office-say mcp                                          the Threads MCP server on stdio (office-mcp.mjs)
+//   office-say artifact put <path> --title T [--kind K] [--lang L] [--note N] [--ttl 7d] [--thread ID] [--share NAME]...
+//   office-say artifact put --text - --title T | --url URL --title T     the text from stdin, or a link
+//   office-say artifact put --id ar-x [<path>|--text -] [--base N] [--title T] [--note N] [--ttl T|none]
+//                                                           a new version of your own, or a change to title, note, ttl
+//   office-say artifact list [--mine] [--kind K] [--thread ID] [--limit N] [--older-than MS]
+//   office-say artifact show <id> [--version N]             read one (--json for the whole result)
+//   office-say artifact share <id> [--add NAME]... [--remove NAME]...
+//   office-say artifact attach <id> [--thread ID] [--version N] [--text "..."] [--kind note]
+//   office-say artifact rm <id> [--version N]               delete your artifact (or one version)
+//   office-say artifact sweep                               remove what has expired
+//                                                           (the same as the artifact_ tools, in artifact-core.mjs)
 //   --on <machine>                                          (any thread command) the thread is kept on that
 //                                                           machine's core; without it an id that is not here
 //                                                           is looked for on each machine, and new keeps a
@@ -71,7 +82,7 @@ import {
 // office-core.mjs, shared with the MCP server (office-mcp.mjs): this file is the command.
 
 function args(argv) {
-  const out = { _: [], to: [], link: [] };
+  const out = { _: [], to: [], link: [], share: [], add: [], remove: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--to") out.to.push(argv[++i]);
@@ -85,6 +96,12 @@ function args(argv) {
     else if (a === "--for") out.for = String(argv[++i] || "").split(",");
     else if (a === "--dry-run") out.dry = true;
     else if (a === "--on") out.on = argv[++i];
+    else if (a === "--share") out.share.push(argv[++i]);
+    else if (a === "--add") out.add.push(argv[++i]);
+    else if (a === "--remove") out.remove.push(argv[++i]);
+    else if (a === "--mine") out.mine = true;
+    else if (a === "--json") out.json = true;
+    else if (["--title", "--kind", "--lang", "--note", "--ttl", "--id", "--base", "--thread", "--text", "--url", "--version", "--limit", "--older-than"].includes(a)) out[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
     else out._.push(a);
   }
   return out;
@@ -306,6 +323,59 @@ function cmdUninstallSkill(o) {
   }
 }
 
+// Artifacts (artifact-core.mjs): the same operations as the artifact_ tools.
+const intOf = (v, name) => {
+  const n = v === undefined ? undefined : Number(v);
+  if (n !== undefined && !Number.isInteger(n)) throw new Error(`--${name} is a whole number`);
+  return n;
+};
+// The arguments that were given: nothing undefined, no empty list.
+const given = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
+// "label value" when there is a value, else nothing: one line of output.
+const note = (label, v) => (v && v.length ? [`${label}${Array.isArray(v) ? v.join("; ") : v}`] : []);
+const USAGE = {
+  show: "usage: office-say artifact show <id> [--version N]",
+  share: "usage: office-say artifact share <id> --add NAME [--remove NAME]",
+  attach: "usage: office-say artifact attach <id> --thread ID",
+  rm: "usage: office-say artifact rm <id> [--version N]",
+};
+async function cmdArtifact(o) {
+  const A = await import("./artifact-core.mjs");
+  const sub = o._[1];
+  const id = o._[2];
+  const from = me(o);
+  const text = o.text === "-" ? readFileSync(0, "utf8") : o.text;
+  const version = intOf(o.version, "version");
+  const show = (data, lines) => console.log(o.json ? JSON.stringify(data, null, 1) : lines(data).join("\n"));
+  const one = (d) => `${d.id}  v${d.version}  ${d.kind}  ${d.title}${d.url ? `  ${d.url}` : ""}${d.expires_at ? `  expires ${d.expires_at}` : ""}`;
+  if (USAGE[sub] && !id) throw new Error(USAGE[sub]);
+  if (sub === "put") {
+    const args = given({ title: o.title, path: o._[2], text, url: o.url, kind: o.kind, lang: o.lang, note: o.note, ttl: o.ttl, id: o.id, base: intOf(o.base, "base"), thread: o.thread, share: o.share });
+    try {
+      show(A.put(from, args), (d) => [one(d), ...note("attached to ", d.attached && d.attached.thread), ...note("flagged: ", d.flags)]);
+    } catch (e) {
+      // A refusal about the file also says so in the thread, when there is one.
+      const noted = A.noteRefusal(from, o.thread || process.env.HERDR_THREAD, String(o._[2] || o.url || o.title || "something").split("/").pop(), e.code, e.message);
+      throw new Error(`${[e.code, e.message].filter(Boolean).join(": ")}${noted ? ` (a note was left in ${noted})` : ""}`);
+    }
+  } else if (sub === "list") {
+    const d = A.list(from, given({ mine: o.mine, kind: o.kind, thread: o.thread, limit: intOf(o.limit, "limit"), older_than: intOf(o.olderThan, "older-than") }));
+    show(d, (x) => [...(x.artifacts.length ? x.artifacts.map((a) => `${a.id}  v${a.version}  ${a.kind}  ${a.title}  (${a.author}, ${a.updated})`) : ["no artifacts"]), ...note("more: --older-than ", x.more && String(x.older_than))]);
+  } else if (sub === "show") {
+    show(A.get(from, given({ id, version })), (x) => [`${x.id}  v${x.version}  ${x.kind}  ${x.title}  by ${x.author}`, ...note("", x.url), ...note("", x.path), ...note("\n", x.text), ...note("[cut: the text is longer, read the rest from the path]", x.truncated && " ")]);
+  } else if (sub === "share") {
+    show(A.share(from, given({ id, add: o.add, remove: o.remove })), (x) => [`${x.id} is shared with ${x.members.join(", ") || "nobody else"}`, ...note("flagged: ", x.flags)]);
+  } else if (sub === "attach") {
+    show(A.attach(from, given({ id, thread: o.thread || process.env.HERDR_THREAD, version, text, kind: o.kind })), (x) => [`attached ${x.id} v${x.version} to ${x.thread}`, ...note("", x.delivery)]);
+  } else if (sub === "rm") {
+    show(A.remove(from, given({ id, version })), (x) => [`removed ${x.removed} of ${x.id}`]);
+  } else if (sub === "sweep") {
+    show(A.sweep(), (x) => [`expired ${x.expired.length}, dropped ${x.dropped.length}`]);
+  } else {
+    throw new Error("usage: office-say artifact put|list|show|share|attach|rm|sweep (see the top of office-say.mjs)");
+  }
+}
+
 // The Threads MCP server on stdin and stdout (office-mcp.mjs), started through
 // this launcher so a client's config needs no node or hc path:
 //   {"command": "sh", "args": ["<app home>/mods/office/office-say", "mcp"]}
@@ -318,19 +388,19 @@ const o = args(process.argv.slice(2));
 const commands = {
   new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear,
   check: cmdCheck, help: cmdHelp, skill: cmdSkill, "install-skill": cmdInstallSkill, "uninstall-skill": cmdUninstallSkill,
-  mcp: cmdMcp,
+  mcp: cmdMcp, artifact: cmdArtifact,
 };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|mcp|demo|demo-clear (see the top of office-say.mjs)");
+    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|mcp|artifact|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
   // A thread kept on another machine: --on names it (the Threads view does), else
   // an id that is not here is looked for on each machine. new goes where its members are.
   if (o.on) setOn(o.on);
   else if (["say", "rename", "owner", "rm", "show"].includes(o._[0]) && o._[1]) useThread(o._[1]);
-  run(o);
+  await run(o);
 } catch (e) {
   console.error(`office-say: ${e.message}`);
   process.exit(1);

@@ -6,6 +6,7 @@
 //
 //   office_me    helper_hire    helper_list    helper_done
 //   thread_list    thread_show    thread_new    thread_say    thread_rename    thread_owner
+//   artifact_put    artifact_list    artifact_get    artifact_share    artifact_attach    artifact_delete
 //
 // It works against the Herdr core of the machine it runs on. On another
 // machine the office copies these files there (remote.js) and mirrors the
@@ -18,7 +19,7 @@
 // HC_TERMINAL_ID (Herdr sets it in every terminal). HERDR_THREAD, when set,
 // is the thread to use when a tool is given no id. HC_SESSION and HC_BIN pass
 // through to hc as for office-say. Threads tools are thread_*, helpers helper_*,
-// the caller's own setup is office_me, so other families (artifact_*) can sit beside them later.
+// the caller's own setup is office_me, artifacts artifact_* (artifact-core.mjs).
 
 import { readFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -28,6 +29,9 @@ import { OfficeError, setOn, useThread, terminal, label, listIds, loadThread, ge
 import { mcpInstructions, MCP_LABEL, reportThreadOf as reportThreadLabel } from "../src/steering.js";
 import { officeMe, officeSettings } from "./office-me.mjs";
 import { helperHire, helperList, helperDone } from "./office-helpers.mjs";
+import * as artifacts from "./artifact-core.mjs";
+
+const A = artifacts.A;
 
 export const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TOPIC = 200;
@@ -158,6 +162,95 @@ export const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "artifact_put",
+    description: "Share something you made with the office, so the person and other agents can find it: a draft (markdown), a patch (diff), an image, a file or a link (url). Give one of path (a file under your working folder), text (what you wrote) or url (http or https). The bytes are copied; up to 8 MiB a version, never cut, an error says so. A new artifact needs a title. Pass id to add a version to your own artifact (base: the version you read), or id with only title, note or ttl to change those. ttl (seconds, or 30m, 12h, 7d; none clears) makes it expire; without one it is kept until deleted. thread attaches it to a thread at once (artifact_attach does the same later); share names agents to give it to. A refused put (too large, bad link, path outside your folder, store full) also leaves a note in your thread. Returns its id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: str("What to call it, 1 to 120 characters. Required for a new artifact.", { maxLength: 120 }),
+        path: str("A file under your working folder (relative to it, or absolute). Not for secrets or key files."),
+        text: str("The content itself, when it is not in a file."),
+        url: str("A web address, http or https only. Makes a link: it has no versions, and the same address again adds a 'shared' line."),
+        kind: { type: "string", enum: A.KINDS.filter((k) => k !== "link"), description: "Only to override the guess from the file name and first bytes." },
+        lang: str("The language, for kind code."),
+        note: str("A short note on this version, up to 400 characters.", { maxLength: 400 }),
+        ttl: { description: "Time to live: seconds, or 30m, 12h, 7d. none (or 0) clears it. Default: kept until deleted.", oneOf: [{ type: "integer", minimum: 0 }, { type: "string" }] },
+        id: str("An artifact of yours: a new version (with path or text), or a change to title, note or ttl."),
+        base: { type: "integer", minimum: 1, description: "With id: the version you read. A newer one is an error (stale_base)." },
+        thread: str("Attach it to this thread at once (a message from you)."),
+        share: { type: "array", items: { type: "string" }, description: "Live terminals (names or addresses) to share it with; outside your Talk is allowed and flagged." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "artifact_list",
+    description: "List the artifacts you can see (yours, your tree's, ones shared with you, ones attached to your threads), newest first, 20 a page: id, title, kind, version, size, author, updated. Metadata only: artifact_get reads one.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mine: { type: "boolean", description: "Only yours." },
+        thread: str("Only ones attached to this thread."),
+        kind: { type: "string", enum: A.KINDS, description: "Only this kind." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "How many. Default 20." },
+        older_than: { type: "number", description: "The older_than a previous list returned, for the next page." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "artifact_get",
+    description: "Read one artifact you can see: its metadata and versions, and for text kinds (markdown, text, code, diff) the text, up to 256 KB (truncated is set, never silent). For a link: its url and who shared it. path is the stored file on this machine, for any kind. Give version for an older one.",
+    inputSchema: {
+      type: "object",
+      properties: { id: str("The artifact id, such as ar-abc123."), version: { type: "integer", minimum: 1, description: "Default: the latest." } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "artifact_share",
+    description: "Change who an artifact is shared with, like adding members to a thread. Only the author and the agents in the author's tree may. add and remove take live terminals (names or addresses). Anyone shared with can see it. Adding someone outside your Talk permission is allowed and flagged, as a mention is.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: str("The artifact id."),
+        add: { type: "array", items: { type: "string" }, description: "Terminals to share it with." },
+        remove: { type: "array", items: { type: "string" }, description: "Terminals to stop sharing it with." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "artifact_attach",
+    description: "Post a thread message that carries an artifact, so the thread's members see it (and can read it with artifact_get). text defaults to 'Attached: title'; mentions in it work as in thread_say. thread defaults to your report thread, else HERDR_THREAD. A thread kept on another machine takes only that machine's artifacts for now.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: str("The artifact id."),
+        thread: idProp,
+        version: { type: "integer", minimum: 1, description: "Default: the latest." },
+        text: str("The message. Default: Attached: title (kind, version)."),
+        kind: { type: "string", enum: KINDS.filter((k) => k !== "result"), description: "The message kind. Default note." },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "artifact_delete",
+    description: "Delete your own artifact, or one version of it (version). Its files go at once; the thread chips say it was removed. Nothing else is ever deleted for you: only a ttl you set expires an artifact.",
+    inputSchema: {
+      type: "object",
+      properties: { id: str("The artifact id."), version: { type: "integer", minimum: 1, description: "Only this version." } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const fail = (message, code = "bad_input", extra = {}) => new OfficeError(message, code, extra);
@@ -201,7 +294,7 @@ function view(t) {
 }
 
 function viewMessage(m) {
-  return { from: m.from, ...(m.name ? { name: m.name } : {}), kind: m.kind, ...(m.state ? { state: m.state } : {}), text: m.text, at: iso(m.at), ...(m.links ? { links: m.links } : {}), ...(m.flags ? { flags: m.flags } : {}) };
+  return { from: m.from, ...(m.name ? { name: m.name } : {}), kind: m.kind, ...(m.state ? { state: m.state } : {}), text: m.text, at: iso(m.at), ...(m.links ? { links: m.links } : {}), ...(m.artifacts ? { artifacts: m.artifacts } : {}), ...(m.flags ? { flags: m.flags } : {}) };
 }
 
 function checkText(text, hint = "shorten it, or pass split: true to send it in numbered parts") {
@@ -241,6 +334,44 @@ const HANDLERS = {
 
   helper_done(args, env) {
     return helperDone(speaker(env), args);
+  },
+
+  artifact_put(args, env) {
+    const me = speaker(env);
+    try {
+      return artifacts.put(me, args);
+    } catch (e) {
+      // A refused put also says so in the thread: the one named, else yours.
+      if (e instanceof OfficeError && artifacts.A.REFUSED.includes(e.code)) {
+        const thread = args.thread ?? reportThreadOf(env) ?? env.HERDR_THREAD;
+        const what = typeof args.path === "string" ? args.path.split("/").pop() : typeof args.url === "string" ? args.url.slice(0, 80) : args.title || "something";
+        const noted = artifacts.noteRefusal(me, thread, what, e.code, e.message);
+        e.extra = { ...(e.extra || {}), ...(noted ? { noted_in: noted } : {}) };
+      }
+      throw e;
+    }
+  },
+
+  artifact_list(args, env) {
+    return artifacts.list(speaker(env), args);
+  },
+
+  artifact_get(args, env) {
+    return artifacts.get(speaker(env), args);
+  },
+
+  artifact_share(args, env) {
+    return artifacts.share(speaker(env), args);
+  },
+
+  artifact_attach(args, env) {
+    const me = speaker(env);
+    const thread = args.thread ?? reportThreadOf(env) ?? env.HERDR_THREAD;
+    return artifacts.attach(me, { ...args, thread });
+  },
+
+  artifact_delete(args, env) {
+    return artifacts.remove(speaker(env), args);
   },
 
   thread_list(args) {

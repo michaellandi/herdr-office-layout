@@ -35,7 +35,7 @@ describe("starting up", () => {
     assert.ok(Number(c.labels().t2["office.mcp"]) > 0);
     assert.equal(c.labels().t2["office.briefed"], undefined);
     const tools = (await s.request("tools/list")).result.tools;
-    assert.equal(tools.length, 10);
+    assert.equal(tools.length, 16);
     assert.equal(await s.close(), 0);
     assert.equal(s.stderr(), "");
   });

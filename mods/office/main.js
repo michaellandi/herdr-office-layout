@@ -56,6 +56,9 @@ import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, draw
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
+import { drawArtifacts, artState } from "./src/artifactview.js";
+import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
+import { storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount } from "./src/artifactui.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
@@ -406,6 +409,26 @@ export default class Office extends View {
     }
     // The Agent Graph window (graph.js).
     if (this.role === "graph") return initGraph(this, cx);
+    if (this.role === "artifacts") {
+      this.popped = given.popped === true;
+      this.overlayId = props().overlay || null;
+      this.art = artState();
+      // A chip or the rail asks for one artifact to be shown (office.artifactsOpen).
+      cx.timer.every(250, (cx2) => {
+        // Every change replaces this.art, so a new object means redraw.
+        if (this.art !== this.artDrawn) {
+          this.artDrawn = this.art;
+          cx2.notify();
+        }
+        const want = shared("office.artifactsOpen");
+        if (want && want.stamp !== this.artAsked) {
+          this.artAsked = want.stamp;
+          this.openArtifact(want.id, want.v || null, want.machine || null, cx2);
+        }
+      });
+      cx.timer.every(3000, (cx2) => cx2.notify());
+      return;
+    }
     if (checking()) return;
 
     // One listener. office.floor is delivered to every shown copy that asks,
@@ -432,6 +455,7 @@ export default class Office extends View {
       const graphSize = readJson(GRAPH_SIZE_STORE);
       if (graphSize) setShared("office.graphSize", clampGraph(graphSize.w, graphSize.h));
       this.pollThreads(cx);
+      this.startArtifactsRail(cx);
       cx.timer.every(4000, (cx2) => {
         const size = shared("office.threadsSize");
         if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
@@ -4072,6 +4096,261 @@ export default class Office extends View {
     run(dock.on ? "layout.hide" : "layout.show", { id: "threads-dock" });
   }
 
+  // ---- Artifacts (src/artifacts.js, src/artifactview.js) ----------------------
+
+  // Is the Artifacts view on screen: the panel shows it, or its window is open.
+  artifactsShown() {
+    if (shared("office.artifactsWindow")) return true;
+    try {
+      const root = layout();
+      const panel = findNode(root, "panel");
+      const body = findNode(root, "panel-body");
+      return !!panel && !!body && !panel.hidden && body.active === "artifacts";
+    } catch {
+      return false;
+    }
+  }
+
+  hasArtifactsTab() {
+    try {
+      const body = findNode(layout(), "panel-body");
+      return !!body && (body.children || []).some((c) => c && c.id === "artifacts");
+    } catch {
+      return false;
+    }
+  }
+
+  // The rail's key: show the tab (or, in a layout without it, the window), or put it away.
+  toggleArtifacts() {
+    if (this.artifactsShown()) {
+      if (shared("office.artifactsWindow")) return;
+      run("layout.hide", { id: "panel" });
+      return;
+    }
+    this.showArtifacts();
+  }
+
+  // Brings the Artifacts view up. `want` { id, v, machine } opens that artifact in it.
+  showArtifacts(want = null) {
+    if (want) setShared("office.artifactsOpen", { ...want, stamp: `${Date.now()}-${Math.random()}` });
+    if (shared("office.artifactsWindow")) return;
+    if (this.hasArtifactsTab()) {
+      run("layout.select", { stack: "panel-body", child: "artifacts" });
+      run("layout.show", { id: "panel" });
+    } else this.popOutArtifacts();
+  }
+
+  popOutArtifacts() {
+    if (this.role === "artifacts" && !this.popped) run("layout.hide", { id: "panel" });
+    setShared("office.artifactsWindow", true);
+    openOverlay({ mod: "office", props: { role: "artifacts", popped: true }, kind: "window", key: "office-artifacts", width: 520, height: 640, frame: "none" });
+  }
+
+  dockArtifacts() {
+    setShared("office.artifactsWindow", false);
+    if (this.overlayId) closeOverlay(this.overlayId);
+    if (this.hasArtifactsTab()) {
+      run("layout.select", { stack: "panel-body", child: "artifacts" });
+      run("layout.show", { id: "panel" });
+    }
+  }
+
+  // The rail reads the index of this computer and of each ready machine into
+  // office.artifacts, and keeps what the person has seen (office.artifacts.seen).
+  startArtifactsRail(cx) {
+    const saved = readJson(ART_SEEN);
+    setShared(ART_SEEN, saved && Number.isFinite(saved.at) ? saved : null);
+    this.artWasOpen = false;
+    cx.timer.every(1000, (cx2) => this.artifactsTick(cx2));
+    cx.timer.every(5000, (cx2) => this.pollArtifacts(cx2));
+    this.pollArtifacts(cx);
+  }
+
+  artifactsTick(cx) {
+    const open = this.artifactsShown();
+    const seen = shared(ART_SEEN);
+    const now = Date.now();
+    if (open) {
+      // Opening clears the badge; what arrives while it is open does not count.
+      const next = { at: now, was: this.artWasOpen && seen ? seen.was : seen && Number.isFinite(seen.at) ? seen.at : now };
+      setShared(ART_SEEN, next);
+      if (!this.artWasOpen) writeJson(ART_SEEN, next);
+    }
+    if (this.artWasOpen && !open) writeJson(ART_SEEN, shared(ART_SEEN));
+    this.artWasOpen = open;
+    cx.notify();
+  }
+
+  pollArtifacts(cx) {
+    if (this.artBusy || demoOn()) return;
+    this.artBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const all = [];
+        for (const on of [null, ...this.threadMachines()]) {
+          try {
+            const got = (await threadsAsk([ART_INDEX], on)).get(ART_INDEX);
+            for (const e of readArtIndex(got?.value)) all.push(on ? { ...e, machine: on } : e);
+          } catch {
+            if (!on) throw new Error("this computer's index could not be read");
+          }
+        }
+        const json = JSON.stringify(all);
+        if (json !== this.artSeen) {
+          this.artSeen = json;
+          setShared("office.artifacts", all);
+          // The first time ever: what is already here counts as seen.
+          if (!shared(ART_SEEN)) {
+            const first = { at: Date.now(), was: Date.now() };
+            setShared(ART_SEEN, first);
+            writeJson(ART_SEEN, first);
+          }
+          cx2.notify();
+        } else if (!shared(ART_SEEN)) {
+          const first = { at: Date.now(), was: Date.now() };
+          setShared(ART_SEEN, first);
+          writeJson(ART_SEEN, first);
+        }
+      } catch {
+        /* the next read tries again */
+      } finally {
+        this.artBusy = false;
+      }
+    });
+  }
+
+  artSet(patch) {
+    this.art = { ...this.art, ...patch };
+  }
+
+  // Opens an artifact in the viewer (`v` null: its latest). One on another
+  // machine is read from that machine's core; its file stays there.
+  openArtifact(id, v, machine, cx) {
+    const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null)) || (shared("office.artifacts") || []).find((e) => e.id === id);
+    const on = machine || entry?.machine || null;
+    const turn = (this.artTurn = (this.artTurn || 0) + 1);
+    this.art = { ...this.art, open: { id, v, machine: on, entry, doc: null, state: "loading", text: null, prev: null, path: null, pages: 1, changes: false, note: null } };
+    this.refresh(cx);
+    cx.spawn(async (cx2) => {
+      try {
+        const got = (await threadsAsk([artifactDoc(id)], on)).get(artifactDoc(id));
+        if (turn !== this.artTurn) return;
+        const doc = readArtifact(got?.value);
+        if (!doc) throw new Error("it is gone or unreadable");
+        const ver = (v && artVersion(doc, v)) || artLatest(doc);
+        const patch = { doc, v: ver ? ver.n : 0, state: "ok" };
+        if (doc.kind !== "link" && ver && !ver.pruned) {
+          const path = storedPath(ver, appHome());
+          patch.path = path;
+          if (on) {
+            patch.state = "remote";
+            patch.why = `This ${doc.kind} lives on ${on}. Open it there; its title, version and size are shown here.`;
+          } else if (["markdown", "text", "code", "diff"].includes(doc.kind)) {
+            patch.text = await this.readStored(path);
+            if (patch.text === null) {
+              patch.state = "failed";
+              patch.why = "The stored file could not be read.";
+            }
+          }
+        }
+        this.art = { ...this.art, open: { ...this.art.open, ...patch } };
+      } catch (e) {
+        if (turn !== this.artTurn) return;
+        this.art = { ...this.art, open: { ...this.art.open, state: "failed", why: failReason(e) } };
+      }
+      cx2.notify();
+    });
+  }
+
+  async readStored(path) {
+    if (!path) return null;
+    try {
+      const r = await exec("head", ["-c", "262144", path], { timeout: 5000 });
+      return r.code === 0 || r.code === undefined ? String(r.stdout ?? "") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  refresh(cx) {
+    if (cx && typeof cx.notify === "function") cx.notify();
+  }
+
+  closeArtifact() {
+    this.art = { ...this.art, open: null };
+  }
+
+  artMoreLines() {
+    const open = this.art.open;
+    if (open) this.art = { ...this.art, open: { ...open, pages: (open.pages || 1) + 1 } };
+  }
+
+  // "Changes from vN-1": reads the version before once.
+  artChanges() {
+    const open = this.art.open;
+    if (!open) return;
+    if (open.changes) {
+      this.art = { ...this.art, open: { ...open, changes: false } };
+      return;
+    }
+    const before = artVersion(open.doc, open.v - 1);
+    const path = before && !before.pruned ? storedPath(before, appHome()) : null;
+    this.readStored(path).then((text) => {
+      this.art = { ...this.art, open: { ...this.art.open, changes: true, prev: text ?? "" } };
+    });
+  }
+
+  runTool(cmd, done) {
+    exec(cmd[0], cmd[1], { timeout: 8000 }).then((r) => {
+      const ok = r.code === 0 || r.code === undefined;
+      if (this.art.open) this.art = { ...this.art, open: { ...this.art.open, note: ok ? done : "That did not work here." } };
+    }).catch(() => {
+      if (this.art.open) this.art = { ...this.art, open: { ...this.art.open, note: "That did not work here." } };
+    });
+  }
+
+  copyText(text) {
+    this.runTool(copyTextCommand(text, osWindow()?.platform), "Copied");
+  }
+
+  copyArtifact() {
+    const open = this.art.open;
+    if (!open?.path) return;
+    if (["markdown", "text", "code", "diff"].includes(open.doc.kind)) this.runTool(copyTextCommand(open.text || "", osWindow()?.platform), "Copied");
+    else this.runTool(copyFileCommand(open.path, osWindow()?.platform), "Copied");
+  }
+
+  openStored() {
+    const open = this.art.open;
+    if (open?.path) this.runTool(openFileCommand(open.path, osWindow()?.platform), "Opened");
+  }
+
+  revealStored() {
+    const open = this.art.open;
+    if (open?.path) this.runTool(revealCommand(open.path, osWindow()?.platform), "Shown in Finder");
+  }
+
+  async saveStored() {
+    const open = this.art.open;
+    if (!open?.path) return;
+    try {
+      const dir = `${home()}/Downloads`;
+      const listing = await exec("ls", ["-1", dir], { timeout: 4000 });
+      const ver = artVersion(open.doc, open.v);
+      const name = downloadName(ver?.name || open.doc.title, String(listing.stdout || "").split("\n"));
+      const r = await exec("cp", [open.path, `${dir}/${name}`], { timeout: 8000 });
+      const ok = r.code === 0 || r.code === undefined;
+      this.art = { ...this.art, open: { ...this.art.open, note: ok ? `Saved as ${name}` : "Could not save to Downloads." } };
+    } catch {
+      this.art = { ...this.art, open: { ...this.art.open, note: "Could not save to Downloads." } };
+    }
+  }
+
+  openLink(url) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (cmd) exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {});
+  }
+
   popOutThreads() {
     const chosen = this.currentThread();
     if (chosen) setShared("office.threadChosen", chosen.id);
@@ -4657,6 +4936,9 @@ export default class Office extends View {
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);
+    if (this.role === "artifacts") return drawArtifacts(this);
+    // A role this copy does not know (a newer layout's) draws nothing, not a second floor.
+    if (this.role !== "floor") return div().size_full();
     // The floor block's second view: the Agent Graph in the floor's place. The
     // floor's own drawing (and its model) is skipped while it shows; its timer
     // keeps publishing what the graph and the rails read.

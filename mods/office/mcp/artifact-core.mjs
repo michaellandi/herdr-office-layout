@@ -390,7 +390,7 @@ export function put(me, args = {}) {
       checkBytes(readIndex(), m.buf.length);
       const n = (art.versions[art.versions.length - 1]?.n || 0) + 1;
       const file = storeFile(art.id, n, m.name, m.buf);
-      nextVersion = A.cleanVersion({ n, at: now, by: sender.address, name: m.name, file, size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats });
+      nextVersion = A.cleanVersion({ n, at: now, by: sender.address, name: m.name, file, abs: filePath(file), size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats });
     }
     let result = null;
     try {
@@ -459,7 +459,7 @@ export function put(me, args = {}) {
   const file = storeFile(id, 1, m.name, m.buf);
   const art = {
     id, kind: m.kind, title, author: sender.address, authorName: sender.name || undefined, root: sender.root, created: now, updated: now,
-    versions: [A.cleanVersion({ n: 1, at: now, by: sender.address, name: m.name, file, size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats })],
+    versions: [A.cleanVersion({ n: 1, at: now, by: sender.address, name: m.name, file, abs: filePath(file), size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats })],
     members: shareWith.map((t) => t.address).filter((a) => a !== sender.address), threads: [], flags: [],
     ...(ttl ? { exp: now + ttl * 1000 } : {}),
   };

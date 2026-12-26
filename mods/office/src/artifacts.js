@@ -207,6 +207,8 @@ export function cleanVersion(v) {
   if (typeof v.sha === "string" && /^[a-f0-9]{64}$/.test(v.sha)) out.sha = v.sha;
   if (v.pruned === true) out.pruned = true;
   else if (typeof v.file === "string") out.file = clean(v.file, 300);
+  // Where the writer stored the file (an absolute path on its machine), so a view on that machine opens it without guessing the store.
+  if (!v.pruned && typeof v.abs === "string" && v.abs.startsWith("/")) out.abs = clean(v.abs, 500);
   const note = cleanNote(v.note);
   if (note) out.note = note;
   if (typeof v.lang === "string" && v.lang) out.lang = cleanTitle(v.lang);

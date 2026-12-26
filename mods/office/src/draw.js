@@ -26,6 +26,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
+import { badgeCount } from "./artifactui.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
@@ -431,6 +432,7 @@ export function drawRail(view) {
     .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
     .child(railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e)))
     .child(threadsButton(view))
+    .when(!!artifactsKeyOn(), (el) => el.child(artifactsButton(view)))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
@@ -510,6 +512,27 @@ function threadsButton(view) {
     .child(svg("mods/office/assets/icons/threads.svg").size(13).text_color(ink))
     .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Threads"))
     .when(live > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
+// The Artifacts key: the panel's third tab, with the number of artifacts that
+// are new or changed since the person last had the view open. A layout with
+// no such tab (an older or hand-edited copy) still gets the key, which then
+// opens the view in a window.
+const artifactsKeyOn = () => !demoOn();
+
+function artifactsButton(view) {
+  const on = view.artifactsShown();
+  const count = badgeCount(shared("office.artifacts"), shared("office.artifacts.seen"));
+  const sk = railSkin({ on });
+  const ink = sk ? sk.ink : on ? C.ink : C.soft;
+  const base = h_flex().id("artifacts-btn").h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip(on ? "Hide Artifacts" : count > 0 ? `${count} new or changed` : "Documents, pictures, diffs and links agents made")
+    .on_click(() => view.toggleArtifacts())
+    .child(svg("mods/office/assets/icons/artifacts.svg").size(13).text_color(ink))
+    .child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el) => el.font_family(MONO)).child("Artifacts"))
+    .when(count > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(C.accent).text_size(ts("xs")).font_weight(800).text_color(C.accentInk).child(count > 99 ? "99+" : String(count))))
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 

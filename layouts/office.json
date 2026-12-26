@@ -243,6 +243,16 @@
                   "content": {
                     "mod": "changes"
                   }
+                },
+                {
+                  "id": "artifacts",
+                  "type": "block",
+                  "content": {
+                    "mod": "office",
+                    "props": {
+                      "role": "artifacts"
+                    }
+                  }
                 }
               ]
             }

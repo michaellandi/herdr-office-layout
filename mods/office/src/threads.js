@@ -31,7 +31,23 @@ const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u
 // `name` is the author's display name when it was written, and `helper` is
 // true if the author was a helper (had a parent), so the label survives the
 // terminal: speaker() prefers a live lookup, then these, then a stored name.
-export function makeMessage({ from, kind, text, state, links, flags, at, name, helper, relayed }) {
+// The artifacts a message carries: [{ id, v }], at most four, each a valid
+// artifact id and a version number. Anything else is dropped.
+export const MAX_ARTIFACTS = 4;
+export function cleanArtifactRefs(list) {
+  const seen = new Set();
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (!r || typeof r !== "object" || typeof r.id !== "string" || !/^ar-[a-z0-9]{4,12}$/.test(r.id) || !Number.isInteger(r.v) || r.v < 1) continue;
+    const key = `${r.id}@${r.v}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id: r.id, v: r.v });
+  }
+  return out.slice(0, MAX_ARTIFACTS);
+}
+
+export function makeMessage({ from, kind, text, state, links, flags, at, name, helper, relayed, artifacts }) {
   const k = KINDS.includes(kind) ? kind : "note";
   const msg = { from: clean(from || "you", 64), kind: k, text: clean(text, MAX_TEXT), at: Number.isFinite(at) ? at : Date.now() };
   const nm = clean(name, 64).trim();
@@ -45,6 +61,8 @@ export function makeMessage({ from, kind, text, state, links, flags, at, name, h
   const fl = (Array.isArray(flags) ? flags : []).map((f) => clean(f, 120)).filter(Boolean).slice(0, 8);
   if (fl.length) msg.flags = fl;
   if (relayed === true) msg.relayed = true;
+  const refs = cleanArtifactRefs(artifacts);
+  if (refs.length) msg.artifacts = refs;
   return msg;
 }
 
@@ -502,7 +520,11 @@ export function footerText(id, sayPath) {
 }
 
 // A delivered message: its header and text, then the footer.
-export const deliveryText = (thread, msg, sayPath) => `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}: ${msg.text}\n${footerText(thread.id, sayPath)}`;
+// A message that carries artifacts says how to read them, with or without the tools.
+export const artifactLine = (msg, sayPath) => (Array.isArray(msg.artifacts) && msg.artifacts.length
+  ? `\nArtifacts: ${msg.artifacts.map((a) => `${a.id} v${a.v}`).join(", ")}. Read one with artifact_get, or ${sayPath} artifact show ID.`
+  : "");
+export const deliveryText = (thread, msg, sayPath) => `[office thread ${thread.id} "${thread.topic}"] ${msg.kind}${msg.state ? ` (${msg.state})` : ""} from ${msg.from}: ${msg.text}${artifactLine(msg, sayPath)}\n${footerText(thread.id, sayPath)}`;
 
 // A message in a thread on another machine that this computer's office passes
 // on, since that machine's core cannot reach terminals here: to the owner and

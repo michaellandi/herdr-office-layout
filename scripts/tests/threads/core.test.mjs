@@ -101,7 +101,7 @@ describe("rpc and documents", () => {
 describe("terminals", () => {
   test("terminal: state, address, labels, parent; null when hc does not know it or answers garbage", () => {
     const c = use(core());
-    assert.deepEqual(C.terminal("ada"), { live: true, address: "t2", labels: { "office.root": "t1" }, parent: "t1" });
+    assert.deepEqual(C.terminal("ada"), { live: true, address: "t2", labels: { "office.root": "t1" }, parent: "t1", cwd: null });
     assert.equal(C.terminal("t10").live, false, "finished");
     assert.equal(C.terminal("nobody"), null);
     assert.equal(C.isTerminal("t1"), true);

@@ -116,8 +116,8 @@ describe("mcpInstructions", () => {
     const text = S.mcpInstructions();
     const names = new Set(TOOLS.map((t) => t.name));
     for (const n of text.match(/\b(?:thread|helper|office)_[a-z]+\b/g)) assert.ok(names.has(n), `instructions name ${n}`);
-    // thread_rename is left to its tool description (the instructions are near Kiro's 2048 cap).
-    for (const t of TOOLS) if (t.name !== "thread_rename") assert.ok(text.includes(t.name), `instructions mention ${t.name}`);
+    // thread_rename and the artifact_ tools are left to their tool descriptions (the instructions are near Kiro's 2048 cap).
+    for (const t of TOOLS) if (t.name !== "thread_rename" && !t.name.startsWith("artifact_")) assert.ok(text.includes(t.name), `instructions mention ${t.name}`);
   });
 
   test("the limits it states are the code's", () => {

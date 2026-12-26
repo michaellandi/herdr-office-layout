@@ -172,9 +172,9 @@ describe("serve over streams", () => {
 
 describe("the tool schemas", () => {
   test("the tools, in order, each an object schema with no extra properties", () => {
-    assert.deepEqual(M.TOOLS.map((t) => t.name), ["office_me", "helper_hire", "helper_list", "helper_done", "thread_list", "thread_show", "thread_new", "thread_say", "thread_rename", "thread_owner"]);
+    assert.deepEqual(M.TOOLS.map((t) => t.name), ["office_me", "helper_hire", "helper_list", "helper_done", "thread_list", "thread_show", "thread_new", "thread_say", "thread_rename", "thread_owner", "artifact_put", "artifact_list", "artifact_get", "artifact_share", "artifact_attach", "artifact_delete"]);
     for (const t of M.TOOLS) {
-      assert.match(t.name, /^(thread|helper|office)_[a-z]+$/);
+      assert.match(t.name, /^(thread|helper|office|artifact)_[a-z]+$/);
       assert.equal(t.inputSchema.type, "object", t.name);
       assert.equal(t.inputSchema.additionalProperties, false, t.name);
       for (const r of t.inputSchema.required || []) assert.ok(r in t.inputSchema.properties, `${t.name} requires ${r}`);

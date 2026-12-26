@@ -190,7 +190,7 @@ export function terminal(name) {
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
-    return { live: d.state === "live", address: d.address || name, labels: d.labels || {}, parent: d.parent || null };
+    return { live: d.state === "live", address: d.address || name, labels: d.labels || {}, parent: d.parent || null, cwd: typeof d.cwd === "string" ? d.cwd : null };
   } catch {
     return null;
   }
@@ -368,12 +368,12 @@ export function createThread({ topic, from, to = [] }) {
 // ran it; `extra` are addresses to treat as mentioned (they join the thread).
 // `create` brings a deleted or unknown thread back, named after its id (what
 // office-say does); without it an unknown id is an OfficeError "unknown_thread".
-export function postMessage({ id, kind, text, state, links, from, resolved, extra = [], create = false }) {
+export function postMessage({ id, kind, text, state, links, artifacts, from, resolved, extra = [], create = false }) {
   const r = resolved || mentions(text, from);
   const found = [...new Set([...r.found, ...extra])];
   sameMachine(found);
   const w = who(from);
-  const msg = makeMessage({ from, kind, text, state, links, flags: r.flags, ...w });
+  const msg = makeMessage({ from, kind, text, state, links, artifacts, flags: r.flags, ...w });
   let thread = null;
   const { version, thread: written } = appendMessage(id, msg, (t) => {
     thread = t;

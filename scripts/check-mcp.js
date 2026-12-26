@@ -139,10 +139,10 @@ test('ping, unknown methods, notifications and bad JSON', async () => {
   c.close();
 });
 
-test('tools/list: office_me, the helper_ tools and the six thread_ tools, with object schemas', async () => {
+test('tools/list: office_me, the helper_ tools, the six thread_ tools and the six artifact_ tools, with object schemas', async () => {
   const c = client('t1');
   const { tools } = (await c.request('tools/list')).result;
-  assert.deepEqual(tools.map((t) => t.name), ['office_me', 'helper_hire', 'helper_list', 'helper_done', 'thread_list', 'thread_show', 'thread_new', 'thread_say', 'thread_rename', 'thread_owner']);
+  assert.deepEqual(tools.map((t) => t.name), ['office_me', 'helper_hire', 'helper_list', 'helper_done', 'thread_list', 'thread_show', 'thread_new', 'thread_say', 'thread_rename', 'thread_owner', 'artifact_put', 'artifact_list', 'artifact_get', 'artifact_share', 'artifact_attach', 'artifact_delete']);
   const hire = tools.find((t) => t.name === 'helper_hire');
   assert.ok(!('argv' in hire.inputSchema.properties) && hire.inputSchema.additionalProperties === false, 'no raw argv');
   for (const t of tools) {

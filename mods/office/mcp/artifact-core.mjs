@@ -25,8 +25,22 @@ const fail = (message, code = "bad_input", extra = {}) => new OfficeError(messag
 // office's own data/office-backups); else $XDG_DATA_HOME/herdr-office/artifacts or
 // ~/.local/share/herdr-office/artifacts (the remote machines have no app home).
 // OFFICE_ARTIFACTS_DIR overrides it.
+//
+// The bytes must live where the metadata does: the documents go to the core
+// HC_SESSION names. So with a core other than the default and no HERDR_APP_HOME
+// (a private core's terminals do not get one), the store is that core's own,
+// $XDG_STATE_HOME/herdr-core/<session>/office-artifacts (~/.local/state/...),
+// beside the core's state. It is never the person's real app home, and it goes
+// when the core's state folder does. A session name that cannot be a folder
+// name is an error, never a guess. HERDR_APP_HOME, when set, names the home the
+// core belongs to and wins.
 export function artifactsDir(env = process.env) {
   if (env.OFFICE_ARTIFACTS_DIR) return resolvePath(env.OFFICE_ARTIFACTS_DIR);
+  const session = String(env.HC_SESSION || "").trim();
+  if (!env.HERDR_APP_HOME && session && session !== "default") {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(session)) throw fail(`HC_SESSION "${session.slice(0, 40)}" cannot name a folder for this core's artifact store: use letters, numbers, - and _ (or set OFFICE_ARTIFACTS_DIR)`, "bad_input", { session: session.slice(0, 40) });
+    return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "herdr-core", session, "office-artifacts");
+  }
   const appHome = env.HERDR_APP_HOME || join(homedir(), ".config", "herdr-app");
   if (existsSync(appHome)) return join(appHome, "data", "office-artifacts");
   return join(env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "herdr-office", "artifacts");

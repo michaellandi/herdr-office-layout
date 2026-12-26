@@ -740,8 +740,55 @@ describe("where the bytes go", () => {
     const art = fresh();
     assert.equal(C.artifactsDir(art.core.env()), art.store);
     assert.equal(C.artifactsDir({ HERDR_APP_HOME: join(art.core.dir, "no-such-home"), XDG_DATA_HOME: "/home/you/.data" }), "/home/you/.data/herdr-office/artifacts");
-    assert.equal(C.artifactsDir({ HERDR_APP_HOME: join(art.core.dir, "no-such-home"), HOME: "/home/you" }).endsWith("/.local/share/herdr-office/artifacts") || true, true);
     assert.equal(C.artifactsDir({ OFFICE_ARTIFACTS_DIR: "/tmp/somewhere/else", HERDR_APP_HOME: art.core.env().HERDR_APP_HOME }), "/tmp/somewhere/else");
+  });
+
+  test("the default core, named or not, keeps the store in the app home as before", () => {
+    const art = fresh();
+    for (const HC_SESSION of [undefined, "", "  ", "default"]) assert.equal(C.artifactsDir({ HC_SESSION, HERDR_APP_HOME: art.core.env().HERDR_APP_HOME }), art.store, String(HC_SESSION));
+    const home = join(art.core.dir, "home");
+    assert.equal(C.artifactsDir({ HC_SESSION: "default", HOME: home, HERDR_APP_HOME: art.core.env().HERDR_APP_HOME }), art.store);
+  });
+
+  test("a private core without an app home gets its own store beside its state, never the real app home", () => {
+    const state = "/home/you/.local/state";
+    assert.equal(C.artifactsDir({ HC_SESSION: "rehearsal", XDG_STATE_HOME: state }), "/home/you/.local/state/herdr-core/rehearsal/office-artifacts");
+    assert.ok(C.artifactsDir({ HC_SESSION: "a_b-1" }).endsWith("/.local/state/herdr-core/a_b-1/office-artifacts"));
+    assert.ok(!C.artifactsDir({ HC_SESSION: "rehearsal", XDG_STATE_HOME: state }).includes("herdr-app"));
+  });
+
+  test("an app home that is named wins, and so does an explicit store", () => {
+    const art = fresh();
+    assert.equal(C.artifactsDir({ HC_SESSION: "rehearsal", HERDR_APP_HOME: art.core.env().HERDR_APP_HOME }), art.store);
+    assert.equal(C.artifactsDir({ HC_SESSION: "rehearsal", OFFICE_ARTIFACTS_DIR: "/tmp/elsewhere" }), "/tmp/elsewhere");
+  });
+
+  test("a session name that cannot be a folder name is an error, not a guess", () => {
+    for (const HC_SESSION of ["../etc", "a/b", "a b", "x".repeat(65), ".hidden", "a;rm"]) {
+      assert.throws(() => C.artifactsDir({ HC_SESSION }), (e) => e.code === "bad_input" && /cannot name a folder/.test(e.message) && /OFFICE_ARTIFACTS_DIR/.test(e.message), HC_SESSION);
+    }
+  });
+
+  test("a put in a private core, with no app home, writes the bytes under that core's state and the documents to the core", () => {
+    const art = fresh();
+    const state = join(art.core.dir, "state");
+    const saved = { H: process.env.HERDR_APP_HOME, S: process.env.HC_SESSION, X: process.env.XDG_STATE_HOME };
+    delete process.env.HERDR_APP_HOME;
+    process.env.HC_SESSION = "rehearsal";
+    process.env.XDG_STATE_HOME = state;
+    try {
+      const r = C.put("t1", { title: "Limits", text: "kept with its core" });
+      const bytes = join(state, "herdr-core", "rehearsal", "office-artifacts", r.id, "v1", "limits.txt");
+      assert.equal(readFileSync(bytes, "utf8"), "kept with its core");
+      assert.ok(!existsSync(art.store), "nothing in the app home's folder");
+      assert.equal(art.index()[0].id, r.id, "the metadata went to the core");
+      assert.equal(C.get("t1", { id: r.id }).path, bytes);
+    } finally {
+      for (const [k, v] of [["HERDR_APP_HOME", saved.H], ["HC_SESSION", saved.S], ["XDG_STATE_HOME", saved.X]]) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 
   test("a leftover temporary file from a crash does not stop the next put", () => {

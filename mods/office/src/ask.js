@@ -47,6 +47,7 @@ const UI_NOISE = [
   /·.*·.*·/,
   /\|.*\|/,
   /\bcontext:\s*\d+%/i,
+  /\d+(?:\.\d+)?%\/(?:\d+(?:\.\d+)?[kKmM]|\d{3,})\b/,
   /\bauto-compact\b/i,
   /^tip:/i,
   /\bcredits:\s/i,

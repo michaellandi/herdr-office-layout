@@ -4,8 +4,8 @@
 // in a tab of its own (a desk); helper_hire starts it with hc run --parent the
 // caller (a helper). Both run the catalog's command as Herdr lists it, with
 // no trust flags, so the person's own agent settings (approve for me included)
-// apply; the one addition is the office MCP server for a Claude hire, when
-// Settings says so (mcp.js).
+// apply; the one addition is the office MCP server for a Claude or Pi hire,
+// when Settings says so (mcp.js).
 
 import { hireArgv, getsServer } from "./mcp.js";
 import { hireStart, spaceMachine } from "./startpath.js";

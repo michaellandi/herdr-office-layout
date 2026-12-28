@@ -33,6 +33,11 @@ assert.equal(pressure(81), "hot");
 assert.equal(headWords(gauge), "81% full · not much room left");
 assert.equal(parseGauge("tests passed 94%\n"), null);
 assert.equal(parseGauge("model | ◑ 58%\n").used, 58);
+const piGauge = parseGauge("secret /Users/hidden\n↑1.2k $0.42 23.4%/200k (auto)          grok-4\n");
+assert.equal(piGauge.used, 23);
+assert.equal(piGauge.model, "grok-4");
+assert.equal(JSON.stringify(piGauge).includes("hidden"), false, "a Pi footer keeps the percent and the model, nothing else");
+assert.equal(parseGauge("94%/2 of them\n"), null, "a fraction is not Pi's context gauge");
 
 const secretAsk = "Do you want me to read /Users/secret-name/tokens?";
 const fp = askFingerprint(secretAsk + "\n");
@@ -1115,7 +1120,7 @@ import("../mods/office/src/people.js").then(({ withShells }) => {
 // Office MCP for new hires (mcp.js): off by default; on, a local Claude hire gets the server for that launch
 // and every hire's brief names the thread_ tools.
 {
-  const { MCP_DOC, mcpOn, hireArgv, isClaude, serverEntry, getsServer } = await import("../mods/office/src/mcp.js");
+  const { MCP_DOC, mcpOn, hireArgv, isClaude, isPi, piExtension, serverEntry, getsServer } = await import("../mods/office/src/mcp.js");
   const { MCP_STEERING, THREADS_STEERING } = await import("../mods/office/src/steering.js");
   const { briefText } = await import("../mods/office/src/brief.js");
   assert.equal(MCP_DOC, "office.mcpHires");
@@ -1126,6 +1131,10 @@ import("../mods/office/src/people.js").then(({ withShells }) => {
   const home = "/h/.config/herdr-app";
   assert.deepEqual(hireArgv(claude, { on: false, appHome: home }), ["claude"], "off: unchanged");
   assert.deepEqual(hireArgv(kiro, { on: true, appHome: home }), ["kiro-cli", "chat"], "Kiro has no per-launch option");
+  const pi = { key: "pi", run: ["pi"] };
+  assert.deepEqual(hireArgv(pi, { on: true, appHome: home }), ["pi", "-e", `${home}/mods/office/pi-office.js`], "Pi loads the office extension for this launch");
+  assert.deepEqual(hireArgv({ key: "pi", run: ["pi", "--", "hello"] }, { on: true, appHome: home }), ["pi", "-e", piExtension(home), "--", "hello"], "-e stays a flag, before --");
+  assert.ok(isPi(pi) && isPi({ run: ["/usr/local/bin/pi"] }) && !isPi({ key: "omp", run: ["omp"] }) && !isPi({ key: "pig", run: ["pig"] }));
   assert.deepEqual(hireArgv(claude, { on: true, appHome: home, remote: true }), ["claude"], "a remote space: the path is not there");
   const on = hireArgv(claude, { on: true, appHome: home });
   assert.equal(on.length, 3);
@@ -1135,6 +1144,7 @@ import("../mods/office/src/people.js").then(({ withShells }) => {
   assert.ok(isClaude({ run: ["/usr/local/bin/claude"] }) && !isClaude({ key: "codex", run: ["codex"] }) && !isClaude(null));
   assert.deepEqual(hireArgv(null, { on: true, appHome: home }), []);
   assert.ok(getsServer(claude, on), "a Claude hire with the server: its instructions replace the typed brief");
+  assert.ok(getsServer(pi, hireArgv(pi, { on: true, appHome: home })), "a Pi hire with the server: its instructions replace the typed brief");
   assert.ok(!getsServer(claude, hireArgv(claude, { on: false, appHome: home })) && !getsServer(kiro, hireArgv(kiro, { on: true, appHome: home })), "everyone else still gets the typed brief");
   const plain = briefText("/x/office-say.mjs");
   const withMcp = briefText("/x/office-say.mjs", { mcp: true });
@@ -3415,7 +3425,7 @@ console.log("exit ok");
   const { fileURLToPath } = await import("node:url");
   const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
   // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
-  const need = new Set(["office-say", "claude-resume", "mod.json", "package.json"]);
+  const need = new Set(["office-say", "claude-resume", "pi-office.js", "mod.json", "package.json"]);
   // Paths are relative to mods/office, followed from each file's own folder, so
   // "./x.js", "../src/x.js" and "./sub/x.js" all count (the files may sit in
   // subfolders); one that leaves mods/office is an error.

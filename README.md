@@ -98,7 +98,7 @@ The **⚙** gear in the header ([where](#the-floor-and-cards)). Everything here 
 | Hiring | Default Hire | helpers | Hire on a new card |
 | Hiring | Default Talk | family | Talk on a new card |
 | Hiring | End extra helpers | off | ends helpers started against the rules, instead of only flagging them |
-| Agents | Office MCP for new hires | on | a Claude Code hire starts with the office tools |
+| Agents | Office MCP for new hires | on | a Claude Code or Pi hire starts with the office tools |
 | Folders | Default start folder | not set | where hires start in a space with no start folder of its own |
 | Updates | Check for updates | on | asks GitHub once a day for the latest release |
 
@@ -115,6 +115,7 @@ Agents can use typed tools instead of a shell. An MCP server that the launcher s
 The server runs on the agent's own machine, and nothing is written into your projects.
 
 - **Claude Code**: with **Office MCP for new hires** on (the default), a Claude hire from **+ Hire** starts with the server and its tools allowed.
+- **Pi**: the same switch starts a Pi hire with `-e mods/office/pi-office.js`, which registers the server for that session. Nothing is written to `mcp.json`. A Pi you start yourself needs one `pi mcp add` (see the docs).
 - **Kiro**, once for every session: the Hire screen offers **Set up**, which shows and runs `kiro-cli mcp add --scope global --name herdr-office ...` for you; Settings then says "Kiro set up", with **Remove**.
 
 **Other machines.** A space on another machine gets the same tools, against that machine's own Threads. The office copies them there (`~/.local/share/herdr-office/`) once that machine has Node.js 16 or newer. Until then it says so in that machine's room, on its desk cards and on the Hire screen. The Threads view lists every machine's threads with a machine badge. A thread between an agent here and one there is kept there, and its messages reach agents here while the office is open. Kiro there gets the same **Set up**, run on that machine. A thread across two other machines is not supported yet.

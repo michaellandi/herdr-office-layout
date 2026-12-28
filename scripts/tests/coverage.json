@@ -9,6 +9,10 @@
       "lines": 0,
       "branches": 0
     },
+    "mods/office/pi-office.js": {
+      "lines": 100,
+      "branches": 100
+    },
     "mods/office/mcp/artifact-core.mjs": {
       "lines": 96.1,
       "branches": 86.5

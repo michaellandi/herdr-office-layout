@@ -35,7 +35,7 @@ export function serverEntry(appHome) {
 }
 
 const program = (agent) => {
-  const first = Array.isArray(agent && agent.run) ? String(agent.run[0] || "") : "";
+  const first = Array.isArray(agent.run) ? String(agent.run[0] || "") : "";
   return first.split("/").pop();
 };
 

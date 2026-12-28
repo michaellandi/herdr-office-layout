@@ -35,7 +35,7 @@ export const RETRY_MS = 2 * 60 * 1000;
 export const REMOTE_FILES = [
   "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs",
   "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
-  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "pi-office.js", "mod.json", "package.json",
+  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "node-path", "pi-office.js", "mod.json", "package.json",
 ];
 
 // The storage format the copy writes threads in. 2: archive pages
@@ -183,7 +183,7 @@ export function installScript() {
     'printf "%s\\n" "$ver" | w "$root/current" || exit 1',
     // hc file write makes plain files; agents run the launchers by their path
     // (the reply line under every message), so they must be executable.
-    'hc exec --on "$m" chmod 755 "$root/office-say" "$root/$ver/mods/office/office-say" "$root/$ver/mods/office/claude-resume" > /dev/null || exit 1',
+    'hc exec --on "$m" chmod 755 "$root/office-say" "$root/$ver/mods/office/office-say" "$root/$ver/mods/office/claude-resume" "$root/$ver/mods/office/node-path" > /dev/null || exit 1',
   ].join("\n");
 }
 

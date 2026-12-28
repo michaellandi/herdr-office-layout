@@ -4,6 +4,8 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+- **A helper that needs node starts when the core's PATH has none.** `helper_hire` runs a program whose shebang is `#!/usr/bin/env node` (Pi's launcher included) through `mods/office/node-path`, which finds node the way `office-say` does and puts its directory on PATH. **+ Hire** is unchanged: it already runs in the login shell. A helper that exits before it is idle is removed and the hire fails, with a note in the thread, instead of coming back as a live address.
+
 - **Pi hires get the office tools.** With Office MCP for new hires on, **+ Hire** and `helper_hire` start Pi with `-e mods/office/pi-office.js`, which registers the server for that session. Nothing is written to `mcp.json`. A Pi started by hand still needs `pi mcp add` (see the README). The context gauge reads Pi's footer (`23.4%/200k`), and `office-say install-skill` writes the Threads skill where Pi looks (`~/.agents/skills`).
 
 ## 1.5.0

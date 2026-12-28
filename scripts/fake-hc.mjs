@@ -59,7 +59,7 @@ if (cmd === "connect") {
   }
   const [address, t] = hit;
   if (!live(t)) {
-    console.log(JSON.stringify({ address, name: t.name, parent: t.parent, state: t.state }));
+    console.log(JSON.stringify({ address, name: t.name, parent: t.parent, state: t.state, exit_code: t.exit_code ?? null, screen: t.screen || "" }));
     process.exit(0);
   }
   const set = existsSync(`${dir}/labels.json`) ? JSON.parse(readFileSync(`${dir}/labels.json`, "utf8"))[address] || {} : {};
@@ -74,8 +74,16 @@ if (cmd === "connect") {
   if (opts.includes("--keep")) appendFileSync(`${dir}/kept.log`, "kept\n");
   const address = `t${100 + Object.keys(terminals).length}`;
   appendFileSync(`${dir}/runs.log`, JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), cwd: opt("--cwd"), argv: rest.slice(at + 1) }) + "\n");
-  change(address, { name: opt("--name"), parent: opt("--parent"), labels: {}, created: Date.now(), status: "idle", agent: rest[at + 1] });
-  console.log(JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), state: "live" }));
+  // FAKE_HC_EXIT: the program died as it started (exit 127, no node). The
+  // terminal is already finished, with that code and FAKE_HC_SCREEN as what it
+  // printed, so a hire can refuse it instead of reporting a live helper.
+  const died = process.env.FAKE_HC_EXIT !== undefined && process.env.FAKE_HC_EXIT !== "";
+  change(address, {
+    name: opt("--name"), parent: opt("--parent"), labels: {}, created: Date.now(),
+    status: died ? undefined : "idle", state: died ? "finished" : "live", agent: rest[at + 1],
+    ...(died ? { exit_code: Number(process.env.FAKE_HC_EXIT), screen: process.env.FAKE_HC_SCREEN || "" } : {}),
+  });
+  console.log(JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), state: died ? "finished" : "live" }));
 } else if (cmd === "kill") {
   // A kill ends the terminal and, as hc does by default, every live terminal below it.
   const gone = new Set([rest[0]]);
@@ -108,6 +116,15 @@ if (cmd === "connect") {
     process.exit(0);
   }
   console.log(JSON.stringify({ machines: JSON.parse(process.env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
+} else if (cmd === "exec") {
+  // coreHasNode asks `hc exec -- sh -c 'command -v node'`. FAKE_HC_NODE is that
+  // path when the stand-in core should have one; otherwise node is missing.
+  const node = process.env.FAKE_HC_NODE || "";
+  if (node.startsWith("/")) {
+    console.log(node);
+    process.exit(0);
+  }
+  process.exit(1);
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");
 } else if (cmd === "send") {

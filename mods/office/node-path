@@ -1,0 +1,64 @@
+#!/bin/sh
+# node-path: put Node.js on PATH, then become the program.
+# hc run starts a helper with the core's environment. A core started at login
+# often has no node (nvm and Volta set it only in a login shell), so a program
+# whose shebang is "#!/usr/bin/env node" dies at once: env: node: No such file
+# or directory, exit 127. + Hire does not need this: tab.new runs through the
+# person's login shell. helper_hire wraps only the program that needs it.
+# Usage: node-path PROGRAM [ARGS...]
+# The lookup is the same as office-say (PATH, then nvm, Homebrew,
+# /usr/local/bin, ~/.local/bin and Volta; .node beside this file on another
+# machine). OFFICE_SAY_NODE_PLACES replaces the places outside PATH, for checks.
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ $# -eq 0 ]; then
+  echo "node-path: usage: node-path PROGRAM [ARGS...]" >&2
+  exit 2
+fi
+min=16
+old=
+ok() {
+  v=$("$1" --version 2>/dev/null </dev/null) || return 1
+  m=${v#v}
+  m=${m%%.*}
+  case $m in ''|*[!0-9]*) return 1 ;; esac
+  [ "$m" -ge "$min" ] && return 0
+  old=$v
+  return 1
+}
+n=
+if [ -f "$dir/.node" ]; then
+  c=$(head -n 1 "$dir/.node")
+  [ -x "$c" ] && ok "$c" && n=$c
+fi
+if [ -z "$n" ]; then
+  c=$(command -v node 2>/dev/null)
+  [ -n "$c" ] && ok "$c" && n=$c
+fi
+if [ -z "$n" ]; then
+  if [ -n "${OFFICE_SAY_NODE_PLACES+set}" ]; then
+    for c in $OFFICE_SAY_NODE_PLACES; do
+      [ -x "$c" ] && ok "$c" && n=$c
+    done
+  else
+    for c in "$HOME"/.nvm/versions/node/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node "$HOME"/.local/bin/node "$HOME"/.volta/bin/node; do
+      [ -x "$c" ] && ok "$c" && n=$c
+    done
+  fi
+fi
+if [ -z "$n" ]; then
+  if [ -n "$old" ]; then
+    echo "node-path: needs Node.js $min or newer, found $old (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  else
+    echo "node-path: node not found (looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta)" >&2
+  fi
+  exit 127
+fi
+# dirname of a path, without requiring the file to be on PATH already.
+bindir=$n
+bindir=${bindir%/*}
+case $bindir in
+  ""|.) bindir=/ ;;
+esac
+PATH="$bindir:$PATH"
+export PATH
+exec "$@"

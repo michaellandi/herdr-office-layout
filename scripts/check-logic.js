@@ -3425,7 +3425,7 @@ console.log("exit ok");
   const { fileURLToPath } = await import("node:url");
   const dir = fileURLToPath(new URL("../mods/office/", import.meta.url));
   // REMOTE_FILES is everything office-say.mjs, office-mcp.mjs and hire-wait.mjs import, and their imports.
-  const need = new Set(["office-say", "claude-resume", "pi-office.js", "mod.json", "package.json"]);
+  const need = new Set(["office-say", "claude-resume", "node-path", "pi-office.js", "mod.json", "package.json"]);
   // Paths are relative to mods/office, followed from each file's own folder, so
   // "./x.js", "../src/x.js" and "./sub/x.js" all count (the files may sit in
   // subfolders); one that leaves mods/office is an error.
@@ -3482,7 +3482,7 @@ mkdir -p "$(dirname "${remote}$5")" && cat > "${remote}$5"
   assert.equal(fs.readFileSync(`${remote}${root}/current`, "utf8").trim(), "1.4.0");
   assert.equal(fs.readFileSync(`${remote}${root}/1.4.0/.stamp`, "utf8").trim(), "1.4.0 abc");
   // The launchers are executable: agents run them by their path, as the reply line says.
-  for (const f of [`${remote}${root}/office-say`, `${inst}/office-say`, `${inst}/claude-resume`]) assert.ok(fs.statSync(f).mode & 0o100, `${f} is executable`);
+  for (const f of [`${remote}${root}/office-say`, `${inst}/office-say`, `${inst}/claude-resume`, `${inst}/node-path`]) assert.ok(fs.statSync(f).mode & 0o100, `${f} is executable`);
   // The stable launcher runs the installed office-say with the named node, off PATH, run by its path.
   const say = spawnSync(`${remote}${root}/office-say`, ["help"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmp } });
   assert.equal(say.status, 0, say.stderr);

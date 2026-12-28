@@ -3,9 +3,10 @@
 // before the modules are imported; every test builds its own throwaway world and cleans it up.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
-import { scratch, script, FAKE_HC, catalog, settingsDoc, readLog, until, sleep } from "./fixtures.mjs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { scratch, script, FAKE_HC, catalog, settingsDoc, readLog, until, sleep, OFFICE } from "./fixtures.mjs";
 
 const top = scratch("hol-helpers-top-");
 const wrapper = `${top.dir}/hc`;
@@ -17,7 +18,7 @@ const H = await import("../../../mods/office/mcp/office-helpers.mjs");
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 const Me = await import("../../../mods/office/mcp/office-me.mjs");
 const { setLimitSource } = await import("../../../mods/office/src/permissions.js");
-const { OfficeError } = await import("../../../mods/office/mcp/office-core.mjs");
+const { OfficeError, createThread } = await import("../../../mods/office/mcp/office-core.mjs");
 const { hirePlan } = await import("../../../mods/office/src/hire.js");
 
 const worlds = [];
@@ -51,6 +52,9 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
   });
   delete process.env.FAKE_RUN_FAIL;
   delete process.env.FAKE_NO_KILL;
+  delete process.env.FAKE_HC_EXIT;
+  delete process.env.FAKE_HC_SCREEN;
+  delete process.env.OFFICE_CORE_HAS_NODE;
   const w = {
     dir: box.dir,
     bin: binDir,
@@ -92,6 +96,80 @@ test("resolveCommand: absolute as given, else the first executable file on PATH"
     for (const bad of ["", null, undefined]) assert.equal(H.resolveCommand(bad, path), null);
     assert.equal(H.resolveCommand("tool", null), null);
     assert.equal(H.resolveCommand("tool", undefined), null);
+  } finally { box.cleanup(); }
+});
+
+test("needsEnvNode: the file, a symlink, a literal exec, and Pi's launcher hop", () => {
+  const box = scratch("hol-shebang-");
+  try {
+    const nodeBin = join(box.dir, "env-node");
+    writeFileSync(nodeBin, "#!/usr/bin/env node\nconsole.log(1)\n");
+    chmodSync(nodeBin, 0o755);
+    const plain = join(box.dir, "plain");
+    script(plain, "exit 0");
+    const link = join(box.dir, "link");
+    spawnSync("ln", ["-s", nodeBin, link]);
+    const hop = join(box.dir, "hop");
+    writeFileSync(hop, `#!/bin/sh\nexec ${plain}\n`);
+    chmodSync(hop, 0o755);
+    const envHop = join(box.dir, "env-hop");
+    writeFileSync(envHop, `#!/bin/sh\nexec ${nodeBin}\n`);
+    chmodSync(envHop, 0o755);
+    // Pi's launcher computes the release bin; it does not exec a literal path.
+    const agent = join(box.dir, "agent");
+    const bin = join(agent, "bin");
+    const release = join(agent, "install/releases/1.2.3/node_modules/.bin");
+    mkdirSync(release, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(agent, "install/current-version"), "1.2.3\n");
+    const piBin = join(release, "pi");
+    writeFileSync(piBin, "#!/usr/bin/env node\n");
+    chmodSync(piBin, 0o755);
+    const launcher = join(bin, "pi");
+    writeFileSync(launcher, "#!/bin/sh\npi_current_file=$pi_agent_dir/install/current-version\npi_release_bin=$pi_release_dir/node_modules/.bin/pi\nexec \"$pi_release_bin\" \"$@\"\n");
+    chmodSync(launcher, 0o755);
+    assert.equal(H.needsEnvNode(nodeBin), true);
+    assert.equal(H.needsEnvNode(link), true, "a symlink is followed");
+    assert.equal(H.needsEnvNode(plain), false);
+    assert.equal(H.needsEnvNode(hop), false, "a shell hop to a shell script is not node");
+    assert.equal(H.needsEnvNode(envHop), true, "one hop to an env-node file");
+    assert.equal(H.needsEnvNode(launcher), true, "Pi's managed install is the one hop");
+    assert.equal(H.needsEnvNode(""), false);
+    assert.equal(H.needsEnvNode(join(box.dir, "missing")), false);
+    assert.deepEqual(H.withNodePath(["pi", "--fast"], { home: "/h", program: plain, hasNode: false }), ["pi", "--fast"]);
+    assert.deepEqual(H.withNodePath([launcher], { home: "/h", program: launcher, hasNode: true }), [launcher], "core already has node: no wrap");
+    assert.deepEqual(H.withNodePath([launcher], { home: "/h/", program: launcher, hasNode: false }), ["sh", "/h/mods/office/node-path", launcher]);
+  } finally { box.cleanup(); }
+});
+
+test("earlyExitText names a missing node, and any other early exit", () => {
+  assert.match(H.earlyExitText("pi", { exit_code: 127, screen: "env: node: No such file or directory\n" }), /pi needs node.*Nothing was started/);
+  assert.match(H.earlyExitText("pi", { exit_code: 127, screen: "node-path: node not found\n" }), /core's PATH has none/);
+  assert.match(H.earlyExitText("pi", { exit_code: 2, screen: "bad flag\n" }), /exited before it was idle \(exit 2\): bad flag/);
+  assert.match(H.earlyExitText("pi", { state: "missing" }), /exited before it was idle\. Nothing was started/);
+});
+
+test("node-path puts the found node's directory on PATH, and says so when there is none", () => {
+  const box = scratch("hol-node-path-");
+  try {
+    const node = join(box.dir, "nvm/bin/node");
+    mkdirSync(dirname(node), { recursive: true });
+    script(node, 'if [ "$1" = --version ]; then echo v22.0.0; exit 0; fi\necho "not-version" >&2; exit 1');
+    const prog = join(box.dir, "prog");
+    script(prog, 'printf "%s" "$PATH"');
+    const launcher = join(OFFICE, "node-path");
+    const ok = spawnSync("sh", [launcher, prog], {
+      encoding: "utf8",
+      env: { PATH: "/usr/bin:/bin", HOME: box.dir, OFFICE_SAY_NODE_PLACES: node },
+    });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.ok(ok.stdout.startsWith(`${dirname(node)}:`), ok.stdout);
+    const none = spawnSync("sh", [launcher, prog], {
+      encoding: "utf8",
+      env: { PATH: "/usr/bin:/bin", HOME: box.dir, OFFICE_SAY_NODE_PLACES: "" },
+    });
+    assert.equal(none.status, 127);
+    assert.match(none.stderr, /node not found/);
   } finally { box.cleanup(); }
 });
 
@@ -263,6 +341,69 @@ test("helper_hire: a command missing from the caller's PATH is refused, nothing 
   // An empty PATH finds nothing at all.
   process.env.PATH = "";
   assert.equal(refuses(() => H.helperHire("t2", { name: "ok", task: "x", agent: "kiro" }), "not_found").extra.command, "kiro-cli");
+  await w.done();
+});
+
+test("helper_hire: an env-node program is wrapped when the core has no node, and not when it does", async () => {
+  const w = world({ cat: catalog.map((a) => (a.key === "pi" ? { ...a, run: ["pi"], installed: true } : a)) });
+  writeFileSync(`${w.bin}/pi`, "#!/usr/bin/env node\nconsole.log(1)\n");
+  chmodSync(`${w.bin}/pi`, 0o755);
+  const home = `${w.dir}/app`;
+  mkdirSync(`${home}/mods/office`, { recursive: true });
+  writeFileSync(`${home}/mods/office/node-path`, "#!/bin/sh\nexec \"$@\"\n");
+  process.env.HERDR_APP_HOME = home;
+  process.env.OFFICE_CORE_HAS_NODE = "0";
+  const wrapped = H.helperHire("t2", { name: "pi-a", task: "x", agent: "pi" });
+  assert.deepEqual(w.runs()[0].argv, ["sh", `${home}/mods/office/node-path`, `${w.bin}/pi`]);
+  assert.equal(wrapped.command, `${w.bin}/pi`, "the result still names the program, not the wrapper");
+  process.env.OFFICE_CORE_HAS_NODE = "1";
+  const bare = H.helperHire("t2", { name: "pi-b", task: "x", agent: "pi" });
+  assert.deepEqual(w.runs()[1].argv, [`${w.bin}/pi`], "core has node: no wrap");
+  assert.equal(bare.command, `${w.bin}/pi`);
+  await w.typed(2);
+  await w.done();
+});
+
+test("helper_hire: a helper that exits as it starts is removed, noted, and not a hire", async () => {
+  const w = world();
+  const thread = createThread({ topic: "Quotes", from: "t2", to: [] }).id;
+  process.env.FAKE_HC_EXIT = "127";
+  process.env.FAKE_HC_SCREEN = "env: node: No such file or directory\n";
+  const before = w.runs().length;
+  const e = refuses(() => H.helperHire("t2", { name: "ibm", task: "x", thread }), "not_found");
+  assert.match(e.message, /kiro needs node.*Nothing was started/);
+  assert.equal(w.runs().length, before + 1, "hc run happened, then the terminal was dropped");
+  assert.equal(w.labels()[e.extra?.address], undefined);
+  assert.equal(w.labels().t2, undefined, "no team thread was made, and the caller was not labelled");
+  const posted = w.docs()[`office.thread.${thread}`].value;
+  assert.equal(posted.messages.at(-1).text, e.message);
+  assert.equal(posted.messages.at(-1).kind, "note");
+  assert.equal(posted.members.includes("t100") || posted.members.includes("t101"), false, "a dead helper does not join");
+  assert.equal(H.helperList("t2").helpers.some((h) => h.name === "ibm"), false, "a dead start is not a helper");
+  await w.done();
+});
+
+test("hire-wait posts one note when the helper has already exited", async () => {
+  const w = world();
+  const thread = createThread({ topic: "Gone", from: "t2" }).id;
+  const tree = JSON.parse(process.env.FAKE_HC_TERMINALS);
+  tree.t77 = { name: "ibm", parent: "t2", state: "finished", exit_code: 127, screen: "env: node: No such file or directory\n" };
+  const r = spawnSync(process.execPath, [join(OFFICE, "mcp/hire-wait.mjs"), "t77"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      FAKE_HC_TERMINALS: JSON.stringify(tree),
+      OFFICE_HIRE_TASK: "look up IBM",
+      OFFICE_HIRE_THREAD: thread,
+      OFFICE_HIRE_FROM: "t2",
+      OFFICE_HIRE_NAME: "ibm",
+    },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const posted = w.docs()[`office.thread.${thread}`].value;
+  assert.match(posted.messages.at(-1).text, /ibm needs node.*Nothing was started/);
+  assert.equal(posted.messages.at(-1).kind, "note");
+  assert.equal(w.sent().length, 0, "nothing is typed into a helper that has exited");
   await w.done();
 });
 

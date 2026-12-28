@@ -5,12 +5,11 @@
 // caller instead of a desk.
 
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, statSync, constants } from "node:fs";
-import { dirname, join } from "node:path";
+import { accessSync, closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync, constants } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread } from "./office-core.mjs";
+import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread, postMessage } from "./office-core.mjs";
 import { rememberName, validId } from "../src/threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN, directCount } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "../src/hire.js";
@@ -80,6 +79,158 @@ export function teamTopic(names, task) {
 export function callerNames(me, settings) {
   const tab = String(me?.where || "").split(" / ")[1] || "";
   return [settings?.names?.[me?.address], me?.name, /^\d*$/.test(tab.trim()) ? "" : tab, me?.address];
+}
+
+// Where office-say and node-path say they looked, so a failed hire names the
+// same places.
+export const NODE_LOOKED = "looked on PATH, in nvm, Homebrew, /usr/local/bin, ~/.local/bin and Volta";
+export const NODE_PATH_SCRIPT = "node-path";
+export const nodePath = (home) => `${String(home || "").replace(/\/+$/, "")}/mods/office/${NODE_PATH_SCRIPT}`;
+// How long to watch a new helper before treating it as started. An env-node
+// program the core cannot run exits in milliseconds; a live one is left alone.
+// Tests set this to 0 (and a fake core is already settled).
+export const HIRE_SETTLE_MS = 400;
+export function settleMs() {
+  if (process.env.OFFICE_HIRE_SETTLE_MS !== undefined && process.env.OFFICE_HIRE_SETTLE_MS !== "") return Number(process.env.OFFICE_HIRE_SETTLE_MS) || 0;
+  return process.env.FAKE_HC_DIR ? 0 : HIRE_SETTLE_MS;
+}
+
+const ENV_NODE = /^#!\s*\S*\/env\s+(?:-S\s+)?node(?:\s|$)/;
+const SHELL = /^#!\s*(?:\/(?:usr\/)?bin\/(?:sh|bash|dash)|\/usr\/bin\/env\s+(?:sh|bash))\b/;
+
+function shebangOf(file) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const buf = Buffer.alloc(160);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.slice(0, n).toString("utf8").split("\n")[0];
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) try { closeSync(fd); } catch { /* already closed */ }
+  }
+}
+
+// The file a shell launcher execs, one hop: a literal `exec /path`, or Pi's
+// managed install (it computes the path, then execs node_modules/.bin/pi).
+function shellHop(file) {
+  let text = "";
+  try {
+    text = readFileSync(file, "utf8").slice(0, 8192);
+  } catch {
+    return null;
+  }
+  const lit = text.match(/^exec\s+(\/[^\s"'\\]+)/m);
+  if (lit) return lit[1];
+  if (!text.includes("install/current-version") || !text.includes("node_modules/.bin/")) return null;
+  const agentDir = dirname(dirname(file));
+  let ver = "";
+  try {
+    ver = readFileSync(join(agentDir, "install/current-version"), "utf8").split("\n")[0].trim();
+  } catch {
+    return null;
+  }
+  if (!/^[A-Za-z0-9._+-]+$/.test(ver)) return null;
+  const release = join(agentDir, "install/releases", ver, "node_modules/.bin", basename(file));
+  return existsSync(release) ? release : null;
+}
+
+// True when the program node will be asked for by `env` in the core's PATH:
+// the file itself (symlinks followed), or the one file its shell launcher execs.
+export function needsEnvNode(program) {
+  let cur = String(program || "");
+  const seen = new Set();
+  for (let i = 0; i < 3 && cur && !seen.has(cur); i += 1) {
+    seen.add(cur);
+    try {
+      cur = realpathSync(cur);
+    } catch {
+      return false;
+    }
+    const line = shebangOf(cur);
+    if (ENV_NODE.test(line)) return true;
+    if (!SHELL.test(line)) return false;
+    const next = shellHop(cur);
+    if (!next || seen.has(next)) return false;
+    cur = next;
+  }
+  return false;
+}
+
+// Does the environment hc run will use have node? That is the core's PATH, not
+// this process's: the server runs inside the caller, whose shell often has
+// nvm, while the core does not. OFFICE_CORE_HAS_NODE is for the checks.
+export function coreHasNode() {
+  if (process.env.OFFICE_CORE_HAS_NODE === "0") return false;
+  if (process.env.OFFICE_CORE_HAS_NODE === "1") return true;
+  if (process.env.FAKE_HC_DIR) return true;
+  const r = spawnSync(HC, ["exec", "--", "sh", "-c", "command -v node"], { encoding: "utf8", timeout: 8000 });
+  const line = String(r.stdout || "").trim().split("\n").filter(Boolean).pop() || "";
+  return r.status === 0 && line.startsWith("/");
+}
+
+// argv with node-path in front when the program needs env node and the core
+// has none. Otherwise unchanged. The floor's + Hire is not wrapped.
+export function withNodePath(argv, { home, program, hasNode }) {
+  const run = Array.isArray(argv) ? argv.map(String) : [];
+  if (!run.length || hasNode || !needsEnvNode(program)) return run;
+  return ["sh", nodePath(home), ...run];
+}
+
+export function screenTail(info) {
+  const raw = typeof info?.screen === "string" ? info.screen : "";
+  const line = raw.split("\n").map((s) => s.trim()).filter(Boolean).pop() || "";
+  return line.slice(0, 180);
+}
+
+// What to tell the caller, and to post, when a helper is already gone.
+export function earlyExitText(agent, info) {
+  const who = String(agent || "the helper");
+  const tail = screenTail(info);
+  const code = info && Number.isFinite(Number(info.exit_code)) ? Number(info.exit_code) : null;
+  if (/env:\s*node|node:\s*No such file|node not found/i.test(tail) || (code === 127 && /node/i.test(tail))) {
+    return `${who} needs node, and the Herdr core's PATH has none (${NODE_LOOKED}). Nothing was started.`;
+  }
+  const how = code === null ? "before it was idle" : `before it was idle (exit ${code})`;
+  return `${who} exited ${how}${tail ? `: ${tail}` : ""}. Nothing was started.`;
+}
+
+function terminalNow(address) {
+  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  try {
+    return JSON.parse(r.stdout);
+  } catch {
+    return null;
+  }
+}
+
+// The helper if it left before it stayed up, else null. One look when the
+// wait is 0; otherwise poll until the wait is over and it is still live.
+export function diedDuringSettle(address, ms = settleMs()) {
+  const end = Date.now() + Math.max(0, ms);
+  for (;;) {
+    const d = terminalNow(address);
+    if (!d || d.state !== "live") return d || { state: "missing", address };
+    if (Date.now() >= end) return null;
+    const left = Math.max(0.01, (end - Date.now()) / 1000);
+    spawnSync("sleep", [String(Math.min(0.05, left))]);
+  }
+}
+
+function dropTerminal(address) {
+  const d = terminalNow(address);
+  if (d && d.state === "live") spawnSync(HC, ["kill", address], { encoding: "utf8", timeout: 8000 });
+  spawnSync(HC, ["rm", address], { encoding: "utf8", timeout: 8000 });
+}
+
+function noteEarly(thread, from, text) {
+  if (!thread || !from || !text) return;
+  try {
+    postMessage({ id: thread, kind: "note", text, from });
+  } catch {
+    // The tool error is the report. A missing thread must not hide it.
+  }
 }
 
 // A command as an absolute path: as given when it has a slash, else the first
@@ -175,7 +326,15 @@ export function helperHire(caller, args) {
   const at = plan.program || 0;
   const program = resolveCommand(plan.argv[at], process.env.PATH);
   if (!program) throw fail(`cannot find the command ${plan.argv[at]} on your PATH, so ${agent.key} cannot be started here; nothing was started`, "not_found", { command: plan.argv[at] });
-  const argv = plan.argv.map((a, i) => (i === at ? program : a));
+  let argv = plan.argv.map((a, i) => (i === at ? program : a));
+  // An absolute path does not help a shebang of "#!/usr/bin/env node": the core
+  // still looks up node. Wrap only that case, and only for hc run. + Hire goes
+  // through the login shell and is left alone.
+  if (needsEnvNode(program) && !coreHasNode()) {
+    const wrap = nodePath(home);
+    if (!existsSync(wrap)) throw fail(`${agent.key} needs node, and the Herdr core's PATH has none (${NODE_LOOKED}). The office's node-path launcher is not at ${wrap}, so nothing was started`, "not_found", { command: plan.argv[at] });
+    argv = withNodePath(argv, { home, program, hasNode: false });
+  }
   const cwd = plan.folder || st.me.cwd || null;
   // --keep: like a desk the floor opens, the helper comes back after a core restart
   // (a Claude hire through claude-resume's OSC 7577 report, other agents through their own).
@@ -188,6 +347,17 @@ export function helperHire(caller, args) {
     made = null;
   }
   if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
+  // --bg returns as soon as the terminal exists, before a missing node has
+  // exited it. Watch briefly. A helper already gone is removed and refused:
+  // no address, no budget, no team thread made for a process that never ran.
+  const gone = diedDuringSettle(made.address);
+  if (gone) {
+    const text = earlyExitText(agent.key, gone);
+    const known = args.thread || (validId(st.label(st.me, THREAD_LABEL)) && loadThread(st.label(st.me, THREAD_LABEL)) ? st.label(st.me, THREAD_LABEL) : null);
+    dropTerminal(made.address);
+    noteEarly(known, st.me.address, text);
+    throw fail(text, "not_found", { command: plan.argv[at], exit_code: gone.exit_code ?? null });
+  }
   // The desk it belongs to, as the office writes it, so office_me works for it at once.
   // Not herdr.space: Herdr opens a tab for a terminal labelled with a space, which
   // would make the helper a desk. Its space is found through its parent instead.
@@ -227,7 +397,11 @@ export function helperHire(caller, args) {
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget,
   // send.js deliver), and ends with where and how to report.
   const typed = team ? `${task}\n\n${teamLine(team)}\n${reportLine(sayPath(home), thread, true)}` : `${task}\n\n${reportLine(sayPath(home), thread)}`;
-  const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], { detached: true, stdio: "ignore", env: { ...process.env, OFFICE_HIRE_TASK: typed } });
+  const waiter = spawn(process.execPath, ["--no-warnings", WAITER, made.address], {
+    detached: true,
+    stdio: "ignore",
+    env: { ...process.env, OFFICE_HIRE_TASK: typed, OFFICE_HIRE_THREAD: thread, OFFICE_HIRE_FROM: st.me.address, OFFICE_HIRE_NAME: name },
+  });
   waiter.on("error", () => {});
   waiter.unref();
   // Trees get flat by accumulation: from WIDE_TEAM live direct helpers on (this

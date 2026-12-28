@@ -26,7 +26,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
-import { badgeCount } from "./artifactui.js";
+import { badgeCount, chipOf, iconOf as kindIcon } from "./artifactui.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
@@ -432,12 +432,14 @@ export function drawRail(view) {
     .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
     .child(railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e)))
     .child(threadsButton(view))
-    .when(!!artifactsKeyOn(), (el) => el.child(artifactsButton(view)))
     .child(div().flex_1())
     // While macOS blocks the folder the panels would show, they could only show
     // it as empty: their buttons give way to the warning (and its dialog).
     .when(view.access?.verdict === "blocked", (el) => el.child(accessWarning(view)))
-    .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
+    // Files, Changes, Artifacts: the panel's keys together, then the arrows.
+    .child(h_flex().gap(4).items_center()
+      .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
+      .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view))))
     .child(floorToggle(view));
 }
 
@@ -559,6 +561,20 @@ function speaker(name, saved = null) {
   }
   if (saved && saved.name) return { label: savedLabel(saved, name), plain: saved.name, art: `${cast.id}-sit` };
   return { label: name, plain: name, art: `${cast.id}-sit` };
+}
+
+// The name an artifact's author goes by: the desk or helper name the floor shows
+// (as the Threads view does) for a terminal of this computer, else the name the
+// artifact was saved with, else the address.
+export function artifactWho(by, name = null, machine = null) {
+  if (!machine && by && by !== "you" && (agentOf(by) || termOf(by))) {
+    const plain = speaker(by).plain;
+    if (plain && plain !== by) return plain;
+    // A shell at a desk is named by its cast (personName), as the floor does.
+    const idx = (shared("office.cast") || {})[by];
+    if (Number.isInteger(idx)) return castByIndex(idx).name;
+  }
+  return name || by || "someone";
 }
 
 // Live desk or terminal for a member, or null when it is gone.
@@ -782,6 +798,27 @@ function parseLines(text) {
 // (text.js foldLines).
 const LINES_SHOWN = 24;
 
+// What a message attached (artifacts: [{ id, v }]): one chip each, a click
+// opens the Artifacts view at that artifact. One this office does not know
+// (another machine's not read yet, or gone) says so and does nothing.
+function artifactChips(view, m, mid) {
+  if (!Array.isArray(m.artifacts) || !m.artifacts.length) return [];
+  const index = shared("office.artifacts");
+  const entries = Array.isArray(index) ? index : [];
+  return m.artifacts.map((ref, n) => {
+    const entry = entries.find((e) => e.id === ref.id) || null;
+    const chip = chipOf(ref, entry ? { ...entry, name: artifactWho(entry.by, entry.name, entry.machine) } : null);
+    const live = chip.state === "ok";
+    const base = h_flex().id(`${mid}-art-${n}`).gap(8).items_center().px(8).py(5).rounded(8).bg(C.chip).border(1).border_color(C.line).max_w(360)
+      .when(live, (el) => el.cursor_pointer().hover((s2) => s2.bg(C.hover)).on_click(() => view.showArtifacts({ id: ref.id, v: ref.v, machine: entry?.machine || null })));
+    return stop(base
+      .child(svg(kindIcon(chip.kind)).size(15).text_color(live ? C.soft : C.dim))
+      .child(v_flex().min_w(0).gap(1)
+        .child(div().text_size(ts("sm")).font_weight(700).text_color(live ? C.ink : C.dim).truncate().child(chip.title))
+        .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child([chip.meta, chip.line].filter(Boolean).join(" · ")))));
+  });
+}
+
 function messageText(view, text, mid) {
   const lines = parseLines(text);
   const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
@@ -831,6 +868,7 @@ function messageBubble(view, m, i, thread) {
         .child(div().flex_1())
         .child(div().text_size(ts("xs")).text_color(C.dim).child(ago(m.at))))
       .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
 }
 
@@ -884,6 +922,7 @@ function crtRow(view, m, i, thread) {
       .child(div().flex_1())
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(alpha(amber, "99")).child(ago(m.at))))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
 }
 
@@ -903,6 +942,7 @@ function neonRow(view, m, i, thread) {
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(C.dim).child(ago(m.at)))
       .child(bracketTag(m)))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
     .child(cutCorner(col, C.card, 10));
   // One box: the 1 px border with a faint fill as its glow, and one cut corner.
@@ -942,6 +982,7 @@ function consoleRow(view, m, i, thread) {
   const arm = div().flex_none().w(14).min_h(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
   const text = v_flex().flex_1().min_w(0).gap(4).py(6).when(!mine, (el) => el.pl(10)).when(mine, (el) => el.pr(10))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
   const below = h_flex().relative().w_full().items_stretch()
     .when(!mine, (el) => el.child(arm).child(text))

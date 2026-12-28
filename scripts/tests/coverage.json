@@ -14,8 +14,8 @@
       "branches": 100
     },
     "mods/office/mcp/artifact-core.mjs": {
-      "lines": 96.1,
-      "branches": 86.5
+      "lines": 96.2,
+      "branches": 87.9
     },
     "mods/office/mcp/hire-wait.mjs": {
       "lines": 93,
@@ -35,7 +35,7 @@
     },
     "mods/office/mcp/office-me.mjs": {
       "lines": 98.4,
-      "branches": 81
+      "branches": 81.3
     },
     "mods/office/mcp/office-say.mjs": {
       "lines": 100,
@@ -51,7 +51,15 @@
     },
     "mods/office/src/artifacts.js": {
       "lines": 100,
-      "branches": 93.5
+      "branches": 93.6
+    },
+    "mods/office/src/artifactui.js": {
+      "lines": 98.4,
+      "branches": 85.4
+    },
+    "mods/office/src/artifactview.js": {
+      "lines": 0,
+      "branches": 0
     },
     "mods/office/src/ask.js": {
       "lines": 100,

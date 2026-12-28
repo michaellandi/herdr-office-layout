@@ -4245,6 +4245,9 @@ export default class Office extends View {
           if (on) {
             patch.state = "remote";
             patch.why = `This ${doc.kind} lives on ${on}. Open it there; its title, version and size are shown here.`;
+          } else if (doc.kind === "image") {
+            patch.size = await this.imageSize(path);
+            patch.shown = await this.pictureFor(path, doc.id, ver.n);
           } else if (["markdown", "text", "code", "diff"].includes(doc.kind)) {
             patch.text = await this.readStored(path);
             if (patch.text === null) {
@@ -4260,6 +4263,42 @@ export default class Office extends View {
       }
       cx2.notify();
     });
+  }
+
+  // The image element only loads from the app's own folder, so a picture kept
+  // elsewhere (a private core's store) is copied under data/office-view/ first.
+  // Returns the path relative to the app home.
+  async pictureFor(path, id, n) {
+    const root = String(appHome()).replace(/\/$/, "");
+    if (path && path.startsWith(`${root}/`)) return path.slice(root.length + 1);
+    const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(path || "") || [])[1] || "img";
+    const rel = `data/office-view/${id}-v${n}.${ext}`;
+    try {
+      await exec("sh", ["-c", 'mkdir -p "$1/data/office-view" && cp -f "$2" "$1/$3"', "pic", root, path, rel], { timeout: 6000 });
+      return rel;
+    } catch {
+      return null;
+    }
+  }
+
+  // Pixel size of a stored picture: the system's sips, else a PNG's header.
+  async imageSize(path) {
+    try {
+      const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", path], { timeout: 4000 });
+      const w = Number(/pixelWidth:\s*(\d+)/.exec(String(r.stdout))?.[1]);
+      const h = Number(/pixelHeight:\s*(\d+)/.exec(String(r.stdout))?.[1]);
+      if (w > 0 && h > 0) return { w, h };
+    } catch {
+      /* no sips here */
+    }
+    try {
+      const r = await exec("sh", ["-c", 'head -c 24 "$1" | od -An -tu1', "size", path], { timeout: 4000 });
+      const b = String(r.stdout).trim().split(/\s+/).map(Number);
+      if (b.length >= 24 && b[1] === 80) return { w: ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, h: ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0 };
+    } catch {
+      /* unknown size */
+    }
+    return null;
   }
 
   async readStored(path) {

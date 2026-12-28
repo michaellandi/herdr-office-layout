@@ -63,6 +63,19 @@ export function ageWord(at, now = Date.now()) {
 
 export const authorWord = (e) => e.name || e.by || "someone";
 
+// The icon that stands for each kind (assets/icons).
+export const KIND_ICON = {
+  markdown: "mods/office/assets/icons/kind-markdown.svg",
+  text: "mods/office/assets/icons/kind-text.svg",
+  code: "mods/office/assets/icons/kind-code.svg",
+  diff: "mods/office/assets/icons/kind-diff.svg",
+  image: "mods/office/assets/icons/kind-image.svg",
+  link: "mods/office/assets/icons/kind-link.svg",
+  file: "mods/office/assets/icons/kind-binary.svg",
+};
+export const FALLBACK_ICON = "mods/office/assets/icons/kind-file.svg";
+export const iconOf = (kind) => KIND_ICON[kind] || FALLBACK_ICON;
+
 // The kind as a word for a chip or a title.
 export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", diff: "diff", image: "image", link: "link", file: "file" };
 
@@ -141,7 +154,8 @@ export function foldChanges(ops, context = 2) {
 export function patchRows(text) {
   const rows = [];
   let inHunk = false;
-  for (const line of String(text ?? "").split("\n")) {
+  // The newline that ends the text is not an empty context line.
+  for (const line of String(text ?? "").replace(/\n$/, "").split("\n")) {
     if (line.startsWith("diff --git ")) {
       inHunk = false;
       rows.push({ t: "file", s: line.replace(/^diff --git a\/(.*) b\/.*$/, "$1") });

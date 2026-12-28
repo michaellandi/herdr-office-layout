@@ -7,10 +7,11 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { shared } from "herdr";
 import { C } from "./theme.js";
+import { artifactWho } from "./draw.js";
 import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
-import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, authorWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, KIND_WORD } from "./artifactui.js";
+import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, KIND_WORD, iconOf } from "./artifactui.js";
 
 const SM = 13;
 const TYPE = { xs: SM - 2, sm: SM, md: SM + 1, lg: SM + 3 };
@@ -42,12 +43,13 @@ function iconButton(id, icon, tip, onClick) {
     .child(svg(`${ICONS}/${icon}`).size(13).text_color(C.soft)));
 }
 
-const KIND_ICON = { markdown: "M", text: "T", code: "{}", diff: "±", image: "▣", link: "↗", file: "●" };
-
 function kindMark(kind) {
-  return div().flex_none().w(26).h(26).flex().items_center().justify_center().rounded(6).bg(C.chip)
-    .text_size(ts("xs")).font_weight(800).text_color(C.soft).child(KIND_ICON[kind] || "●");
+  return div().flex_none().w(28).h(28).flex().items_center().justify_center().rounded(6).bg(C.chip)
+    .child(svg(iconOf(kind)).size(15).text_color(C.soft));
 }
+
+// The author as the floor names them (the desk or helper), not the address.
+const whoOf = (e) => artifactWho(e.by, e.name || null, e.machine || null);
 
 function head(view, title, left = [], right = []) {
   const popped = !!view.popped;
@@ -75,7 +77,8 @@ function pills(view, entries) {
   };
   if (authors.length > 1) {
     const by = authors.map((a) => a.by);
-    const name = authors.find((a) => a.by === st.author)?.name;
+    const picked = authors.find((a) => a.by === st.author);
+    const name = picked ? whoOf({ by: picked.by, name: picked.name }) : null;
     extra.child(button("art-author", name ? `From ${truncate(name, 14)}` : "From anyone", () => view.artSet({ author: st.author === null ? by[0] : cycle(by, st.author), pages: 1 }), { on: !!st.author, tip: "Press to go through the authors" }));
   }
   if (machines.length > 1) {
@@ -87,7 +90,7 @@ function pills(view, entries) {
 }
 
 function listRow(view, e, fresh) {
-  const meta = [KIND_WORD[e.kind] || e.kind, e.kind === "link" ? hostOf(e.url || "") : e.kind === "diff" || e.kind === "image" || e.kind === "file" ? `v${e.v}` : `v${e.v}`, authorWord(e), e.machine ? `on ${e.machine}` : null].filter(Boolean).join(" · ");
+  const meta = [KIND_WORD[e.kind] || e.kind, e.kind === "link" ? hostOf(e.url || "") : e.kind === "diff" || e.kind === "image" || e.kind === "file" ? `v${e.v}` : `v${e.v}`, whoOf(e), e.machine ? `on ${e.machine}` : null].filter(Boolean).join(" · ");
   return stop(h_flex().id(`art-row-${e.id}`).w_full().px(8).py(6).gap(8).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(C.hover))
     .on_click((_e, cx) => view.openArtifact(e.id, null, e.machine || null, cx))
     .child(kindMark(e.kind))
@@ -135,7 +138,7 @@ function versionStrip(view, art, open) {
     .child(div().text_size(ts("xs")).text_color(C.dim).child("Versions"))
     .children(vs.map((v) => v.pruned
       ? div().px(6).h(22).flex().items_center().rounded(6).text_size(ts("xs")).text_color(C.dim).tooltip("Dropped to keep the store small").child(`v${v.n}`)
-      : button(`art-v-${v.n}`, `v${v.n}`, () => view.openArtifact(art.id, v.n, open.machine), { on: v.n === open.v, tip: `${authorWord({ by: v.by })} · ${ageWord(v.at)}${v.note ? ` · ${v.note}` : ""}` })))
+      : button(`art-v-${v.n}`, `v${v.n}`, () => view.openArtifact(art.id, v.n, open.machine), { on: v.n === open.v, tip: `${artifactWho(v.by, null, open.machine)} · ${ageWord(v.at)}${v.note ? ` · ${v.note}` : ""}` })))
     .when(open.v > 1 && !vs.find((v) => v.n === open.v - 1)?.pruned && ["markdown", "text", "code"].includes(art.kind), (el) => el
       .child(button("art-changes", open.changes ? "Show the text" : `Changes from v${open.v - 1}`, () => view.artChanges(), { on: !!open.changes })));
 }
@@ -167,16 +170,16 @@ function changesBody(open) {
   if (!rows.length) return stateLine("No changes", "The text is the same as the version before.");
   return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar()
     .child(v_flex().py(6).children(rows.map((r) => r.t === "skip"
-      ? div().px(6).py(2).text_size(ts("xs")).text_color(C.dim).child(`… ${r.n} unchanged lines`)
+      ? div().px(6).py(2).text_size(ts("xs")).text_color(C.dim).child(`… ${r.n} unchanged ${r.n === 1 ? "line" : "lines"}`)
       : lineRow(r.t === "add" ? "+" : r.t === "del" ? "−" : null, r.s, r.t === "add" ? C.good : r.t === "del" ? C.bad : C.soft, r.t === "add" ? "#5ce08a14" : r.t === "del" ? "#ef6b4314" : null))));
 }
 
 function diffBody(open) {
   const files = patchFiles(open.text || "");
-  const rows = patchRows(open.text || "").slice(0, 1200);
+  const rows = patchRows(open.text || "").filter((r) => !(r.t === "meta" && /^(---|\+\+\+) /.test(r.s))).slice(0, 1200);
   return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar()
     .child(v_flex().py(6)
-      .when(files.length > 0, (el) => el.child(v_flex().px(10).pb(6).gap(2).children(files.map((f) => h_flex().gap(8).child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(C.ink).truncate().child(f.name)).child(div().text_size(ts("xs")).font_family(MONO).text_color(C.good).child(`+${f.add}`)).child(div().text_size(ts("xs")).font_family(MONO).text_color(C.bad).child(`−${f.del}`))))))
+      .when(files.length > 1, (el) => el.child(v_flex().px(10).pb(6).gap(2).children(files.map((f) => h_flex().gap(8).child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(C.ink).truncate().child(f.name)).child(div().text_size(ts("xs")).font_family(MONO).text_color(C.good).child(`+${f.add}`)).child(div().text_size(ts("xs")).font_family(MONO).text_color(C.bad).child(`−${f.del}`))))))
       .children(rows.map((r) => r.t === "file"
         ? div().px(6).pt(8).pb(2).text_size(ts("xs")).font_weight(800).text_color(C.ink).child(r.s)
         : r.t === "hunk" || r.t === "meta"
@@ -194,22 +197,30 @@ function linkPage(view, art, open) {
   const url = art.url || open.entry?.url || "";
   const shares = (art.shared || []).slice(-5).reverse();
   return v_flex().id("art-link").flex_1().min_h(0).p(16).gap(10)
-    .child(div().text_size(ts("lg")).font_weight(800).text_color(C.ink).child(art.title))
-    .child(div().text_size(ts("sm")).text_color(C.accent).child(hostOf(url)))
+    .child(div().text_size(ts("lg")).font_weight(800).text_color(C.accent).child(hostOf(url)))
     .child(div().text_size(ts("xs")).font_family(MONO).text_color(C.dim).child(truncate(url, 90)))
     .child(h_flex().gap(6)
       .child(button("art-link-open", "Open in browser", () => view.openLink(url), { accent: true }))
       .child(button("art-link-copy", "Copy link", () => view.copyText(url))))
     .when(shares.length > 0, (el) => el.child(v_flex().gap(2).pt(6)
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child("Shared by"))
-      .children(shares.map((s) => meta(`${s.by} · ${ageWord(s.at)}`)))));
+      .children(shares.map((s) => meta(`${artifactWho(s.by, null, open.machine)} · ${ageWord(s.at)}`)))));
 }
 
-function imageBody(open) {
+function imageBody(view, open) {
   if (open.state === "loading") return stateLine("Loading…");
   if (open.state === "remote") return stateLine(`Opens from ${open.machine}`, open.why || "");
-  if (!open.path) return stateLine("Couldn't find the picture", "");
-  return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar().child(div().p(10).child(image(open.path).max_w_full()));
+  if (!open.shown) return stateLine("Couldn't find the picture", "");
+  // Drawn at its own proportions, as wide as the view allows.
+  const room = view.popped ? 470 : 330;
+  const size = open.size || { w: 4, h: 3 };
+  const scale = Math.min(1, room / size.w, 560 / size.h);
+  const w = Math.max(1, Math.round(size.w * scale));
+  const h = Math.max(1, Math.round(size.h * scale));
+  return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar()
+    .child(v_flex().p(10).gap(6)
+      .child(div().flex_none().w(w).h(h).rounded(6).overflow_hidden().child(image(open.shown).w(w).h(h)))
+      .child(meta(`${size.w} × ${size.h}${scale < 1 ? " · shown smaller" : ""}`)));
 }
 
 function fileBody(art, open, v) {
@@ -234,14 +245,14 @@ function drawViewer(view) {
   const remote = open.state === "remote";
   const actions = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap().border_b(1).border_color(C.line)
     .when(!link && !remote && !!v, (el) => el
-      .child(button("art-copy", art.kind === "image" || art.kind === "file" ? "Copy file" : "Copy", () => view.copyArtifact(), { tip: art.kind === "image" || art.kind === "file" ? "Put the file on the clipboard" : "Put the text on the clipboard" }))
+      .child(button("art-copy", "Copy", () => view.copyArtifact(), { tip: art.kind === "image" || art.kind === "file" ? "Put the file on the clipboard" : "Put the text on the clipboard" }))
       .child(button("art-open", "Open", () => view.openStored(), { tip: "Open with the app that handles it" }))
       .child(button("art-save", "Save to Downloads", () => view.saveStored()))
       .child(button("art-reveal", "Reveal in Finder", () => view.revealStored())))
     .when(!!open.note, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.good).child(open.note)));
-  const sub = [KIND_WORD[art.kind] || art.kind, link ? null : `v${open.v}`, authorWord({ by: art.author, name: art.authorName }), ageWord(v?.at || art.updated), link ? null : fmtBytes(v?.size || 0), open.machine ? `on ${open.machine}` : null].filter(Boolean).join(" · ");
+  const sub = [KIND_WORD[art.kind] || art.kind, link ? null : `v${open.v}`, artifactWho(art.author, art.authorName, open.machine), ageWord(v?.at || art.updated), link ? null : fmtBytes(v?.size || 0), open.machine ? `on ${open.machine}` : null].filter(Boolean).join(" · ");
   const body = link ? linkPage(view, art, open)
-    : art.kind === "image" ? imageBody(open)
+    : art.kind === "image" ? imageBody(view, open)
       : art.kind === "file" ? fileBody(art, open, v)
         : textBody(view, art, open);
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
@@ -249,11 +260,13 @@ function drawViewer(view) {
     .child(h_flex().flex_none().px(10).py(4).child(meta(sub)))
     .when(!!v?.note, (el) => el.child(h_flex().flex_none().px(10).pb(4).child(div().text_size(ts("xs")).text_color(C.soft).child(v.note))))
     .child(versionStrip(view, art, open) || div())
-    .child(actions)
+    .when(link ? !!open.note : true, (el) => el.child(actions))
     .child(body);
 }
 
 export function drawArtifacts(view) {
   if (!view.art) view.art = artState();
-  return view.art.open ? drawViewer(view) : drawList(view);
+  const body = view.art.open ? drawViewer(view) : drawList(view);
+  // A window has no frame of its own here: a thin line keeps it apart from what is behind.
+  return view.popped ? div().size_full().border(1).border_color(C.line).rounded(10).overflow_hidden().child(body) : body;
 }

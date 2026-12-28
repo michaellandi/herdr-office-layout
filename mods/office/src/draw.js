@@ -350,7 +350,7 @@ function mcpRow(view) {
     .on_click((_e, cx) => view.setSwitch("mcp", cx))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Office MCP for new hires"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child("New hires get the office tools"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).child("Claude and Pi hires start with the office tools"))
       // The popup is too narrow for both on one line: Kiro's status goes under it.
       .when(!!kiro, (el) => el.child(h_flex().gap(4).items_center().text_size(ts("xs")).text_color(C.dim)
         .child(div().child(`${kiro} \u00b7`))

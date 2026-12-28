@@ -139,8 +139,8 @@ export const SKILL_DESCRIPTION =
   "Use when you run inside Herdr with the office layout ($HC_TERMINAL_ID is set) and want to talk to other agents or the person through Threads, or when a message in your input starts with [office thread ...]. Covers office-say new, say, show and check.";
 
 // A SKILL.md in the Agent Skills format (Claude Code, Codex, Gemini CLI, Kiro,
-// Cursor, Amp, opencode, goose, Copilot all read it): front matter first, with
-// nothing before it.
+// Cursor, Amp, opencode, goose, Copilot, Pi all read it): front matter first,
+// with nothing before it.
 export function skillMarkdown(say) {
   return [
     "---",
@@ -171,6 +171,9 @@ export const SKILL_TARGETS = [
   { harness: "amp", dir: ".config/agents/skills", detect: ".config/amp" },
   { harness: "opencode", dir: ".config/opencode/skills", detect: ".config/opencode" },
   { harness: "copilot", dir: ".copilot/skills", detect: ".copilot" },
+  // Pi reads ~/.agents/skills as well as its own ~/.pi/agent/skills. One copy
+  // here, shared with Codex and goose, so a Pi install does not list it twice.
+  { harness: "pi", dir: ".agents/skills", detect: ".pi" },
 ];
 
 // The skill folders to write: the CLIs named in "only" (any that are known),

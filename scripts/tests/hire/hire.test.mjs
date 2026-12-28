@@ -45,6 +45,21 @@ test("hirePlan: a plain agent gets its catalog command unchanged, with no server
   assert.equal(p.from, null);
 });
 
+test("hirePlan: a Pi hire loads the office extension and is not wrapped", () => {
+  const pi = { key: "pi", run: ["pi"], installed: true };
+  const on = hirePlan(pi, { mcp: true, appHome: HOME });
+  assert.deepEqual(on.argv, ["pi", "-e", `${HOME}/mods/office/pi-office.js`]);
+  assert.equal(on.program, 0);
+  assert.equal(on.gets, true);
+  const off = hirePlan(pi, { mcp: false, appHome: HOME });
+  assert.deepEqual(off.argv, ["pi"]);
+  assert.equal(off.gets, false);
+  const away = hirePlan(pi, { mcp: true, appHome: HOME, space: { id: "studio/sp1", machine: "studio" } });
+  assert.deepEqual(away.argv, ["pi"], "no copy there yet: the catalog command alone");
+  const there = hirePlan(pi, { mcp: true, appHome: HOME, space: { id: "studio/sp1", machine: "studio" }, remoteHome: "/r/x" });
+  assert.deepEqual(there.argv, ["pi", "-e", "/r/x/mods/office/pi-office.js"]);
+});
+
 test("hirePlan: a Claude hire is wrapped by claude-resume and gets the MCP flags only when the switch is on", () => {
   const on = hirePlan(claude, { mcp: true, appHome: HOME });
   assert.deepEqual(on.argv.slice(0, 3), ["sh", `${HOME}/mods/office/claude-resume`, "claude"]);

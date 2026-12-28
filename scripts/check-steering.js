@@ -141,6 +141,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const named = skillPlan(() => false, ["Kiro", "nope"]);
   assert.deepEqual(named.targets.map((t) => t.dir), [".kiro/skills"]);
   assert.deepEqual(named.unknown, ["nope"]);
+  const pi = skillPlan((rel) => rel === ".pi", null);
+  assert.deepEqual(pi.targets, [{ dir: ".agents/skills", harnesses: ["pi"] }], "Pi writes the shared skills folder, once");
+  const both = skillPlan((rel) => rel === ".pi" || rel === ".codex", null);
+  assert.deepEqual(both.targets, [{ dir: ".agents/skills", harnesses: ["codex", "pi"] }]);
 }
 
 // office-say against a stand-in hc.

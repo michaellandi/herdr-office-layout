@@ -28,12 +28,14 @@ export const VERIFY_MS = 60 * 1000;
 export const RETRY_MS = 2 * 60 * 1000;
 
 // Every file office-say, the MCP server and hire-wait.mjs load, plus the
-// launcher, the Claude wrapper, mod.json (the server's version) and
-// package.json (ES modules). Kept in step with their imports by check-logic.
+// launcher, the Claude wrapper, the Pi extension a hire loads with -e,
+// mod.json (the server's version) and package.json (ES modules). Kept in
+// step with their imports by check-logic; pi-office.js is not imported, it
+// is started by the hire's argv.
 export const REMOTE_FILES = [
   "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs",
   "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
-  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "mod.json", "package.json",
+  "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "pi-office.js", "mod.json", "package.json",
 ];
 
 // The storage format the copy writes threads in. 2: archive pages

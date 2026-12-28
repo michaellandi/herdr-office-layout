@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mcpOn, serverEntry, isClaude, hireArgv, getsServer, MCP_DOC, MCP_NAME } from "../../../mods/office/src/mcp.js";
+import { mcpOn, serverEntry, isClaude, isPi, piExtension, hireArgv, getsServer, MCP_DOC, MCP_NAME } from "../../../mods/office/src/mcp.js";
+import piOffice from "../../../mods/office/pi-office.js";
 
 const HOME = "/Users/you/.config/herdr-app";
 const claude = { key: "claude", run: ["claude", "--model", "sonnet"], installed: true };
@@ -27,7 +28,29 @@ test("isClaude by key or by the command's program name", () => {
   assert.equal(isClaude(undefined), false);
 });
 
-test("hireArgv adds the server for this launch to a Claude hire only, after the agent's own arguments", () => {
+test("hireArgv adds the server for this launch to a Pi hire, as -e before a --", () => {
+  const pi = { key: "pi", run: ["pi", "--model", "grok"], installed: true };
+  const a = hireArgv(pi, { on: true, appHome: HOME, remote: false });
+  assert.deepEqual(a, ["pi", "--model", "grok", "-e", piExtension(HOME)]);
+  assert.deepEqual(hireArgv({ key: "x", run: ["/home/you/bin/pi", "--", "note"] }, { on: true, appHome: HOME }), ["/home/you/bin/pi", "-e", piExtension(HOME), "--", "note"]);
+  assert.equal(isPi(pi), true);
+  assert.equal(isPi({ key: "omp", run: ["omp"] }), false);
+  assert.equal(isPi({ key: "pig", run: ["pig"] }), false);
+  assert.equal(isPi(null), false);
+});
+
+test("pi-office.js registers herdr-office beside office-say, direct, for this session", () => {
+  const calls = [];
+  piOffice({ registerMcpServer: (name, config) => calls.push({ name, config }) });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, MCP_NAME);
+  assert.equal(calls[0].config.command, "sh");
+  assert.equal(calls[0].config.exposure, "direct");
+  assert.equal(calls[0].config.args[1], "mcp");
+  assert.match(calls[0].config.args[0], /\/mods\/office\/office-say$/);
+});
+
+test("hireArgv adds the server for this launch to a Claude hire, after the agent's own arguments", () => {
   const a = hireArgv(claude, { on: true, appHome: HOME, remote: false });
   assert.deepEqual(a.slice(0, 3), ["claude", "--model", "sonnet"]);
   assert.equal(a.length, 5);

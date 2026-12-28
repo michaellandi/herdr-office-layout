@@ -2,6 +2,10 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+- **Pi hires get the office tools.** With Office MCP for new hires on, **+ Hire** and `helper_hire` start Pi with `-e mods/office/pi-office.js`, which registers the server for that session. Nothing is written to `mcp.json`. A Pi started by hand still needs `pi mcp add` (see the README). The context gauge reads Pi's footer (`23.4%/200k`), and `office-say install-skill` writes the Threads skill where Pi looks (`~/.agents/skills`).
+
 ## 1.5.0
 
 The agent graph wraps and shows what needs you, agents on other machines get the office tools, long threads are paged, Settings and Schedules arrive, Claude hires come back after a restart, and `mods/office` is organized into folders.

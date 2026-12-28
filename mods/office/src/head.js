@@ -13,6 +13,10 @@ const TAIL = 16;
 const STATUS_BAR = /[|·]/;
 const WORDED = /\bcontext:?\s*(\d{1,3})\s*%/i;
 const MOONED = /[◐◑◒◓◔◕○●]\s*(\d{1,3})\s*%/u;
+// Pi's footer: "23.4%/200k" or "23.4%/1.0M", sometimes "512" with no suffix
+// when the window is under 1000 tokens. The size is what makes it a gauge
+// and not "94%/2 of them".
+const PI_PCT = /(\d{1,3}(?:\.\d+)?)%\/(?:\d+(?:\.\d+)?[kKmM]|\d{3,})\b/;
 const FAMILIES = ["opus", "sonnet", "haiku", "gpt", "codex", "gemini", "grok", "kimi", "qwen", "glm", "llama", "mistral"];
 const MODEL = new RegExp(`\\b(?:claude[-\\s])?((?:${FAMILIES.join("|")})(?:[-.\\s]?\\d+(?:\\.\\d+)?)*)`, "i");
 const MODEL_MAX = 16;
@@ -23,10 +27,10 @@ export function parseGauge(text, session = null) {
     const line = stripAnsi(lines[i]);
     if (!line.trim()) continue;
     seen += 1;
-    if (!STATUS_BAR.test(line)) continue;
-    const hit = WORDED.exec(line) || MOONED.exec(line);
+    const bar = STATUS_BAR.test(line);
+    const hit = (bar && (WORDED.exec(line) || MOONED.exec(line))) || PI_PCT.exec(line);
     if (!hit) continue;
-    const used = Number(hit[1]);
+    const used = Math.round(Number(hit[1]));
     if (!Number.isInteger(used) || used < 0 || used > 100) continue;
     const model = MODEL.exec(line);
     return {

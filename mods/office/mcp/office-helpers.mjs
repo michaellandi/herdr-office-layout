@@ -25,11 +25,11 @@ const WAITER = fileURLToPath(new URL("./hire-wait.mjs", import.meta.url));
 // The Herdr app home the hire's paths are written in, as the floor's appHome():
 // the folder the launcher ran office-say.mjs from (the install's link, not
 // the checkout it points at), else HERDR_APP_HOME, else the default.
-export function appHomeHere(argv1 = process.argv[1]) {
+export function appHomeHere(argv1 = process.argv[1], env = process.env) {
   const tail = "/mods/office/mcp/office-say.mjs";
   if (argv1 && String(argv1).endsWith(tail)) return String(argv1).slice(0, -tail.length);
-  if (process.env.HERDR_APP_HOME) return process.env.HERDR_APP_HOME;
-  const def = join(process.env.HOME || homedir(), ".config/herdr-app");
+  if (env.HERDR_APP_HOME) return env.HERDR_APP_HOME;
+  const def = join(env.HOME || homedir(), ".config/herdr-app");
   return existsSync(join(def, "mods/office/office-say")) ? def : dirname(dirname(dirname(dirname(SAY_SCRIPT))));
 }
 
@@ -98,13 +98,14 @@ export function settleMs() {
 const ENV_NODE = /^#!\s*\S*\/env\s+(?:-S\s+)?node(?:\s|$)/;
 const SHELL = /^#!\s*(?:\/(?:usr\/)?bin\/(?:sh|bash|dash)|\/usr\/bin\/env\s+(?:sh|bash))\b/;
 
-function shebangOf(file) {
+// The start of a file, or "" when it cannot be read (a directory, a race).
+function readHead(file, n = 8192) {
   let fd;
   try {
     fd = openSync(file, "r");
-    const buf = Buffer.alloc(160);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    return buf.slice(0, n).toString("utf8").split("\n")[0];
+    const buf = Buffer.alloc(n);
+    const got = readSync(fd, buf, 0, n, 0);
+    return buf.slice(0, got).toString("utf8");
   } catch {
     return "";
   } finally {
@@ -112,15 +113,13 @@ function shebangOf(file) {
   }
 }
 
+const shebangOf = (file) => readHead(file, 160).split("\n")[0];
+
 // The file a shell launcher execs, one hop: a literal `exec /path`, or Pi's
 // managed install (it computes the path, then execs node_modules/.bin/pi).
 function shellHop(file) {
-  let text = "";
-  try {
-    text = readFileSync(file, "utf8").slice(0, 8192);
-  } catch {
-    return null;
-  }
+  const text = readHead(file);
+  if (!text) return null;
   const lit = text.match(/^exec\s+(\/[^\s"'\\]+)/m);
   if (lit) return lit[1];
   if (!text.includes("install/current-version") || !text.includes("node_modules/.bin/")) return null;
@@ -218,13 +217,13 @@ export function diedDuringSettle(address, ms = settleMs()) {
   }
 }
 
-function dropTerminal(address) {
+export function dropTerminal(address) {
   const d = terminalNow(address);
   if (d && d.state === "live") spawnSync(HC, ["kill", address], { encoding: "utf8", timeout: 8000 });
   spawnSync(HC, ["rm", address], { encoding: "utf8", timeout: 8000 });
 }
 
-function noteEarly(thread, from, text) {
+export function noteEarly(thread, from, text) {
   if (!thread || !from || !text) return;
   try {
     postMessage({ id: thread, kind: "note", text, from });

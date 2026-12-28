@@ -499,7 +499,12 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.match(await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'codex' }, 'bad_agent'), /kiro, claude/, 'only installed agents');
   await err(ben, 'helper_hire', { name: 'cx', task: 'x', agent: 'sh -c rm' }, 'bad_agent');
   // A command the caller's PATH does not have: refused, nothing started.
-  const ghostEnv = { ...env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` }; // node, for the stand-in hc; no claude
+  // Node's own directory often also holds claude, so the stand-in hc gets a
+  // directory that contains only node.
+  const nodeOnly = `${own}/nodebin`;
+  mkdirSync(nodeOnly);
+  symlinkSync(process.execPath, `${nodeOnly}/node`);
+  const ghostEnv = { ...env, PATH: `${nodeOnly}:/usr/bin:/bin` };
   const ghost = client('t2', ghostEnv);
   opened.push(ghost);
   const before = runs().length;

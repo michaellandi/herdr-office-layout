@@ -116,6 +116,15 @@ if (cmd === "connect") {
     process.exit(0);
   }
   console.log(JSON.stringify({ machines: JSON.parse(process.env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
+} else if (cmd === "exec") {
+  // coreHasNode asks `hc exec -- sh -c 'command -v node'`. FAKE_HC_NODE is that
+  // path when the stand-in core should have one; otherwise node is missing.
+  const node = process.env.FAKE_HC_NODE || "";
+  if (node.startsWith("/")) {
+    console.log(node);
+    process.exit(0);
+  }
+  process.exit(1);
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");
 } else if (cmd === "send") {

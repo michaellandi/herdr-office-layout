@@ -37,6 +37,12 @@ test("hireArgv adds the server for this launch to a Pi hire, as -e before a --",
   assert.equal(isPi({ key: "omp", run: ["omp"] }), false);
   assert.equal(isPi({ key: "pig", run: ["pig"] }), false);
   assert.equal(isPi(null), false);
+  assert.equal(isPi({ key: "x", run: [] }), false);
+  assert.equal(isPi({ key: "x", run: [""] }), false);
+  assert.equal(piExtension(""), "/mods/office/pi-office.js");
+  assert.equal(piExtension(`${HOME}//`), `${HOME}/mods/office/pi-office.js`);
+  assert.deepEqual(hireArgv({ key: "pi", run: ["pi"] }, { on: true, appHome: "", remote: false }), ["pi"]);
+  assert.deepEqual(hireArgv({ key: "pi", run: ["pi"] }, { on: true, appHome: HOME, remote: true }), ["pi"]);
 });
 
 test("pi-office.js registers herdr-office beside office-say, direct, for this session", () => {

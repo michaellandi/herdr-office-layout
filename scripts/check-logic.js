@@ -33,7 +33,7 @@ assert.equal(pressure(81), "hot");
 assert.equal(headWords(gauge), "81% full · not much room left");
 assert.equal(parseGauge("tests passed 94%\n"), null);
 assert.equal(parseGauge("model | ◑ 58%\n").used, 58);
-const piGauge = parseGauge("secret /Users/hidden\n↑1.2k $0.42 23.4%/200k (auto)          grok-4\n");
+const piGauge = parseGauge("secret /Users/you/hidden\n↑1.2k $0.42 23.4%/200k (auto)          grok-4\n");
 assert.equal(piGauge.used, 23);
 assert.equal(piGauge.model, "grok-4");
 assert.equal(JSON.stringify(piGauge).includes("hidden"), false, "a Pi footer keeps the percent and the model, nothing else");

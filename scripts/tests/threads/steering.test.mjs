@@ -154,8 +154,8 @@ describe("the skill", () => {
     assert.equal(shipped, S.skillMarkdown("~/.config/herdr-app/mods/office/office-say"));
   });
 
-  test("SKILL_TARGETS: nine CLIs, relative folders, no folder outside the home", () => {
-    assert.deepEqual(S.SKILL_TARGETS.map((t) => t.harness), ["claude", "codex", "goose", "gemini", "kiro", "cursor", "amp", "opencode", "copilot"]);
+  test("SKILL_TARGETS: the CLIs, relative folders, no folder outside the home", () => {
+    assert.deepEqual(S.SKILL_TARGETS.map((t) => t.harness), ["claude", "codex", "goose", "gemini", "kiro", "cursor", "amp", "opencode", "copilot", "pi"]);
     for (const t of S.SKILL_TARGETS) {
       assert.ok(!t.dir.startsWith("/") && !t.dir.includes(".."), t.dir);
       assert.ok(!t.detect.startsWith("/") && !t.detect.includes(".."), t.detect);

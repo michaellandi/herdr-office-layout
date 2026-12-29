@@ -40,7 +40,7 @@ import { descendants, freeHelpers } from "./src/subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./src/people.js";
 import { dirtArgs, countDirt } from "./src/dirt.js";
 import { exitCommit, exitPlan } from "./src/exit.js";
-import { clampThreads, clampGraph, sizedFrom } from "./src/winsize.js";
+import { clampThreads, clampGraph, clampArtifacts, sizedFrom } from "./src/winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./src/labels.js";
 import { parseGauge } from "./src/head.js";
 import { readAsk } from "./src/ask.js";
@@ -74,6 +74,7 @@ const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
 const TEAM_H = 126;
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
+const ARTIFACTS_SIZE_STORE = "office.artifactsSize.v1";
 const GRANT_STORE = "office.grants.v1";
 // Ending extra helpers (enforce "end") starts only after the person's first
 // change under the tree rules: an upgrade from before inheritance must not end
@@ -413,6 +414,10 @@ export default class Office extends View {
       this.popped = given.popped === true;
       this.overlayId = props().overlay || null;
       this.art = artState();
+      // The window's size (resize handles, startSizing) and the person's last pick.
+      const savedArt = shared("office.artifactsSize");
+      this.winSize = clampArtifacts(savedArt?.w, savedArt?.h);
+      this.sizing = null;
       // A chip or the rail asks for one artifact to be shown (office.artifactsOpen).
       cx.timer.every(250, (cx2) => {
         // Every change replaces this.art, so a new object means redraw.
@@ -458,6 +463,9 @@ export default class Office extends View {
       // The Agent Graph window's size, kept the same way.
       const graphSize = readJson(GRAPH_SIZE_STORE);
       if (graphSize) setShared("office.graphSize", clampGraph(graphSize.w, graphSize.h));
+      // The Artifacts window's size, kept the same way.
+      const artSize = readJson(ARTIFACTS_SIZE_STORE);
+      if (artSize) setShared("office.artifactsSize", clampArtifacts(artSize.w, artSize.h));
       this.pollThreads(cx);
       this.startArtifactsRail(cx);
       cx.timer.every(4000, (cx2) => {
@@ -465,6 +473,11 @@ export default class Office extends View {
         if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
           this.threadsSizeSaved = JSON.stringify(size);
           writeJson(THREADS_SIZE_STORE, size);
+        }
+        const asize = shared("office.artifactsSize");
+        if (asize && JSON.stringify(asize) !== this.artSizeSaved) {
+          this.artSizeSaved = JSON.stringify(asize);
+          writeJson(ARTIFACTS_SIZE_STORE, asize);
         }
         const gsize = shared("office.graphSize");
         if (gsize && JSON.stringify(gsize) !== this.graphSizeSaved) {
@@ -4163,10 +4176,20 @@ export default class Office extends View {
     } else this.popOutArtifacts();
   }
 
-  popOutArtifacts() {
+  // A window, like Threads: it keeps the size the person gave it (office.artifactsSize,
+  // saved by the rail). A resize reopens it under the same key; a move (left or
+  // top edge) opens it under a fresh key, as the Threads window does.
+  popOutArtifacts(size = null, at = null) {
     if (this.role === "artifacts" && !this.popped) run("layout.hide", { id: "panel" });
     setShared("office.artifactsWindow", true);
-    openOverlay({ mod: "office", props: { role: "artifacts", popped: true }, kind: "window", key: "office-artifacts", width: 520, height: 640, frame: "none" });
+    const saved = shared("office.artifactsSize");
+    const { w, h } = size || clampArtifacts(saved?.w, saved?.h);
+    if (at && this.overlayId) {
+      closeOverlay(this.overlayId);
+      setShared("office.artifactsKey", `office-artifacts-at-${Date.now()}`);
+    }
+    const key = shared("office.artifactsKey") || "office-artifacts";
+    openOverlay({ mod: "office", props: { role: "artifacts", popped: true }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
   }
 
   dockArtifacts() {
@@ -4252,6 +4275,11 @@ export default class Office extends View {
     const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null)) || (shared("office.artifacts") || []).find((e) => e.id === id);
     const on = machine || entry?.machine || null;
     const turn = (this.artTurn = (this.artTurn || 0) + 1);
+    // Kept so a window that is reopened (a resize) comes back on the same artifact.
+    if (this.role === "artifacts") {
+      this.artAsked = `own-${Date.now()}`;
+      setShared("office.artifactsOpen", { id, v, machine: machine || null, stamp: this.artAsked });
+    }
     this.art = { ...this.art, open: { id, v, machine: on, entry, doc: null, state: "loading", text: null, prev: null, path: null, pages: 1, changes: false, note: null } };
     this.refresh(cx);
     cx.spawn(async (cx2) => {
@@ -4340,6 +4368,7 @@ export default class Office extends View {
 
   closeArtifact() {
     this.art = { ...this.art, open: null };
+    setShared("office.artifactsOpen", null);
   }
 
   artMoreLines() {
@@ -4453,7 +4482,7 @@ export default class Office extends View {
     if (e?.bounds) this.winBox = { x: e.bounds.x, y: e.bounds.y };
     const s = this.sizing;
     if (!s) return;
-    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : clampThreads);
+    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : this.role === "artifacts" ? clampArtifacts : clampThreads);
     cx.notify();
   }
 
@@ -4467,6 +4496,12 @@ export default class Office extends View {
     if (this.role === "graph") {
       setShared("office.graphSize", { w, h });
       openGraphWindow({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+      return;
+    }
+    if (this.role === "artifacts") {
+      setShared("office.artifactsSize", { w, h });
+      this.winSize = { w, h };
+      this.popOutArtifacts({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
       return;
     }
     setShared("office.threadsSize", { w, h });

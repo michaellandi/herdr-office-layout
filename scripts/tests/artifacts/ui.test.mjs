@@ -163,3 +163,20 @@ describe("kind icons", () => {
     assert.ok(existsSync(U.FALLBACK_ICON));
   });
 });
+
+describe("the Artifacts window's size", async () => {
+  const W = await import("../../../mods/office/src/winsize.js");
+  test("limits and the default", () => {
+    assert.deepEqual(W.clampArtifacts(undefined, undefined), W.ARTIFACTS_DEFAULT);
+    assert.deepEqual(W.clampArtifacts(10, 10), W.ARTIFACTS_MIN);
+    assert.deepEqual(W.clampArtifacts(99999, 99999), W.ARTIFACTS_MAX);
+    assert.deepEqual(W.clampArtifacts(500.4, 600.6), { w: 500, h: 601 });
+  });
+  test("a resize from the left or top keeps the far corner and clamps like the other windows", () => {
+    const s = { dir: "tl", x: 0, y: 0, w: 520, h: 640, ox: 100, oy: 100 };
+    const r = W.sizedFrom(s, -80, -60, W.clampArtifacts);
+    assert.deepEqual(r, { w: 600, h: 700, x: 20, y: 40 });
+    const small = W.sizedFrom({ ...s, dir: "br" }, -1000, -1000, W.clampArtifacts);
+    assert.deepEqual([small.w, small.h], [W.ARTIFACTS_MIN.w, W.ARTIFACTS_MIN.h]);
+  });
+});

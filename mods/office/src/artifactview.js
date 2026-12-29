@@ -7,7 +7,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { shared } from "herdr";
 import { C } from "./theme.js";
-import { artifactWho } from "./draw.js";
+import { artifactWho, resizable } from "./draw.js";
 import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
@@ -268,5 +268,5 @@ export function drawArtifacts(view) {
   if (!view.art) view.art = artState();
   const body = view.art.open ? drawViewer(view) : drawList(view);
   // A window has no frame of its own here: a thin line keeps it apart from what is behind.
-  return view.popped ? div().size_full().border(1).border_color(C.line).rounded(10).overflow_hidden().child(body) : body;
+  return view.popped ? resizable(view, div().id("office-artifacts-root").relative().size_full().rounded(10).border(1).border_color(C.line).overflow_hidden().child(body)) : body;
 }

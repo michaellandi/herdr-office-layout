@@ -439,6 +439,10 @@ export default class Office extends View {
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
       cx.timer.every(200, (cx2) => {
         this.syncFilterInput(cx2);
+        if (this.filterDrawn !== this.filterOpen) {
+          this.filterDrawn = this.filterOpen;
+          cx2.notify();
+        }
         // A Threads view that just sent or changed something asks for a read now.
         const poke = shared("office.threadsPoke");
         if (poke && poke !== this.threadsPoked) {
@@ -623,6 +627,25 @@ export default class Office extends View {
     this.zoom = zoom;
     this.height = height;
     cx.notify();
+  }
+
+  // The rail's own width, for how much of it fits (drawRail, railLevel).
+  railResized(size, cx) {
+    let zoom = 1;
+    try {
+      const z = Number(settings()?.zoom);
+      if (Number.isFinite(z) && z > 0.3 && z < 4) zoom = z;
+    } catch {
+      /* no settings: assume 1 */
+    }
+    const width = Math.round((size?.width || 0) / zoom);
+    if (!width || width === this.railW) return;
+    this.railW = width;
+    cx.notify();
+  }
+
+  toggleRailFilter() {
+    this.filterOpen = !this.filterOpen;
   }
 
   // Everyone with a desk: agents and plain terminals, once per turn (asked

@@ -66,7 +66,8 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
     docs: () => JSON.parse(readFileSync(`${box.dir}/docs.json`, "utf8")),
     labels: () => (existsSync(`${box.dir}/labels.json`) ? JSON.parse(readFileSync(`${box.dir}/labels.json`, "utf8")) : {}),
     // Wait for the detached task typer of n hires to finish, so the folder can go.
-    typed: (n) => until(() => w.sent().length >= n, 6000),
+    // Generous: typing waits on several fake-hc spawns, each slow on a loaded machine. It only bounds a wait that must end.
+    typed: (n) => until(() => w.sent().length >= n, 30000),
     done: async () => { await sleep(50); box.cleanup(); },
   };
   return w;
@@ -891,7 +892,7 @@ test("the server answers helper_list over stdio and exits cleanly when its stdin
   const exited = new Promise((r) => p.on("exit", (c, sig) => r({ c, sig })));
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "helper_list", arguments: {} } }) + "\n");
-  await until(() => out.split("\n").filter(Boolean).length >= 2, 8000);
+  await until(() => out.split("\n").filter(Boolean).length >= 2, 30000);
   p.stdin.end();
   const timer = setTimeout(() => p.kill(), 5000);
   const r = await exited;

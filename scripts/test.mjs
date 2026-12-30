@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 // Runs every check the way CI does, then the node:test suite in scripts/tests/.
 //
-//   node scripts/test.mjs                    syntax, every scripts/check-*, then scripts/tests/
+//   node scripts/test.mjs                    syntax, every scripts/check-*, and scripts/tests/
 //   node scripts/test.mjs --coverage         the same, with a per-module coverage table for mods/,
 //                                            failing when a module drops under scripts/tests/coverage.json
 //   node scripts/test.mjs --update-coverage  as --coverage, then raises the minimums to what was
 //                                            measured (never lowers one) and writes the file
+//   node scripts/test.mjs --only=TEXT        while you work: the syntax pass, then only the checks and
+//                                            test files whose path contains TEXT (repeat to add more).
+//                                            A partial run; run the whole thing before a PR.
+//
+// The checks run at the same time as the suite; each check's output is printed
+// in one piece when the suite is done, in file order. Every step prints its time.
 //
 // Needs node 22: the checks use --experimental-default-type=module, which later
 // versions reject. No dependencies. See docs/testing.md.
-import { spawnSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, appendFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve, relative, sep } from "node:path";
@@ -23,13 +29,23 @@ const MODULE_FLAG = "--experimental-default-type=module";
 
 export function parseArgs(argv) {
   const opts = { coverage: false, update: false, help: false };
+  const only = [];
   for (const a of argv) {
-    if (a === "--coverage") opts.coverage = true;
+    if (a.startsWith("--only=") && a.length > 7) only.push(a.slice(7));
+    else if (a === "--coverage") opts.coverage = true;
     else if (a === "--update-coverage") opts.coverage = opts.update = true;
     else if (a === "-h" || a === "--help") opts.help = true;
     else throw new Error(`unknown argument: ${a} (try --help)`);
   }
+  // A coverage run is judged against every module's minimum, so it is always whole.
+  if (only.length && opts.coverage && !opts.help) throw new Error("--only cannot go with --coverage or --update-coverage: coverage needs the whole suite");
+  if (only.length) opts.only = only;
   return opts;
+}
+
+// The items whose path contains one of the --only texts; all of them without any.
+export function pick(files, only) {
+  return only && only.length ? files.filter((f) => only.some((o) => f.includes(o))) : files;
 }
 
 // The checks need node 22 (see the top of this file). Returns an error text or null.
@@ -214,11 +230,20 @@ export function coverageTable(rows, thresholds) {
 
 // --- Running ---------------------------------------------------------------
 
-function step(title, cmd) {
-  console.log(`\n=== ${title}\n$ ${cmd.map((c) => (c === process.execPath ? "node" : c)).join(" ")}`);
-  const r = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT, stdio: "inherit" });
-  if (r.error) console.error(r.error.message);
-  return r.status === 0;
+const shown = (cmd) => cmd.map((c) => (c === process.execPath ? "node" : c)).join(" ");
+const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+// Runs a command. With live, its output goes straight to this terminal; without,
+// it is kept and returned, to be printed in one piece. Resolves { ok, out, ms }.
+function run(cmd, live) {
+  return new Promise((done) => {
+    const t0 = Date.now();
+    let out = "";
+    const p = spawn(cmd[0], cmd.slice(1), { cwd: ROOT, stdio: live ? "inherit" : ["ignore", "pipe", "pipe"] });
+    if (!live) { p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d)); }
+    p.on("error", (e) => (out += `${e.message}\n`));
+    p.on("close", (code) => done({ ok: code === 0, out, ms: Date.now() - t0 }));
+  });
 }
 
 // node --check on every mod file, a few at a time. Returns the files that fail.
@@ -242,31 +267,37 @@ async function main() {
   let opts;
   try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
   if (opts.help) {
-    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 10).join("\n").replace(/^\/\/ ?/gm, ""));
+    console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1).filter((l, i, a) => a.slice(0, i + 1).every((x) => x.startsWith("//"))).join("\n").replace(/^\/\/ ?/gm, ""));
     return;
   }
   const problem = nodeProblem();
   if (problem) { console.error(problem); process.exit(2); }
 
   const failed = [];
+  const t0 = Date.now();
   console.log("=== Syntax of every mod file");
   const mods = modFiles();
   const bad = await syntaxFailures(mods);
   for (const b of bad) console.error(`${b.f}:\n${b.err}`);
-  console.log(`${mods.length - bad.length} of ${mods.length} parse`);
+  console.log(`${mods.length - bad.length} of ${mods.length} parse (${secs(Date.now() - t0)})`);
   if (bad.length) failed.push("syntax");
 
-  const checks = checkCommands();
-  const tests = testFiles();
+  const checks = checkCommands().filter((c) => pick([c.file], opts.only).length);
+  const tests = pick(testFiles(), opts.only);
+  if (opts.only) console.log(`\n--only ${opts.only.join(", ")}: ${checks.length} check(s) and ${tests.length} test file(s). A partial run.`);
+  // The checks start now, beside the suite, and are printed when it is done.
   // With coverage, the node checks run inside the one covered node --test run
   // below (the same files and flags), so they are not run twice.
-  for (const c of checks) {
-    if (opts.coverage && c.kind !== "sh") continue;
-    if (!step(c.file, c.cmd)) failed.push(c.file);
-  }
+  const side = checks.filter((c) => !opts.coverage || c.kind === "sh").map((c) => ({ c, r: run(c.cmd, false) }));
 
   if (!opts.coverage) {
-    if (tests.length && !step("scripts/tests/", [process.execPath, "--test", MODULE_FLAG, ...tests])) failed.push("scripts/tests/");
+    if (tests.length) {
+      const cmd = [process.execPath, "--test", MODULE_FLAG, ...tests];
+      console.log(`\n=== scripts/tests/ (${side.length} check(s) running beside it)\n$ ${shown(cmd)}`);
+      const r = await run(cmd, true);
+      console.log(`=== scripts/tests/: ${r.ok ? "passed" : "FAILED"} (${secs(r.ms)})`);
+      if (!r.ok) failed.push("scripts/tests/");
+    }
   } else {
     const thresholdPath = join(ROOT, THRESHOLDS);
     if (opts.update) {
@@ -282,12 +313,16 @@ async function main() {
     try {
       const lcovFile = join(tmp, "lcov.info");
       const files = [...checks.filter((c) => c.kind !== "sh").map((c) => c.file), ...tests];
-      const ok = step("checks and scripts/tests/, with coverage", [
+      const cmd = [
         process.execPath, "--test", MODULE_FLAG, "--experimental-test-coverage", "--test-coverage-include=mods/**",
         "--test-reporter=spec", "--test-reporter-destination=stdout",
         "--test-reporter=lcov", `--test-reporter-destination=${lcovFile}`,
         ...files,
-      ]);
+      ];
+      console.log(`\n=== checks and scripts/tests/, with coverage (${side.length} check(s) running beside it)\n$ ${shown(cmd)}`);
+      const r = await run(cmd, true);
+      console.log(`=== checks and scripts/tests/, with coverage: ${r.ok ? "passed" : "FAILED"} (${secs(r.ms)})`);
+      const ok = r.ok;
       if (!ok) failed.push("tests (coverage run)");
       const lcov = existsSync(lcovFile) ? parseLcov(readFileSync(lcovFile, "utf8")) : new Map();
       const rows = coverageRows(mods, lcov);
@@ -309,11 +344,20 @@ async function main() {
     }
   }
 
+  for (const { c, r } of side) {
+    const res = await r;
+    console.log(`\n=== ${c.file}\n$ ${shown(c.cmd)}`);
+    process.stdout.write(res.out);
+    console.log(`=== ${c.file}: ${res.ok ? "passed" : "FAILED"} (${secs(res.ms)})`);
+    if (!res.ok) failed.push(c.file);
+  }
+  console.log(`\ntotal ${secs(Date.now() - t0)}`);
+
   if (failed.length) {
     console.error(`\nFAILED: ${failed.join(", ")}`);
     process.exit(1);
   }
-  console.log("\nall checks passed");
+  console.log(opts.only ? `\npassed, but only --only ${opts.only.join(", ")}: run the whole thing before a PR` : "\nall checks passed");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

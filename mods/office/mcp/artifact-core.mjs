@@ -102,7 +102,6 @@ function prepareStore(dir) {
   try {
     mkdirPrivate(dir);
     accessSync(dir, FS.W_OK | FS.X_OK);
-    if (!statSync(dir).isDirectory()) throw new Error("not a folder");
   } catch (e) {
     throw fail(`the artifacts folder ${dir} cannot be written to (${String(e.code || e.message).slice(0, 60)}). Nothing was stored. Change it in Settings, Folders, Artifacts folder, or ask the person`, "bad_store", { dir });
   }

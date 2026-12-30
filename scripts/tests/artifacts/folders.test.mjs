@@ -195,3 +195,23 @@ describe("a bad folder is refused, with nothing written", () => {
     }
   });
 });
+
+describe("the built-in folder without a named app home, and what is left when things are missing", () => {
+  test("with no HERDR_APP_HOME it is under the user's own folders", () => {
+    const dir = C.artifactsDir({});
+    assert.ok(/office-artifacts$|herdr-office\/artifacts$/.test(dir), dir);
+    assert.ok(C.artifactsDir({ HERDR_APP_HOME: join(tmpdir(), "no-such-home-for-artifacts") }).endsWith("/herdr-office/artifacts"));
+  });
+  test("an address that is no terminal is still somebody, with no family", () => {
+    fresh();
+    assert.deepEqual(C.whoIs("t99"), { address: "t99", root: null, name: "", talk: "family" });
+    assert.deepEqual(C.whoIs("you"), { address: "you", root: null });
+  });
+  test("an artifact that expires after its document is gone is still cleared from the index", () => {
+    const art = fresh();
+    const r = C.put("t1", { title: "Short lived", text: "x", ttl: "1h" });
+    art.core.setDoc(`office.artifact.${r.id}`, null);
+    const out = C.sweep(Date.now() + 2 * 3600 * 1000);
+    assert.deepEqual(out.expired, [r.id]);
+  });
+});

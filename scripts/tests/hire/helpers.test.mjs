@@ -6,11 +6,14 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { scratch, script, FAKE_HC, catalog, settingsDoc, readLog, until, sleep, OFFICE } from "./fixtures.mjs";
+import { scratch, script, FAKE_HC, catalog, settingsDoc, readLog, sleep, OFFICE } from "./fixtures.mjs";
 
 const top = scratch("hol-helpers-top-");
 const wrapper = `${top.dir}/hc`;
-script(wrapper, `if [ "$1" = run ] && [ -n "$FAKE_RUN_FAIL" ]; then echo "hc: cannot start" >&2; exit 4; fi
+// A call from a detached task typer (hire-wait.mjs, the only caller with OFFICE_HIRE_TASK) logs the typer's pid,
+// so typed() can wait on the typer itself rather than on a clock.
+script(wrapper, `if [ -n "$OFFICE_HIRE_TASK" ] && [ -n "$FAKE_HC_DIR" ]; then echo "$PPID" >> "$FAKE_HC_DIR/typers.log"; fi
+if [ "$1" = run ] && [ -n "$FAKE_RUN_FAIL" ]; then echo "hc: cannot start" >&2; exit 4; fi
 if [ "$1" = kill ] && [ -n "$FAKE_NO_KILL" ]; then exit 0; fi
 exec "${process.execPath}" "${FAKE_HC}" "$@"`);
 process.env.HC_BIN = wrapper;
@@ -65,15 +68,50 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
     kills: () => (existsSync(`${box.dir}/kills.log`) ? readFileSync(`${box.dir}/kills.log`, "utf8").trim().split("\n") : []),
     docs: () => JSON.parse(readFileSync(`${box.dir}/docs.json`, "utf8")),
     labels: () => (existsSync(`${box.dir}/labels.json`) ? JSON.parse(readFileSync(`${box.dir}/labels.json`, "utf8")) : {}),
-    // Wait for the detached task typer of n hires to finish, so the folder can go.
-    // Generous: typing waits on several fake-hc spawns, each slow on a loaded machine. It only bounds a wait that must end.
-    typed: (n) => until(() => w.sent().length >= n, 30000),
+    // Wait for the detached task typers of n hires to type their tasks, so the folder can go.
+    typed: (n) => typedBy(w, n),
     done: async () => { await sleep(50); box.cleanup(); },
   };
   return w;
 }
+// Waits on the event itself: n sends in sent.log. It keeps waiting while any task typer
+// (pids in typers.log) is alive, however slow the machine, and fails as soon as every typer
+// has exited short of n sends, naming what never arrived. The one bound is for a typer that
+// never starts at all: there is no process to watch then, and helper_hire swallows a failed
+// spawn, so without it the test would hang. 60 s is ten times the slowest start seen (load 93).
+const TYPER_START_MS = 60000;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+async function typedBy(w, n) {
+  let idleSince = null;
+  for (;;) {
+    if (w.sent().length >= n) return;
+    const pids = [...new Set((existsSync(`${w.dir}/typers.log`) ? readFileSync(`${w.dir}/typers.log`, "utf8") : "").split("\n").filter(Boolean).map(Number))];
+    if (pids.some(alive)) idleSince = null;
+    else {
+      if (w.sent().length >= n) return; // the last typer sent, then exited, between the two reads
+      const what = `${n} typed task(s) never arrived: ${w.sent().length} sent, ${pids.length} task typer(s) started (${pids.join(", ") || "none"}), none still running`;
+      if (pids.length >= n) assert.fail(what);
+      idleSince ??= Date.now();
+      if (Date.now() - idleSince > TYPER_START_MS) assert.fail(`${what}; no new typer started in ${TYPER_START_MS / 1000} s`);
+    }
+    await sleep(25);
+  }
+}
+
 const code = (fn) => { try { fn(); } catch (e) { assert.ok(e instanceof OfficeError, `an OfficeError, got ${e && e.stack}`); return e; } assert.fail("expected a refusal"); };
 const refuses = (fn, want) => { const e = code(fn); assert.equal(e.code, want, e.message); return e; };
+
+// ---------- the wait for typed tasks ----------
+
+test("typed() fails at once, naming what never arrived, when every task typer has exited without sending", async () => {
+  const w = world();
+  const { spawnSync } = await import("node:child_process");
+  writeFileSync(`${w.dir}/typers.log`, `${spawnSync(process.execPath, ["-e", "0"]).pid}\n`);
+  const t0 = Date.now();
+  await assert.rejects(w.typed(1), /1 typed task\(s\) never arrived: 0 sent, 1 task typer\(s\) started .*none still running$/);
+  assert.ok(Date.now() - t0 < 5000, "no clock to run out: it fails as soon as it sees no typer left");
+  await w.done();
+});
 
 // ---------- resolveCommand ----------
 
@@ -880,7 +918,8 @@ test("setLimitSource is reset by each office read, so one caller's settings neve
 
 // ---------- the server as a process ----------
 
-test("the server answers helper_list over stdio and exits cleanly when its stdin closes", async () => {
+// The timeout only catches a server that hangs while alive; it is not a speed check.
+test("the server answers helper_list over stdio and exits cleanly when its stdin closes", { timeout: 180000 }, async () => {
   const { spawn } = await import("node:child_process");
   const tree = baseTree();
   const w = world({ tree });
@@ -889,10 +928,16 @@ test("the server answers helper_list over stdio and exits cleanly when its stdin
   const p = spawn(process.execPath, ["--no-warnings", new URL("../../../mods/office/mcp/office-mcp.mjs", import.meta.url).pathname], { env, stdio: ["pipe", "pipe", "inherit"] });
   let out = "";
   p.stdout.on("data", (d) => { out += d; });
-  const exited = new Promise((r) => p.on("exit", (c, sig) => r({ c, sig })));
+  let gone = null;
+  const exited = new Promise((r) => p.on("exit", (c, sig) => { gone = { c, sig }; r(gone); }));
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
   p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "helper_list", arguments: {} } }) + "\n");
-  await until(() => out.split("\n").filter(Boolean).length >= 2, 30000);
+  // Wait on the replies themselves, or fail at once if the server exits first. No clock:
+  // a server that hangs while alive is caught by this test's own timeout below.
+  while (out.split("\n").filter(Boolean).length < 2) {
+    if (gone) assert.fail(`the server exited (${JSON.stringify(gone)}) after ${out.split("\n").filter(Boolean).length} of 2 replies`);
+    await sleep(20);
+  }
   p.stdin.end();
   const timer = setTimeout(() => p.kill(), 5000);
   const r = await exited;

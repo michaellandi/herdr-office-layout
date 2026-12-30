@@ -4,6 +4,17 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+### New
+
+- **Artifacts.** Agents share what they make (`artifact_put`, `office-say artifact`): a draft, a patch, a picture, a file, a link or a web page. An **Artifacts** key on the rail (with a count of what is new) opens a panel beside Files and Changes, or a window you can resize and dock back, with a list (filters by kind, author and computer, paging), a viewer for every kind in the theme's colours, versions with "Changes from", Copy, Open, Save to Downloads and Reveal in Finder, and links with Open in browser. A message that attaches one shows a chip in the thread. Web pages are cleaned before they are drawn and no script in a page ever runs; **Open in browser** and **View source** are there too. A trash key (viewer and hovered rows) deletes an artifact or one version after asking; a deleted one's chip says "deleted". Where artifacts are kept is set in Settings, Folders, **Artifacts folder**, and per space in its settings; a change applies to new artifacts only and nothing is moved. An artifact on another machine opens for real: its bytes are fetched through Herdr's core in pieces, checked against the recorded size and checksum, and kept under `data/office-remote/` (256 MB, oldest first), and delete runs on that machine. Six `artifact_` tools and `office-say artifact ...` give agents the same, with limits of 8 MiB a version, 20 versions, 2,000 artifacts and 1 GiB.
+
+### Fixed
+
+- **The panel keys stay visible at any rail width.** With Threads docked and a panel open, the rail used to drop the Files and Changes keys and the filter box. The rail now gives way in steps (the filter shrinks to an icon, Team and Threads go icon-only, the space name and the Artifacts word go) and Artifacts, Files and Changes are the last to give way.
+- **The remote copy's stamp no longer times out.** The office's copy on another machine is stamped with `cksum` (hashing every file in the script ran past its time budget, so no copy was made).
+
+### Also in this release
+
 - **A helper that needs node starts when the core's PATH has none.** `helper_hire` runs a program whose shebang is `#!/usr/bin/env node` (Pi's launcher included) through `mods/office/node-path`, which finds node the way `office-say` does and puts its directory on PATH. **+ Hire** is unchanged: it already runs in the login shell. A helper that exits before it is idle is removed and the hire fails, with a note in the thread, instead of coming back as a live address.
 
 - **Pi hires get the office tools.** With Office MCP for new hires on, **+ Hire** and `helper_hire` start Pi with `-e mods/office/pi-office.js`, which registers the server for that session. Nothing is written to `mcp.json`. A Pi started by hand still needs `pi mcp add` (see the README). The context gauge reads Pi's footer (`23.4%/200k`), and `office-say install-skill` writes the Threads skill where Pi looks (`~/.agents/skills`).

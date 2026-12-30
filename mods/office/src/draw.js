@@ -648,6 +648,18 @@ export function artifactWho(by, name = null, machine = null) {
     const idx = (shared("office.cast") || {})[by];
     if (Number.isInteger(idx)) return castByIndex(idx).name;
   }
+  // A machine's artifact saved without a name: that machine's own floor name for
+  // the address (its office.settings, read with the artifacts index), else the address.
+  if (machine && !name && by) {
+    // The desk as this floor shows it (machine/address), when it is on the floor now.
+    const here = `${machine}/${by}`;
+    if (by !== "you" && !String(by).includes("/") && agentOf(here)) {
+      const plain = speaker(here).plain;
+      if (plain && plain !== here) return plain;
+    }
+    const far = (shared("office.artifactNames") || {})[machine];
+    if (far && typeof far[by] === "string" && far[by]) return far[by];
+  }
   return name || by || "someone";
 }
 

@@ -9,8 +9,8 @@ import { KINDS, fmtBytes, hostOf, liveEntries, unseenCount } from "./artifacts.j
 
 // The pills over the list. A pill is a group of kinds.
 export const FILTERS = [
-  { id: "all", label: "All", kinds: KINDS },
-  { id: "docs", label: "Docs", kinds: ["markdown", "text", "code"] },
+  { id: "all", label: "All", kinds: [...KINDS, "page"] },
+  { id: "docs", label: "Docs", kinds: ["markdown", "text", "code", "page"] },
   { id: "images", label: "Images", kinds: ["image"] },
   { id: "diffs", label: "Diffs", kinds: ["diff"] },
   { id: "links", label: "Links", kinds: ["link"] },
@@ -28,7 +28,7 @@ export const filterOf = (id) => FILTERS.find((f) => f.id === id) || FILTERS[0];
 export function listRows(entries, f = {}) {
   const kinds = filterOf(f.kind).kinds;
   return liveEntries(entries || [])
-    .filter((e) => kinds.includes(e.kind))
+    .filter((e) => kinds.includes(viewKind(e)))
     .filter((e) => !f.author || e.by === f.author)
     .filter((e) => !f.thread || (e.threads || []).includes(f.thread))
     .filter((e) => f.machine === undefined || f.machine === null || (e.machine || "") === f.machine)
@@ -74,12 +74,37 @@ export const KIND_ICON = {
   image: "mods/office/assets/icons/kind-image.svg",
   link: "mods/office/assets/icons/kind-link.svg",
   file: "mods/office/assets/icons/kind-binary.svg",
+  page: "mods/office/assets/icons/kind-page.svg",
 };
 export const FALLBACK_ICON = "mods/office/assets/icons/kind-file.svg";
 export const iconOf = (kind) => KIND_ICON[kind] || FALLBACK_ICON;
 
 // The kind as a word for a chip or a title.
-export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", diff: "diff", image: "image", link: "link", file: "file" };
+export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", diff: "diff", image: "image", link: "link", file: "file", page: "page" };
+
+// A web page (an HTML file) is shown as its own kind, "page": stored as
+// whatever its writer called it (code, text or file), so an index entry
+// written by any office-say still reads everywhere, and pages saved before
+// this one are pages too. A version is one when its file is .html or .htm, its
+// mime is text/html, or it is code in HTML; an index entry when its newest
+// file (name_v) or its title ends in .html or .htm.
+const HTML_NAME = /\.html?$/i;
+export function isPage(art, ver = null) {
+  if (!art || !["code", "text", "file"].includes(art.kind)) return false;
+  if (ver && (HTML_NAME.test(String(ver.name || "")) || /^text\/html\b/i.test(String(ver.mime || "")) || String(ver.lang || "").toLowerCase() === "html")) return true;
+  return HTML_NAME.test(String(art.name_v || "")) || HTML_NAME.test(String(art.title || ""));
+}
+export const viewKind = (art, ver = null) => (isPage(art, ver) ? "page" : art?.kind);
+
+// Where the browser opens a page from: its own file when that ends in .html
+// or .htm (the system then picks the browser), else a copy under the app's
+// data/office-view/ with that ending. { path, copy } (copy: the relative path to make, or null).
+export function pageFile(path, id, n, appHome) {
+  if (!path) return null;
+  if (HTML_NAME.test(path)) return { path, copy: null };
+  const rel = `data/office-view/${id}-v${n}.html`;
+  return { path: `${String(appHome || "").replace(/\/$/, "")}/${rel}`, copy: rel };
+}
 
 // A chip for a message's reference `{ id, v }`, from the index entry or null:
 // { title, kind, meta, line, state }. `state` is "gone" for a removed or expired
@@ -88,9 +113,9 @@ export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", dif
 export function chipOf(ref, entry) {
   if (!entry) return { title: ref.id, kind: "file", meta: `v${ref.v}`, line: "not found here", state: "missing" };
   if (entry.gone) return { title: entry.title, kind: entry.kind, meta: `${entry.kind} · v${ref.v}`, line: entry.gone === "expired" ? "expired" : "deleted", state: "gone" };
-  const meta = [KIND_WORD[entry.kind] || entry.kind, entry.kind === "link" ? null : `v${ref.v}`, authorWord(entry), entry.kind === "link" ? null : fmtBytes(entry.size)].filter(Boolean).join(" · ");
+  const meta = [KIND_WORD[viewKind(entry)] || entry.kind, entry.kind === "link" ? null : `v${ref.v}`, authorWord(entry), entry.kind === "link" ? null : fmtBytes(entry.size)].filter(Boolean).join(" · ");
   const line = entry.kind === "link" ? hostOf(entry.url || "") : entry.machine ? `opens from ${entry.machine}` : "";
-  return { title: entry.title, kind: entry.kind, meta, line, state: "ok" };
+  return { title: entry.title, kind: viewKind(entry), meta, line, state: "ok" };
 }
 
 // ---- Changes between two versions ------------------------------------------

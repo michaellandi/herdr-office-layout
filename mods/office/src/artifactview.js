@@ -13,7 +13,8 @@ import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
 import { deleteChoices, choiceLabel } from "./artifactdelete.js";
-import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf } from "./artifactui.js";
+import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, isPage, viewKind } from "./artifactui.js";
+import { safeHref } from "./pagehtml.js";
 
 const SM = 13;
 const TYPE = { xs: SM - 2, sm: SM, md: SM + 1, lg: SM + 3 };
@@ -102,10 +103,10 @@ function pills(view, entries) {
 }
 
 function listRow(view, e, fresh) {
-  const meta = [KIND_WORD[e.kind] || e.kind, e.kind === "link" ? hostOf(e.url || "") : e.kind === "diff" || e.kind === "image" || e.kind === "file" ? `v${e.v}` : `v${e.v}`, whoOf(e), e.machine ? `on ${e.machine}` : null].filter(Boolean).join(" · ");
+  const meta = [KIND_WORD[viewKind(e)] || e.kind, e.kind === "link" ? hostOf(e.url || "") : e.kind === "diff" || e.kind === "image" || e.kind === "file" ? `v${e.v}` : `v${e.v}`, whoOf(e), e.machine ? `on ${e.machine}` : null].filter(Boolean).join(" · ");
   return stop(h_flex().id(`art-row-${e.id}`).w_full().px(8).py(6).gap(8).items_center().rounded(8).cursor_pointer().hover((s) => s.bg(C.hover))
     .on_click((_e, cx) => view.openArtifact(e.id, null, e.machine || null, cx))
-    .child(kindMark(e.kind))
+    .child(kindMark(viewKind(e)))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).truncate().child(e.title))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(meta)))
@@ -281,6 +282,52 @@ function imageBody(view, open) {
       .child(meta(`${size.w} × ${size.h}${scale < 1 ? " · shown smaller" : ""}`)));
 }
 
+// A web page (artifactui.js isPage): drawn by the text view from a cleaned copy
+// (pagehtml.js: no script, style, frame or object, no event attribute, links to
+// http, https and mailto only, pictures as their alt text), in the office's
+// ink, its tables in the theme's colours. Links go through the same opener as a
+// link artifact. A big page is drawn a part at a time (pagehtml.js pagePart),
+// so a render stays inside its budget; the browser has the whole page. "View
+// source" shows it as code.
+function pageBody(view, art, open) {
+  const far = remoteState(view, open);
+  if (far) return far;
+  if (open.state === "loading") return stateLine("Loading…");
+  if (open.state === "failed") return stateLine("Couldn't open this one", open.why || "");
+  if (open.source) return textBody(view, { ...art, kind: "code" }, open);
+  // The part is cleaned and split in tasks of its own (main.js preparePage),
+  // never in a render: a big page's cleaning ran past the render budget.
+  const part = open.part || 1;
+  const pv = open.partView && open.partView.part === part && open.partView.text === open.text ? open.partView : null;
+  if (!pv) return stateLine("Getting the page ready…");
+  const empty = !pv.segs.length;
+  const link = (url) => {
+    if (safeHref(url) && !String(url).startsWith("#")) view.openLink(url);
+  };
+  const more = pv.parts > 1;
+  return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar()
+    .child(v_flex().p(12).gap(8)
+      .when(empty, (el) => el.child(div().text_size(ts("sm")).text_color(C.dim).child("This part of the page has no text of its own.")))
+      .children(pv.segs.map((seg, n) => (seg.t === "table"
+        ? pageTable(seg, `${part}-${n}`)
+        : div().text_size(ts("sm")).text_color(C.ink).child(TextView.html(`art-page-${part}-${n}`, seg.html).selectable(true).text_color(C.ink).on_link_click(link)))))
+      .when(more, (el) => el.child(h_flex().justify_center().gap(6).pt(4)
+        .when(pv.part > 1, (e2) => e2.child(button("art-page-prev", "Previous part", (cx) => view.artPagePart(-1, cx))))
+        .when(pv.part < pv.parts, (e2) => e2.child(button("art-page-next", `Next part (${pv.part + 1} of ${pv.parts})`, (cx) => view.artPagePart(1, cx))))))
+      .when(more || pv.cut || !!open.cut || !!pv.segs.dropped, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).text_center()
+        .child(`${more ? `Part ${pv.part} of ${pv.parts} of this page. ` : "Only the start of this page is shown here. "}Open it in the browser for the full page.`))));
+}
+
+// A table from a page, drawn like a markdown table (tableBlock), with or without a header row.
+function pageTable(seg, key) {
+  const cell = (text, head, last) => div().flex_1().min_w(0).px(8).py(5).border_r(last ? 0 : 1).border_color(C.line).text_size(ts("sm")).font_weight(head ? 700 : 400).text_color(C.ink).child(text || " ");
+  const row = (cells, head, k) => h_flex().id(`art-ptbl-${key}-${k}`).w_full().border_b(1).border_color(C.line).bg(head ? C.chip : "#00000000")
+    .children(cells.map((c, i) => cell(c, head, i === cells.length - 1)));
+  return v_flex().w_full().rounded(6).border(1).border_color(C.line).overflow_hidden()
+    .when(!!seg.head, (el) => el.child(row(seg.head, true, "h")))
+    .children(seg.rows.map((r, k) => row(r, false, k)));
+}
+
 function fileBody(view, art, open, v) {
   const far = remoteState(view, open);
   if (far) return far;
@@ -302,24 +349,30 @@ function drawViewer(view) {
   }
   const v = (art.versions || []).find((x) => x.n === open.v) || null;
   const link = art.kind === "link";
+  const page = isPage(art, v);
   // On another machine, the actions wait for the copy (artifactfetch.js).
   const remote = !!open.machine && open.state !== "ok";
   const actions = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap().border_b(1).border_color(C.line)
+    .when(!link && !remote && !!v && page, (el) => el
+      .child(button("art-page-browser", "Open in browser", () => view.openPageInBrowser(), { accent: true, tip: "Open this copy in the default browser" }))
+      .child(button("art-page-source", "View source", () => view.artToggleSource(), { on: !!open.source, tip: open.source ? "Show the page again" : "The page's HTML as text" })))
     .when(!link && !remote && !!v, (el) => el
-      .child(button("art-copy", "Copy", () => view.copyArtifact(), { tip: art.kind === "image" || art.kind === "file" ? "Put the file on the clipboard" : "Put the text on the clipboard" }))
-      .child(button("art-open", "Open", () => view.openStored(), { tip: "Open with the app that handles it" }))
+      .child(button("art-copy", "Copy", () => view.copyArtifact(), { tip: art.kind === "image" || (art.kind === "file" && !page) ? "Put the file on the clipboard" : "Put the text on the clipboard" }))
+      .when(!page, (e2) => e2.child(button("art-open", "Open", () => view.openStored(), { tip: "Open with the app that handles it" })))
       .child(button("art-save", "Save to Downloads", () => view.saveStored()))
       .child(button("art-reveal", "Reveal in Finder", () => view.revealStored())))
     .when(!!open.note, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(C.good).child(open.note)));
-  const sub = [KIND_WORD[art.kind] || art.kind, link ? null : `v${open.v}`, artifactWho(art.author, art.authorName, open.machine), ageWord(v?.at || art.updated), link ? null : fmtBytes(v?.size || 0), open.machine ? `on ${open.machine}` : null].filter(Boolean).join(" · ");
+  const sub = [KIND_WORD[viewKind(art, v)] || art.kind, link ? null : `v${open.v}`, artifactWho(art.author, art.authorName, open.machine), ageWord(v?.at || art.updated), link ? null : fmtBytes(v?.size || 0), open.machine ? `on ${open.machine}` : null].filter(Boolean).join(" · ");
   const body = link ? linkPage(view, art, open)
+    : page ? pageBody(view, art, open)
     : art.kind === "image" ? imageBody(view, open)
       : art.kind === "file" ? fileBody(view, art, open, v)
         : textBody(view, art, open);
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
     .child(head(view, art.title, [back], [iconButton("art-delete", "trash.svg", "Delete this artifact", (cx) => view.askDeleteArtifact(art.id, open.machine, cx))]))
     .child(h_flex().flex_none().px(10).py(4).child(meta(sub)))
-    .when(!!v?.note, (el) => el.child(h_flex().flex_none().px(10).pb(4).child(div().text_size(ts("xs")).text_color(C.soft).child(v.note))))
+    // The note wraps: as one row's only child with no width of its own it ran off the right edge.
+    .when(!!v?.note, (el) => el.child(h_flex().flex_none().w_full().px(10).pb(4).child(div().flex_1().min_w(0).text_size(ts("xs")).line_height(1.4).text_color(C.soft).child(v.note))))
     .child(versionStrip(view, art, open) || div())
     .when(link ? !!open.note : true, (el) => el.child(actions))
     .child(body);

@@ -265,6 +265,8 @@ export function indexEntry(art) {
     id: art.id, title: art.title, kind: art.kind, by: art.author, ...(art.authorName ? { name: art.authorName } : {}),
     root: art.root, v: v ? v.n : 0, size: sizeOf(art), created: art.created, updated: art.updated,
     members: art.members, threads: art.threads,
+    // The newest version's file name, so a list can tell a web page (artifactui.js isPage) without reading the artifact.
+    ...(v && v.name ? { name_v: v.name } : {}),
     ...(art.exp ? { exp: art.exp } : {}),
     ...(art.url ? { url: art.url } : {}),
     ...(art.gone ? { gone: art.gone, goneAt: art.goneAt } : {}),
@@ -285,6 +287,7 @@ export function readIndex(value) {
       members: cleanList(e.members, LIMITS.members), threads: cleanList(e.threads, LIMITS.threads),
       ...(Number.isFinite(e.exp) && e.exp > 0 ? { exp: e.exp } : {}),
       ...(typeof e.url === "string" ? { url: e.url } : {}),
+      ...(typeof e.name_v === "string" && e.name_v ? { name_v: clean(e.name_v, 200) } : {}),
       ...(e.gone === "expired" || e.gone === "deleted" ? { gone: e.gone, goneAt: Number(e.goneAt) || 0 } : {}),
     });
   }

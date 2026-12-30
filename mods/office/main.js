@@ -61,7 +61,8 @@ import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
 import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
-import { askedOpen, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount } from "./src/artifactui.js";
+import { askedOpen, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount, isPage, pageFile } from "./src/artifactui.js";
+import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
@@ -4297,14 +4298,20 @@ export default class Office extends View {
     cx.spawn(async (cx2) => {
       try {
         const all = [];
+        const farNames = {};
         for (const on of [null, ...this.threadMachines()]) {
           try {
-            const got = (await threadsAsk([ART_INDEX], on)).get(ART_INDEX);
-            for (const e of readArtIndex(got?.value)) all.push(on ? { ...e, machine: on } : e);
+            // From another machine also its office.settings: the floor names it was given for its
+            // own addresses, for an author saved without a name (draw.js artifactWho).
+            const asked = await threadsAsk(on ? [ART_INDEX, SETTINGS_DOC] : [ART_INDEX], on);
+            for (const e of readArtIndex(asked.get(ART_INDEX)?.value)) all.push(on ? { ...e, machine: on } : e);
+            const names = on ? asked.get(SETTINGS_DOC)?.value?.names : null;
+            if (names && typeof names === "object") farNames[on] = names;
           } catch {
             if (!on) throw new Error("this computer's index could not be read");
           }
         }
+        if (JSON.stringify(farNames) !== JSON.stringify(shared("office.artifactNames") || {})) setShared("office.artifactNames", farNames);
         const json = JSON.stringify(all);
         if (json !== this.artSeen) {
           this.artSeen = json;
@@ -4374,8 +4381,10 @@ export default class Office extends View {
           if (doc.kind === "image") {
             patch.size = await this.imageSize(path);
             patch.shown = await this.pictureFor(path, doc.id, ver.n);
-          } else if (["markdown", "text", "code", "diff"].includes(doc.kind)) {
-            patch.text = await this.readStored(path);
+          } else if (["markdown", "text", "code", "diff"].includes(doc.kind) || isPage(doc, ver)) {
+            // A page is read further than other text (PAGE_READ); what is drawn is capped apart (pagehtml.js).
+            patch.text = await this.readStored(path, isPage(doc, ver) ? PAGE_READ : undefined);
+            if (patch.text !== null && isPage(doc, ver)) patch.cut = patch.text.length >= PAGE_READ;
             if (patch.text === null) {
               patch.state = "failed";
               patch.why = "The stored file could not be read.";
@@ -4383,6 +4392,7 @@ export default class Office extends View {
           }
         }
         this.art = { ...this.art, open: { ...this.art.open, ...patch } };
+        if (isPage(doc, ver) && typeof patch.text === "string") this.preparePage(cx2);
       } catch (e) {
         if (turn !== this.artTurn) return;
         this.art = { ...this.art, open: { ...this.art.open, state: "failed", why: failReason(e) } };
@@ -4445,10 +4455,10 @@ export default class Office extends View {
     return null;
   }
 
-  async readStored(path) {
+  async readStored(path, max = 262144) {
     if (!path) return null;
     try {
-      const r = await exec("head", ["-c", "262144", path], { timeout: 5000 });
+      const r = await exec("head", ["-c", String(max), path], { timeout: 5000 });
       return r.code === 0 || r.code === undefined ? String(r.stdout ?? "") : null;
     } catch {
       return null;
@@ -4462,6 +4472,58 @@ export default class Office extends View {
   closeArtifact() {
     this.art = { ...this.art, open: null };
     setShared("office.artifactsOpen", null);
+  }
+
+  // A page: its source as code, or the page again; a bigger piece of it drawn.
+  artToggleSource() {
+    const open = this.art.open;
+    if (open) this.art = { ...this.art, open: { ...open, source: !open.source, pages: 1 } };
+  }
+
+  // The next or the previous part of a big page (pagehtml.js pagePart).
+  artPagePart(step, cx) {
+    const open = this.art.open;
+    if (!open) return;
+    this.art = { ...this.art, open: { ...open, part: Math.max(1, (open.part || 1) + step) } };
+    this.preparePage(cx);
+  }
+
+  // The shown part of a page, cleaned (pagehtml.js pagePart) and split
+  // (htmlSegments) in two tasks of their own: each task has its own script
+  // budget, and a render only draws what is ready (artifactview.js pageBody).
+  preparePage(cx) {
+    const open = this.art.open;
+    if (!open || !cx || !open.doc || typeof open.text !== "string") return;
+    const { id, text } = open;
+    const part = open.part || 1;
+    const same = () => this.art.open && this.art.open.id === id && this.art.open.text === text && (this.art.open.part || 1) === part;
+    cx.timer.after(1, (cx2) => {
+      if (!same()) return;
+      const got = pagePart(text, part);
+      cx2.timer.after(1, (cx3) => {
+        if (!same()) return;
+        this.art = { ...this.art, open: { ...this.art.open, part: got.part, partView: { ...got, text, segs: htmlSegments(got.html) } } };
+        cx3.notify();
+      });
+    });
+  }
+
+  // A page opens in the default browser from its copy here (the stored file,
+  // or the copy brought from its machine). The system picks the browser by the
+  // .html ending; a copy without one is copied under data/office-view/ first.
+  async openPageInBrowser() {
+    const open = this.art.open;
+    const target = open?.path ? pageFile(open.path, open.id, open.v, appHome()) : null;
+    if (!target) return;
+    if (target.copy) {
+      try {
+        await exec("sh", ["-c", 'mkdir -p "$1/data/office-view" && cp -f "$2" "$1/$3"', "page", String(appHome()).replace(/\/$/, ""), open.path, target.copy], { timeout: 6000 });
+      } catch {
+        this.art = { ...this.art, open: { ...this.art.open, note: "Could not make a copy to open" } };
+        return;
+      }
+    }
+    this.runTool(openFileCommand(target.path, osWindow()?.platform), "Opened in the browser");
   }
 
   artMoreLines() {
@@ -4500,7 +4562,7 @@ export default class Office extends View {
   copyArtifact() {
     const open = this.art.open;
     if (!open?.path) return;
-    if (["markdown", "text", "code", "diff"].includes(open.doc.kind)) this.runTool(copyTextCommand(open.text || "", osWindow()?.platform), "Copied");
+    if (["markdown", "text", "code", "diff"].includes(open.doc.kind) || isPage(open.doc, artVersion(open.doc, open.v))) this.runTool(copyTextCommand(open.text || "", osWindow()?.platform), "Copied");
     else this.runTool(copyFileCommand(open.path, osWindow()?.platform), "Copied");
   }
 

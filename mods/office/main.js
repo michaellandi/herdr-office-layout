@@ -57,6 +57,7 @@ import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, draw
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
+import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
 import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
@@ -4270,6 +4271,12 @@ export default class Office extends View {
   }
 
   artifactsTick(cx) {
+    // A view that changed the store (a delete) asks for the index to be read again now.
+    const poke = shared("office.artifactsPoke");
+    if (poke && poke !== this.artPoked) {
+      this.artPoked = poke;
+      this.pollArtifacts(cx);
+    }
     const open = this.artifactsShown();
     const seen = shared(ART_SEEN);
     const now = Date.now();
@@ -4526,6 +4533,67 @@ export default class Office extends View {
   openLink(url) {
     const cmd = openCommand(url, osWindow()?.platform);
     if (cmd) exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {});
+  }
+
+  // ---- Deleting an artifact (artifactdelete.js) -------------------------------
+
+  // Opens the confirm for artifact `id` (on `machine`): what it offers depends on its versions.
+  askDeleteArtifact(id, machine, cx) {
+    const open = this.art.open && this.art.open.id === id ? this.art.open : null;
+    const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null));
+    const confirm = { id, machine: machine || null, title: open?.doc?.title || entry?.title || id, doc: open?.doc || null, shown: open?.v || null, busy: false, error: null };
+    this.art = { ...this.art, confirm };
+    if (confirm.doc) return;
+    // From the list: the document says how many versions there are.
+    threadsAsk([artifactDoc(id)], machine || null).then((got) => {
+      const doc = readArtifact(got.get(artifactDoc(id))?.value);
+      if (this.art.confirm && this.art.confirm.id === id) this.art = { ...this.art, confirm: { ...this.art.confirm, doc, title: doc?.title || confirm.title } };
+      if (cx) cx.notify();
+    }).catch(() => {});
+  }
+
+  artHover(key, on, cx) {
+    const now = on ? key : (this.art.hover === key ? null : this.art.hover);
+    if (now === (this.art.hover || null)) return;
+    this.art = { ...this.art, hover: now };
+    if (cx) cx.notify();
+  }
+
+  cancelDelete() {
+    this.art = { ...this.art, confirm: null };
+  }
+
+  deleteSay(machine) {
+    if (!machine) return `${String(appHome()).replace(/\/$/, "")}/mods/office/office-say`;
+    const inst = this.remoteInstall(machine);
+    return inst ? sayPath(inst.home) : null;
+  }
+
+  // `scope`: "version" (the shown one), "all" or "delete" (a single version, or a link).
+  confirmDelete(scope, cx) {
+    const c = this.art.confirm;
+    if (!c || c.busy || !c.doc) return;
+    this.art = { ...this.art, confirm: { ...c, busy: true, error: null } };
+    const root = String(appHome()).replace(/\/$/, "");
+    const run = (cmd, args, o = {}) => exec(cmd, args, { ...o, ...(o.on ? {} : { cwd: root }) });
+    const runHere = (cmd, args, o = {}) => exec(cmd, args, { ...o, cwd: root });
+    const version = c.shown;
+    cx.spawn(async (cx2) => {
+      const r = await deleteArtifact({ run, runHere, machine: c.machine, say: this.deleteSay(c.machine), art: c.doc, scope: scope === "version" ? "version" : "all", version });
+      if (!r.ok) {
+        this.art = { ...this.art, confirm: { ...this.art.confirm, busy: false, error: r.error.message } };
+        cx2.notify();
+        return;
+      }
+      // What it was showing goes; the rail reads the index again at once.
+      const open = this.art.open;
+      const wholly = scope !== "version";
+      this.art = { ...this.art, confirm: null, open: open && open.id === c.id && wholly ? null : open };
+      if (open && open.id === c.id && !wholly) this.openArtifact(c.id, null, c.machine, cx2, true);
+      setShared("office.artifactsOpen", open && open.id === c.id && wholly ? null : shared("office.artifactsOpen"));
+      setShared("office.artifactsPoke", `${Date.now()}-${Math.random()}`);
+      cx2.notify();
+    });
   }
 
   popOutThreads() {

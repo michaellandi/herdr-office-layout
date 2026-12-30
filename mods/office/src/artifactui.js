@@ -87,7 +87,7 @@ export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", dif
 // yet read, or never existed), else "ok".
 export function chipOf(ref, entry) {
   if (!entry) return { title: ref.id, kind: "file", meta: `v${ref.v}`, line: "not found here", state: "missing" };
-  if (entry.gone) return { title: entry.title, kind: entry.kind, meta: `${entry.kind} · v${ref.v}`, line: entry.gone === "expired" ? "expired" : "removed", state: "gone" };
+  if (entry.gone) return { title: entry.title, kind: entry.kind, meta: `${entry.kind} · v${ref.v}`, line: entry.gone === "expired" ? "expired" : "deleted", state: "gone" };
   const meta = [KIND_WORD[entry.kind] || entry.kind, entry.kind === "link" ? null : `v${ref.v}`, authorWord(entry), entry.kind === "link" ? null : fmtBytes(entry.size)].filter(Boolean).join(" · ");
   const line = entry.kind === "link" ? hostOf(entry.url || "") : entry.machine ? `opens from ${entry.machine}` : "";
   return { title: entry.title, kind: entry.kind, meta, line, state: "ok" };

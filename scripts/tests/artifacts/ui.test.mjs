@@ -62,7 +62,7 @@ describe("words", () => {
     assert.equal(link.line, "example.com");
     assert.doesNotMatch(link.meta, /v1/);
     assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ gone: "expired" })).line, "expired");
-    assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ gone: "deleted" })).line, "removed");
+    assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ gone: "deleted" })).line, "deleted");
     assert.equal(U.chipOf({ id: "ar-z", v: 1 }, null).state, "missing");
   });
 });

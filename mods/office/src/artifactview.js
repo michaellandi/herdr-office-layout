@@ -12,6 +12,7 @@ import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
+import { deleteChoices, choiceLabel } from "./artifactdelete.js";
 import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf } from "./artifactui.js";
 
 const SM = 13;
@@ -108,8 +109,12 @@ function listRow(view, e, fresh) {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).truncate().child(e.title))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(meta)))
+    .on_hover((on, cx) => view.artHover(`${e.machine || ""}/${e.id}`, on, cx))
     .child(v_flex().flex_none().items_end().gap(2)
-      .child(div().text_size(ts("xs")).text_color(C.dim).child(ageWord(e.updated)))
+      // The delete key takes the place of the age while the row is hovered.
+      .child(view.art.hover === `${e.machine || ""}/${e.id}`
+        ? iconButton(`art-row-del-${e.id}`, "trash.svg", "Delete this artifact", (cx) => { cx.stop_propagation(); view.askDeleteArtifact(e.id, e.machine || null, cx); })
+        : div().text_size(ts("xs")).text_color(C.dim).child(ageWord(e.updated)))
       .when(fresh, (el) => el.child(div().px(5).h(14).flex().items_center().rounded(7).bg(C.accent).text_size(ts("xs") - 1).font_weight(800).text_color(C.accentInk).child("new")))));
 }
 
@@ -312,7 +317,7 @@ function drawViewer(view) {
       : art.kind === "file" ? fileBody(view, art, open, v)
         : textBody(view, art, open);
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
-    .child(head(view, art.title, [back]))
+    .child(head(view, art.title, [back], [iconButton("art-delete", "trash.svg", "Delete this artifact", (cx) => view.askDeleteArtifact(art.id, open.machine, cx))]))
     .child(h_flex().flex_none().px(10).py(4).child(meta(sub)))
     .when(!!v?.note, (el) => el.child(h_flex().flex_none().px(10).pb(4).child(div().text_size(ts("xs")).text_color(C.soft).child(v.note))))
     .child(versionStrip(view, art, open) || div())
@@ -320,9 +325,30 @@ function drawViewer(view) {
     .child(body);
 }
 
+// The confirm: a card over the view, like the Threads window's delete confirm.
+// When there are several versions it offers the shown one or all of them.
+function confirmCard(view) {
+  const c = view.art.confirm;
+  const choices = deleteChoices(c.doc);
+  const waiting = !c.doc;
+  const key = (id, label, onClick, o = {}) => button(id, label, onClick, o);
+  const card = v_flex().id("art-confirm").w(300).max_w_full().p(14).gap(10).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(`Delete ${truncate(c.title, 34)}?`))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(c.error ? C.bad : C.dim).child(c.error || (c.machine ? `It is deleted on ${c.machine} and its copy here is removed. It cannot be brought back.` : "Its files are removed. It cannot be brought back.")))
+    .child(h_flex().gap(6).flex_wrap().items_center()
+      .when(waiting, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child(c.machine ? `Checking on ${c.machine}…` : "Checking…")))
+      .when(!waiting && !c.busy, (el) => el.children(choices.map((ch) => key(`art-del-${ch.id}`, choiceLabel(ch, c.shown), (cx) => view.confirmDelete(ch.id, cx), { accent: ch.id !== "version" }))))
+      .when(c.busy, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("Deleting…")))
+      .child(key("art-del-cancel", "Cancel", () => view.cancelDelete())));
+  return div().id("art-confirm-scrim").absolute().top(0).left(0).size_full().flex().items_center().justify_center().bg("#00000088")
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .child(card);
+}
+
 export function drawArtifacts(view) {
   if (!view.art) view.art = artState();
-  const body = view.art.open ? drawViewer(view) : drawList(view);
+  const shown = view.art.open ? drawViewer(view) : drawList(view);
+  const body = view.art.confirm ? div().relative().size_full().child(shown).child(confirmCard(view)) : shown;
   // A window has no frame of its own here: a thin line keeps it apart from what is behind.
   return view.popped ? resizable(view, div().id("office-artifacts-root").relative().size_full().rounded(10).border(1).border_color(C.line).overflow_hidden().child(body)) : body;
 }

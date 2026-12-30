@@ -9,6 +9,7 @@ import { registerHostStub, walk } from "./hoststub.mjs";
 
 registerHostStub();
 const V = await import("../../../mods/office/src/artifactview.js");
+const U = await import("../../../mods/office/src/artifactui.js");
 
 const ids = (view) => walk(V.drawArtifacts(view)).flatMap((n) => n.calls.filter((c) => c.m === "id").map((c) => c.a[0]));
 const texts = (view) => walk(V.drawArtifacts(view)).flatMap((n) => n.children.filter((c) => typeof c === "string"));
@@ -70,5 +71,26 @@ describe("the confirm card", () => {
   });
   test("with no confirm there is no card", () => {
     assert.ok(!ids(viewer(doc([1]))).includes("art-confirm"));
+  });
+});
+
+describe("the close key", () => {
+  test("the header has one on the list page and on the viewer, in the tab and in the window", () => {
+    assert.ok(ids(list()).includes("artifacts-close"));
+    assert.ok(ids(viewer(doc([1]))).includes("artifacts-close"));
+    assert.ok(ids({ ...list(), popped: true }).includes("artifacts-close"));
+    assert.ok(ids({ ...viewer(doc([1])), popped: true }).includes("artifacts-close"));
+  });
+  test("it is the last key, after pop out or dock, as in the Threads view", () => {
+    const order = (view) => ids(view).filter((id) => /^artifacts-(popout|dock|close)$/.test(id));
+    assert.deepEqual(order(list()), ["artifacts-popout", "artifacts-close"]);
+    assert.deepEqual(order({ ...list(), popped: true }), ["artifacts-dock", "artifacts-close"]);
+  });
+  test("the window closes; in the tab the panel is hidden, like the rail key", () => {
+    assert.equal(U.closeAction(true), "window");
+    assert.equal(U.closeAction(false), "panel");
+    assert.equal(U.closeAction(undefined), "panel");
+    assert.equal(U.closeTip(true), "Close the window");
+    assert.equal(U.closeTip(false), "Close the panel");
   });
 });

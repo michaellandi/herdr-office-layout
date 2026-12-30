@@ -13,7 +13,7 @@ import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
 import { deleteChoices, choiceLabel } from "./artifactdelete.js";
-import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, isPage, viewKind } from "./artifactui.js";
+import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, closeTip, isPage, viewKind } from "./artifactui.js";
 import { safeHref } from "./pagehtml.js";
 
 const SM = 13;
@@ -72,7 +72,9 @@ function head(view, title, left = [], right = []) {
     .children(right)
     .child(popped
       ? iconButton("artifacts-dock", "dock.svg", "Dock back into the panel", () => view.dockArtifacts())
-      : iconButton("artifacts-popout", "popout.svg", "Pop out to a window", () => view.popOutArtifacts()));
+      : iconButton("artifacts-popout", "popout.svg", "Pop out to a window", () => view.popOutArtifacts()))
+    // Like the Threads view's: puts the panel away (the window: closes it).
+    .child(iconButton("artifacts-close", "close.svg", closeTip(popped), () => view.closeArtifacts()));
 }
 
 // ---- The list ----------------------------------------------------------------

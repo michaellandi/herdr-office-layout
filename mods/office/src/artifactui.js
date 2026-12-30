@@ -313,6 +313,14 @@ export function splitTables(text) {
   return out;
 }
 
+// ---- Closing the view ---------------------------------------------------------
+
+// What the close key does: the pop-out window closes; in the panel tab the
+// right-hand panel is hidden, as the rail key toggles it off (Files and Changes
+// keep working).
+export const closeAction = (popped) => (popped ? "window" : "panel");
+export const closeTip = (popped) => (popped ? "Close the window" : "Close the panel");
+
 // ---- Being asked to open one ---------------------------------------------------
 
 // A request to show an artifact (office.artifactsOpen: { id, v, machine, stamp })

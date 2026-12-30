@@ -61,7 +61,7 @@ import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
 import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
-import { askedOpen, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount, isPage, pageFile } from "./src/artifactui.js";
+import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount, isPage, pageFile } from "./src/artifactui.js";
 import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
@@ -4249,6 +4249,17 @@ export default class Office extends View {
     }
     const key = shared("office.artifactsKey") || "office-artifacts";
     openOverlay({ mod: "office", props: { role: "artifacts", popped: true }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
+  }
+
+  // The close key: the pop-out window closes; in the tab the panel is hidden
+  // (the rail key toggles it off the same way), so Files and Changes keep working.
+  closeArtifacts() {
+    if (closeAction(this.popped) === "window") {
+      setShared("office.artifactsWindow", false);
+      if (this.overlayId) closeOverlay(this.overlayId);
+      return;
+    }
+    run("layout.hide", { id: "panel" });
   }
 
   dockArtifacts() {

@@ -26,7 +26,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
-import { badgeCount, chipOf, iconOf as kindIcon } from "./artifactui.js";
+import { badgeCount, chipOf, iconOf as kindIcon, ART_FOLDER_DOC } from "./artifactui.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
@@ -261,6 +261,7 @@ export function drawSettings(view) {
     .child(line())
     .child(head("Folders"))
     .child(defaultStartRow(view))
+    .child(artifactsFolderRow(view))
     .child(line())
     .child(head("Updates"))
     .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
@@ -336,6 +337,25 @@ function defaultStartRow(view) {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
+    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
+}
+
+// The default Artifacts folder, this computer only, next to it: where new
+// artifacts are stored (a space's own form can set another). The same small
+// form opens (drawSpaceSettings with no space, kind "artifacts").
+function artifactsFolderRow(view) {
+  const saved = cleanStartPaths(shared(ART_FOLDER_DOC)).default;
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  let builtIn = "";
+  try { builtIn = tildePath(`${String(appHome()).replace(/\/$/, "")}/data/office-artifacts`, here); } catch { builtIn = "the office's own folder"; }
+  return stop(h_flex().id("default-artifacts").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .tooltip("Where new artifacts are stored. Only new ones: those already stored stay where they are and keep working.")
+    .on_click(() => view.openSpaceSettings(null, "artifacts"))
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Artifacts folder"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : `Not set: ${builtIn.length > 24 ? `…${builtIn.slice(-23)}` : builtIn}`)))
     .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
 }
 
@@ -3201,6 +3221,23 @@ export function drawNewSpace(view) {
 // "Start folder for new hires": a box with Clear, and under it the error
 // (view.settingsNote, in the bad colour) or `hint`. Used by the space's
 // settings, the default's form and New space.
+// The same box for the Artifacts folder (view.artFolderInput): new artifacts are
+// stored there; existing ones stay where they are.
+function artifactFolderField(view, machine, hint) {
+  const note = view.artNote;
+  return v_flex().gap(4)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(machine ? `Artifacts folder (on ${machine})` : "Artifacts folder"))
+    .child(h_flex().gap(6).items_center()
+      .child(stop(div().flex_1().min_w(0).child(Input.new(view.artFolderInput).id("artifacts-folder").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      .when(view.canPickFolder(machine), (el) => el.child(skinKey(div().id("artifacts-folder-browse").tooltip("Choose a folder on this computer").on_click((_e, cx) => view.browseStartFolder(machine, cx, "art")), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Browse…", "sm", 700)],
+        (e2) => e2.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Browse…"))))
+      .child(skinKey(div().id("artifacts-folder-clear").tooltip("Empty the box; Save then removes the setting").on_click((_e, cx) => view.clearStartFolder(cx, "art")), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Clear", "sm", 700)],
+        (el) => el.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Clear"))))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim).child(note || hint));
+}
+
 function startFolderField(view, machine, hint) {
   const note = view.settingsNote;
   return v_flex().gap(4)
@@ -3232,7 +3269,13 @@ export function drawSpaceSettings(view) {
   if (!id) hint = "For spaces on this computer without a start folder of their own. Empty: each space's folder.";
   else if (machine) hint = `A folder on ${machine}; ~ is its home. Empty: the space's folder (the default is for this computer only).`;
   else hint = saved.default ? `Empty: the default, ${short(saved.default)}.` : "Empty: the space's folder.";
-  const title = id ? "Space settings" : "Default start folder";
+  const artOnly = view.settingsKind === "artifacts";
+  const artSaved = cleanStartPaths(shared(ART_FOLDER_DOC));
+  let artHint;
+  if (artOnly) artHint = "Where new artifacts are stored, for spaces on this computer without a folder of their own. Empty: the office's own folder. Only new artifacts: those already stored stay where they are and keep working.";
+  else if (machine) artHint = `A folder on ${machine}. Empty: that machine's own folder. Only new artifacts use it.`;
+  else artHint = (artSaved.default ? `Empty: the default, ${short(artSaved.default)}. ` : "Empty: the office's own folder. ") + "Only new artifacts use it; stored ones stay where they are.";
+  const title = id ? "Space settings" : artOnly ? "Artifacts folder" : "Default start folder";
   const root = v_flex().id("office-spacesettings").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
@@ -3247,7 +3290,8 @@ export function drawSpaceSettings(view) {
     .when(!!view.spaceNameInput, (el) => el
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
       .child(stop(div().child(Input.new(view.spaceNameInput).id("spacesettings-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))))
-    .child(startFolderField(view, machine, hint))
+    .when(!artOnly, (el) => el.child(startFolderField(view, machine, hint)))
+    .child(artifactFolderField(view, machine, artHint))
     .child(div().flex_1())
     .child(h_flex().gap(8).justify_end()
       .child(button("spacesettings-cancel", "Cancel", false, () => view.closeHire()))

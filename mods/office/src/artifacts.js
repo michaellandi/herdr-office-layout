@@ -230,6 +230,8 @@ export function readArtifact(value) {
     author: clean(value.author, 64),
     ...(value.authorName ? { authorName: clean(value.authorName, 64) } : {}),
     root: value.root ? clean(value.root, 64) : null,
+    // The folder this artifact's files were stored in when it was made (an absolute path on its machine). Later versions go beside the first; a change of the store folder never moves it.
+    ...(typeof value.dir === "string" && value.dir.startsWith("/") ? { dir: clean(value.dir, 500) } : {}),
     created: Number(value.created) || 0,
     updated: Number(value.updated) || 0,
     versions,
@@ -347,7 +349,7 @@ export function unseenCount(entries, seen) {
 
 // ---- What a refused put says in the thread ---------------------------------
 
-export const REFUSED = ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable"];
+export const REFUSED = ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable", "bad_store"];
 
 export function refusalNote(what, code, message) {
   const w = clean(what || "something", 80).replace(/@/g, "(at)");

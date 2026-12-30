@@ -56,6 +56,8 @@ trap cleanup EXIT
 mkdir -p "$W/v100" "$W/v110"
 git -C "$HERE" archive v1.0.0 | tar -x -C "$W/v100" || { echo "need the v1.0.0 tag"; exit 2; }
 git -C "$HERE" archive v1.1.0 | tar -x -C "$W/v110" || { echo "need the v1.1.0 tag"; exit 2; }
+mkdir -p "$W/v150"
+git -C "$HERE" archive v1.5.0 | tar -x -C "$W/v150" || { echo "need the v1.5.0 tag"; exit 2; }
 mkdir -p "$W/v140"
 git -C "$HERE" archive v1.4.0 | tar -x -C "$W/v140" || { echo "need the v1.4.0 tag"; exit 2; }
 git clone -q "$HERE" "$W/new" 2>/dev/null
@@ -167,6 +169,27 @@ check "10 the launchers kept their paths" test -f "$H/mods/office/office-say" -a
 H=$W/h10b; old_install "$W/v140" "$H"; cp -R "$NEW/mods/office/." "$H/mods/office/"
 check "10 a merged copy (herdr-pkg style) keeps stale root files, as the CHANGELOG says" test -n "$(stale_root "$H/mods/office")"
 check "10 and install.sh over it leaves none" sh -c 'HERDR_APP_HOME="$1" sh "$2/scripts/install.sh" >/dev/null 2>&1; cd "$1/mods/office" && test -z "$(ls | grep -E "\.(js|mjs|svg)$" | grep -vx main.js)"' x "$H" "$NEW"
+
+echo "== 11 a 1.5.0 copy install -> the layout with the Artifacts tab in the panel"
+H=$W/h11; old_install "$W/v150" "$H"
+mkdir -p "$H/layouts/.state"; echo '{"panel":{"size":420}}' > "$H/layouts/.state/office.json"
+SIZE11=$(cat "$H/layouts/.state/office.json")
+check "11 the 1.5.0 layout has no Artifacts tab" test -z "$(grep '"artifacts"' "$H/layouts/office.json")"
+inst >"$W/out11"
+check "11 a stock 1.5.0 layout gets no notice" test -z "$(grep NOTICE "$W/out11")"
+check "11 the layout now has the Artifacts tab as the panel stack's third child" python3 - "$H/layouts/office.json" <<'PY'
+import json, sys
+def find(n, i):
+    if n.get("id") == i: return n
+    for c in n.get("children", []):
+        r = find(c, i)
+        if r: return r
+body = find(json.load(open(sys.argv[1])), "panel-body")
+ids = [c["id"] for c in body["children"]]
+sys.exit(0 if ids == ["files", "changes", "artifacts"] else 1)
+PY
+check "11 the panel's saved size is kept" test "$(cat "$H/layouts/.state/office.json")" = "$SIZE11"
+check "11 links in place" links_ok
 
 if [ "$LIVE" = 1 ]; then
   command -v herdr-app >/dev/null || { echo "--live needs herdr-app"; exit 2; }

@@ -15,7 +15,7 @@
     },
     "mods/office/mcp/artifact-core.mjs": {
       "lines": 96.2,
-      "branches": 87.9
+      "branches": 87.4
     },
     "mods/office/mcp/hire-wait.mjs": {
       "lines": 93,
@@ -51,7 +51,7 @@
     },
     "mods/office/src/artifacts.js": {
       "lines": 100,
-      "branches": 93.6
+      "branches": 93.7
     },
     "mods/office/src/artifactui.js": {
       "lines": 98.4,

@@ -118,9 +118,9 @@ describe("long text in windows", () => {
 
 describe("where a file is and what runs on it", () => {
   test("the recorded absolute path wins, else the app home's store", () => {
-    assert.equal(U.storedPath({ abs: "/x/y.png", file: "ar/v1/y.png" }, "/home"), "/x/y.png");
-    assert.equal(U.storedPath({ file: "ar/v1/y.png" }, "/home/"), "/home/data/office-artifacts/ar/v1/y.png");
-    assert.equal(U.storedPath({}, "/home"), null);
+    assert.equal(U.storedPath({ abs: "/x/y.png", file: "ar/v1/y.png" }, "/Users/you"), "/x/y.png");
+    assert.equal(U.storedPath({ file: "ar/v1/y.png" }, "/Users/you/"), "/Users/you/data/office-artifacts/ar/v1/y.png");
+    assert.equal(U.storedPath({}, "/Users/you"), null);
     assert.equal(U.storedPath({ file: "a" }, null), null);
   });
   test("copy, open and reveal per platform", () => {

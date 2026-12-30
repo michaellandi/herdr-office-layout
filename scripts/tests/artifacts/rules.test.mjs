@@ -283,7 +283,7 @@ describe("a refusal note", () => {
   });
 
   test("only refusals about the file leave a note", () => {
-    assert.deepEqual(A.REFUSED, ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable"]);
+    assert.deepEqual(A.REFUSED, ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable", "bad_store"]);
   });
 });
 

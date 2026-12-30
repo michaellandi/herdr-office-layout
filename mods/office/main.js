@@ -16,6 +16,7 @@ import { dropdownAt } from "./src/dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
+import { ART_FOLDER_DOC } from "./src/artifactui.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./src/startpath.js";
 import { workingMembers, workingShown, sizedChunk, capWindow, DRAW_BUDGET, DRAW_MAX, MESSAGE_WINDOW } from "./src/working.js";
 import { CHARS_SHOWN } from "./src/text.js";
@@ -413,6 +414,9 @@ export default class Office extends View {
     if (this.role === "artifacts") {
       this.popped = given.popped === true;
       this.overlayId = props().overlay || null;
+      // The open window is remembered by its overlay id, so a window the person closes (Esc, the close button)
+      // clears the mark and the rail key opens the tab again; a resize reopens the window under a new id.
+      if (this.popped && this.overlayId) setShared("office.artifactsWindow", this.overlayId);
       this.art = artState();
       // The window's size (resize handles, startSizing) and the person's last pick.
       const savedArt = shared("office.artifactsSize");
@@ -620,6 +624,7 @@ export default class Office extends View {
 
   async close() {
     if (this.role === "floor") this.persist();
+    if (this.role === "artifacts" && this.popped && this.overlayId && shared("office.artifactsWindow") === this.overlayId) setShared("office.artifactsWindow", false);
   }
 
   // on_size_change reports window points; the office draws in the app's
@@ -1679,12 +1684,17 @@ export default class Office extends View {
     if (this.settingsBusy || this.newSpaceWait || !cx) return;
     const machine = this.machinePick ?? null;
     const typed = String(this.startFolderInput?.value() || "");
+    const artTyped = String(this.artFolderInput?.value() || "");
+    const artOnly = this.settingsKind === "artifacts";
     this.settingsBusy = true;
     cx.spawn(async (cx2) => {
       try {
-        const got = await this.checkStartFolder(typed, machine);
-        if (got.error) {
-          this.settingsNote = got.error;
+        // Each folder is checked where it is: the Start folder, and the Artifacts folder, on the space's machine.
+        const got = artOnly ? { empty: true } : await this.checkStartFolder(typed, machine);
+        const artGot = await this.checkStartFolder(artTyped, machine);
+        if (got.error || artGot.error) {
+          this.settingsNote = got.error || null;
+          this.artNote = artGot.error || null;
           return;
         }
         const before = spaces().map((sp) => sp.id);
@@ -1704,16 +1714,18 @@ export default class Office extends View {
   // default start folder (the ◐ menu): the office's own form, role
   // "spacesettings", props.space = the space's id, or null for the default
   // (this computer only). Start folders are kept in START_DOC (startpath.js).
-  openSpaceSettings(id) {
+  // `kind` "artifacts": the default Artifacts folder (Settings, Folders), the
+  // same small form with that one box. A space's form has both boxes.
+  openSpaceSettings(id, kind = null) {
     this.closePicker();
     if (id && demoOn()) return;
     if (id && !spaces().some((sp) => sp.id === id)) return;
     openOverlay({
       mod: "office",
-      props: { role: "spacesettings", space: id || null },
+      props: { role: "spacesettings", space: id || null, ...(kind ? { kind } : {}) },
       kind: "dialog",
       width: 460,
-      height: id ? 360 : 270,
+      height: id ? 450 : 290,
       frame: "none",
     });
   }
@@ -1722,8 +1734,11 @@ export default class Office extends View {
     const id = props()?.space || null;
     const space = id ? spaces().find((sp) => sp.id === id) : null;
     const saved = cleanStartPaths(shared(START_DOC));
+    const artSaved = cleanStartPaths(shared(ART_FOLDER_DOC));
     this.settingsFor = id;
+    this.settingsKind = props()?.kind === "artifacts" && !id ? "artifacts" : null;
     this.settingsNote = null;
+    this.artNote = null;
     this.settingsBusy = false;
     this.spaceNameInput = null;
     this.spaceNameShown = "";
@@ -1737,7 +1752,7 @@ export default class Office extends View {
     }
     this.startFolderInput = InputState.new({ placeholder: "not set" });
     const current = id ? saved.spaces[id] : saved.default;
-    if (current) this.startFolderInput.set_value(current);
+    if (current && !this.settingsKind) this.startFolderInput.set_value(current);
     this.startFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
     this.startFolderInput.on("change", (_e, cx2) => {
       if (this.settingsNote) {
@@ -1745,7 +1760,18 @@ export default class Office extends View {
         cx2.notify();
       }
     });
-    const first = this.spaceNameInput || this.startFolderInput;
+    // Where new artifacts are stored (artifactui.js ART_FOLDER_DOC): the default, or this space's.
+    this.artFolderInput = InputState.new({ placeholder: "not set" });
+    const artCurrent = id ? artSaved.spaces[id] : artSaved.default;
+    if (artCurrent) this.artFolderInput.set_value(artCurrent);
+    this.artFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    this.artFolderInput.on("change", (_e, cx2) => {
+      if (this.artNote) {
+        this.artNote = null;
+        cx2.notify();
+      }
+    });
+    const first = this.settingsKind ? this.artFolderInput : (this.spaceNameInput || this.startFolderInput);
     const atEnd = () => {
       first.focus();
       const n = String(first.value() || "").length;
@@ -1794,7 +1820,9 @@ export default class Office extends View {
           // folder unchanged leaves it following the folder.
           if (name !== this.spaceNameShown.trim()) run("space.rename", { id, name });
         }
-        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        if (!artOnly) setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        // New artifacts only: nothing already stored is moved (the folder is recorded with each artifact).
+        setShared(ART_FOLDER_DOC, storedStartPaths(withStartPath(shared(ART_FOLDER_DOC), id || "default", artGot.path || null)));
         this.closeHire();
       } catch {
         this.settingsNote = "Could not save. Try again.";
@@ -1814,20 +1842,22 @@ export default class Office extends View {
     return !machine && !this.noPicker && typeof herdrApi.pickFolder === "function";
   }
 
-  browseStartFolder(machine, cx) {
+  browseStartFolder(machine, cx, which = "start") {
     if (!cx || this.picking || !this.canPickFolder(machine)) return;
+    const input = which === "art" ? this.artFolderInput : this.startFolderInput;
     this.picking = true;
     cx.spawn(async (cx2) => {
       try {
         const got = await herdrApi.pickFolder({ prompt: "Choose" });
-        if (typeof got === "string" && got && this.startFolderInput) {
+        if (typeof got === "string" && got && input) {
           let here = null;
           try { here = home(); } catch { here = null; }
           const text = tildePath(got, here);
-          this.startFolderInput.set_value(text);
-          this.startFolderInput.focus();
-          this.startFolderInput.set_selected_range({ start: text.length, end: text.length });
-          this.settingsNote = null;
+          input.set_value(text);
+          input.focus();
+          input.set_selected_range({ start: text.length, end: text.length });
+          if (which === "art") this.artNote = null;
+          else this.settingsNote = null;
         }
       } catch {
         this.noPicker = true;
@@ -1840,9 +1870,14 @@ export default class Office extends View {
   }
 
   // Clear empties the box; Save then removes the start folder.
-  clearStartFolder(cx) {
-    if (this.startFolderInput) this.startFolderInput.set_value("");
-    this.settingsNote = null;
+  clearStartFolder(cx, which = "start") {
+    if (which === "art") {
+      if (this.artFolderInput) this.artFolderInput.set_value("");
+      this.artNote = null;
+    } else {
+      if (this.startFolderInput) this.startFolderInput.set_value("");
+      this.settingsNote = null;
+    }
     if (cx) cx.notify();
   }
 
@@ -1851,7 +1886,7 @@ export default class Office extends View {
   // kept: they are only missing from the list for now.
   pruneStartFolders() {
     const doc = shared(START_DOC);
-    if (!doc || demoOn()) return;
+    if ((!doc && !shared(ART_FOLDER_DOC)) || demoOn()) return;
     const list = spaces() || [];
     if (!list.length) return;
     let ready = new Set();
@@ -1860,8 +1895,17 @@ export default class Office extends View {
     } catch {
       ready = new Set();
     }
-    const next = storedStartPaths(pruneStartPaths(doc, list.map((sp) => sp.id), ready));
-    if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+    const ids = list.map((sp) => sp.id);
+    if (doc) {
+      const next = storedStartPaths(pruneStartPaths(doc, ids, ready));
+      if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+    }
+    // The artifact folders of spaces that are gone go the same way.
+    const artDoc = shared(ART_FOLDER_DOC);
+    if (artDoc) {
+      const artNext = storedStartPaths(pruneStartPaths(artDoc, ids, ready));
+      if (JSON.stringify(artNext) !== JSON.stringify(storedStartPaths(artDoc))) setShared(ART_FOLDER_DOC, artNext);
+    }
   }
 
   // The home folder on a machine (null: this computer), for ~.
@@ -1914,12 +1958,12 @@ export default class Office extends View {
   // update row when a newer version is out. Opening it counts as seeing the
   // notice, so the gear's dot goes away until the next version.
   openSettings() {
-    // Five group heads, nine rows, four rules: Answers, Hiring, Agents, Folders,
+    // Five group heads, ten rows, four rules: Answers, Hiring, Agents, Folders (two rows),
     // Updates; one line more when the Office MCP row shows "Kiro set up"
     // (draw.js mcpRow), and the update row when a newer version is out.
     const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
     const notice = this.updateNotice();
-    const rows = 5 * 24 + 9 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
+    const rows = 5 * 24 + 10 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
     if (notice.dot) setShared(UPDATE_DOC, seenDoc(shared(UPDATE_DOC)));
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }

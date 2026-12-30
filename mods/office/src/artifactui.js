@@ -16,6 +16,8 @@ export const FILTERS = [
   { id: "links", label: "Links", kinds: ["link"] },
   { id: "files", label: "Files", kinds: ["file"] },
 ];
+// The shared document that holds where artifacts are stored: { default, spaces: { id: path } }, like the start folders (startpath.js).
+export const ART_FOLDER_DOC = "office.artifactPaths";
 export const PAGE = 20;
 export const LINES_PAGE = 300;
 

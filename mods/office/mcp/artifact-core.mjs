@@ -7,11 +7,12 @@
 // every refusal is an OfficeError with a code and the numbers, never a quiet cut.
 // docs/plans/artifacts.md is the design.
 
-import { existsSync, mkdirSync, openSync, closeSync, fstatSync, readSync, writeFileSync, renameSync, rmSync, realpathSync, statSync, chmodSync } from "node:fs";
+import { existsSync, accessSync, constants as FS, mkdirSync, openSync, closeSync, fstatSync, readSync, writeFileSync, renameSync, rmSync, realpathSync, statSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve as resolvePath, sep } from "node:path";
 import { createHash } from "node:crypto";
 import * as A from "../src/artifacts.js";
+import { SETTINGS_DOC, fromSettings } from "../src/settingsdoc.js";
 import { qualifyParent, mentionAllowed } from "../src/threads.js";
 import { OfficeError, TALK_OK, getDoc, updateDoc, setDoc, info, terminal, resolve as resolveName, loadThread, postMessage, deliver, useThread, onMachine, setOn, mentions as coreMentions } from "./office-core.mjs";
 
@@ -65,27 +66,81 @@ function mkdirPrivate(dir) {
   }
 }
 
+// Where a new artifact's files go, first match wins:
+//   1. OFFICE_ARTIFACTS_DIR (an explicit folder, tests)
+//   2. the private core's own store (a core other than the default, no HERDR_APP_HOME)
+//   3. the folder set for the sender's space (Settings: the space's gear)
+//   4. the default folder (Settings, this computer only)
+//   5. the built-in folder (artifactsDir above)
+// Only new artifacts use it: each artifact records its folder (`dir`) and its
+// versions their file's absolute path (`abs`), so a change moves nothing and
+// every earlier artifact stays readable. `settings` is office.settings read
+// back (fromSettings); read from the core when not given.
+export function storeFor(sender, env = process.env, settings = undefined) {
+  if (env.OFFICE_ARTIFACTS_DIR) return { dir: resolvePath(env.OFFICE_ARTIFACTS_DIR), from: "env" };
+  const session = String(env.HC_SESSION || "").trim();
+  if (!env.HERDR_APP_HOME && session && session !== "default") return { dir: artifactsDir(env), from: "core" };
+  let cfg = settings;
+  if (cfg === undefined) {
+    try {
+      cfg = fromSettings(getDoc(SETTINGS_DOC).value);
+    } catch {
+      cfg = null;
+    }
+  }
+  const paths = cfg && cfg.artifactPaths ? cfg.artifactPaths : {};
+  const own = sender && sender.space && paths.spaces ? paths.spaces[sender.space] : null;
+  if (typeof own === "string" && own.startsWith("/")) return { dir: resolvePath(own), from: "space" };
+  // The default is a folder on the computer the office runs on, never on another machine.
+  if (typeof paths.default === "string" && paths.default.startsWith("/") && !(cfg && cfg.machine)) return { dir: resolvePath(paths.default), from: "default" };
+  return { dir: artifactsDir(env), from: "built-in" };
+}
+
+// A folder the office can write to, made if it is missing: or a refusal that
+// names it, before anything is written.
+function prepareStore(dir) {
+  try {
+    mkdirPrivate(dir);
+    accessSync(dir, FS.W_OK | FS.X_OK);
+    if (!statSync(dir).isDirectory()) throw new Error("not a folder");
+  } catch (e) {
+    throw fail(`the artifacts folder ${dir} cannot be written to (${String(e.code || e.message).slice(0, 60)}). Nothing was stored. Change it in Settings, Folders, Artifacts folder, or ask the person`, "bad_store", { dir });
+  }
+  return dir;
+}
+
 // A file is written under a temporary name and renamed into place before the
 // document that names it is written, so a crash leaves at most an orphan file.
-function storeFile(id, n, name, buf) {
-  const dir = join(artifactsDir(), id, `v${n}`);
-  mkdirPrivate(dir);
-  const tmp = join(dir, `.${name}.tmp`);
-  writeFileSync(tmp, buf, { mode: 0o600 });
-  renameSync(tmp, join(dir, name));
-  return join(id, `v${n}`, name);
-}
-const filePath = (rel) => join(artifactsDir(), rel);
-const removeFile = (rel) => {
+// `root` is the artifact's folder. Returns the path under it and the absolute one.
+function storeFile(root, id, n, name, buf) {
+  const dir = join(root, id, `v${n}`);
   try {
-    rmSync(dirname(filePath(rel)), { recursive: true, force: true });
+    mkdirPrivate(dir);
+    const tmp = join(dir, `.${name}.tmp`);
+    writeFileSync(tmp, buf, { mode: 0o600 });
+    renameSync(tmp, join(dir, name));
+  /* node:coverage disable */
+  } catch (e) {
+    // The folder was fine a moment ago (prepareStore) and the write failed anyway, a full disk say.
+    throw fail(`the artifacts folder ${root} cannot be written to (${String(e.code || e.message).slice(0, 60)}). Nothing was stored`, "bad_store", { dir: root });
+  }
+  /* node:coverage enable */
+  return { file: join(id, `v${n}`, name), abs: join(dir, name) };
+}
+// Where a stored version is: the absolute path recorded with it, else its path
+// under the artifact's folder (the built-in one for the earliest artifacts).
+const versionPath = (art, v) => v.abs || join(art.dir || artifactsDir(), v.file);
+const rootOf = (art) => art.dir || artifactsDir();
+const removeFile = (abs) => {
+  try {
+    rmSync(dirname(abs), { recursive: true, force: true });
   } catch {
     /* already gone */
   }
 };
-const removeDir = (id) => {
+const removeDir = (root, id) => {
   try {
-    rmSync(join(artifactsDir(), id), { recursive: true, force: true });
+    rmSync(join(root, id), { recursive: true, force: true });
   } catch {
     /* already gone */
   }
@@ -168,7 +223,7 @@ export function sweep(now = Date.now()) {
   if (!due.length && !old.length) return { expired: [], dropped: [] };
   for (const e of due) {
     const art = readDoc(e.id);
-    removeDir(e.id);
+    removeDir(art ? rootOf(art) : artifactsDir(), e.id);
     if (art) setDoc(A.artifactDoc(e.id), tombstone(art, "expired", now), getDoc(A.artifactDoc(e.id)).version);
   }
   for (const e of old) {
@@ -237,8 +292,8 @@ function checkPath(raw, me) {
     throw fail(`${raw} is not under your working folder (${roots.join(" or ") || "unknown"}): the office only reads files you could read from where you work. Copy it there, or send its contents with text`, "outside_cwd", { path: String(raw), cwd: roots });
   }
   if (!exists) throw fail(`cannot read ${raw}: no such file`, "unreadable", { path: String(raw), reason: "no such file" });
-  const store = real(artifactsDir());
-  if (within(target, store)) throw fail("that path is inside the office's own artifact store; read it with artifact_get", "outside_cwd", { path: String(raw) });
+  const stores = [artifactsDir(), storeFor(senderFor(me)).dir].map(real);
+  if (stores.some((store) => within(target, store))) throw fail("that path is inside the office's own artifact store; read it with artifact_get", "outside_cwd", { path: String(raw) });
   const parts = target.split(sep).filter(Boolean);
   const file = basename(target);
   if (parts.some((p) => SECRET_DIRS.has(p)) || SECRET_FILES.some((re) => re.test(file))) {
@@ -389,8 +444,11 @@ export function put(me, args = {}) {
       if (m.kind !== art.kind) throw fail(`artifact ${art.id} is ${art.kind}; a new version must be ${art.kind} too (this is ${m.kind}). Put a new artifact for a different kind`, "bad_kind", { kind: art.kind });
       checkBytes(readIndex(), m.buf.length);
       const n = (art.versions[art.versions.length - 1]?.n || 0) + 1;
-      const file = storeFile(art.id, n, m.name, m.buf);
-      nextVersion = A.cleanVersion({ n, at: now, by: sender.address, name: m.name, file, abs: filePath(file), size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats });
+      // Beside the artifact's earlier versions, wherever the store folder is set now.
+      const root = prepareStore(rootOf(art));
+      const stored = storeFile(root, art.id, n, m.name, m.buf);
+      const file = stored.file;
+      nextVersion = A.cleanVersion({ n, at: now, by: sender.address, name: m.name, file, abs: stored.abs, size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats });
     }
     let result = null;
     try {
@@ -412,11 +470,11 @@ export function put(me, args = {}) {
       }).value;
       result = A.readArtifact(written);
     } catch (e) {
-      if (nextVersion) removeFile(nextVersion.file);
+      if (nextVersion) removeFile(nextVersion.abs || versionPath(art, nextVersion));
       throw e;
     }
     writeIndex((list) => list.map((e) => (e.id === result.id ? A.indexEntry(result) : e)));
-    for (const f of dropped) removeFile(f);
+    for (const f of dropped) removeFile((art.versions.find((x) => x.file === f) || {}).abs || join(rootOf(art), f));
     return finish(me, result, args, sender, inThread, { changed: nextVersion ? "new version" : "details" });
   }
 
@@ -456,17 +514,20 @@ export function put(me, args = {}) {
   checkCount(entries);
   checkBytes(entries, m.buf.length);
   const id = freshId(entries);
-  const file = storeFile(id, 1, m.name, m.buf);
+  const store = storeFor(sender);
+  const root = prepareStore(store.dir);
+  const stored = storeFile(root, id, 1, m.name, m.buf);
+  const file = stored.file;
   const art = {
-    id, kind: m.kind, title, author: sender.address, authorName: sender.name || undefined, root: sender.root, created: now, updated: now,
-    versions: [A.cleanVersion({ n: 1, at: now, by: sender.address, name: m.name, file, abs: filePath(file), size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats })],
+    id, kind: m.kind, title, author: sender.address, authorName: sender.name || undefined, root: sender.root, created: now, updated: now, dir: root,
+    versions: [A.cleanVersion({ n: 1, at: now, by: sender.address, name: m.name, file, abs: stored.abs, size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats })],
     members: shareWith.map((t) => t.address).filter((a) => a !== sender.address), threads: [], flags: [],
     ...(ttl ? { exp: now + ttl * 1000 } : {}),
   };
   try {
     return create(me, art, sender, inThread, args, shareWith);
   } catch (e) {
-    removeDir(id);
+    removeDir(root, id);
     throw e;
   }
 }
@@ -637,7 +698,7 @@ export function get(me, args = {}) {
     return { ...out, url: art.url, shared: (art.shared || []).map((s) => ({ by: s.by, at: new Date(s.at).toISOString(), ...(s.thread ? { thread: s.thread } : {}) })) };
   }
   if (!v?.file) return out;
-  const path = filePath(v.file);
+  const path = versionPath(art, v);
   const withPath = { ...out, name: v.name, size: v.size, ...(v.sha ? { sha256: v.sha } : {}), ...(v.lang ? { lang: v.lang } : {}), ...(v.mime ? { mime: v.mime } : {}), ...(v.stats ? { diff: v.stats } : {}), path };
   if (!["markdown", "text", "code", "diff"].includes(art.kind)) return withPath;
   try {
@@ -703,12 +764,12 @@ export function remove(me, args = {}) {
         return { ...a, versions: a.versions.map((x) => (x.n === v.n ? { n: x.n, at: x.at, by: x.by, name: x.name, size: 0, pruned: true } : x)) };
       }).value;
       const result = A.readArtifact(written);
-      if (v.file) removeFile(v.file);
+      if (v.file) removeFile(versionPath(art, v));
       writeIndex((list) => list.map((e) => (e.id === result.id ? { ...A.indexEntry(result), updated: e.updated } : e)));
       return { id: art.id, removed: `version ${v.n}`, versions_left: result.versions.filter((x) => !x.pruned).length };
     }
   }
-  removeDir(art.id);
+  removeDir(rootOf(art), art.id);
   setDoc(A.artifactDoc(art.id), tombstone(art, "deleted", now), getDoc(A.artifactDoc(art.id)).version);
   writeIndex((list) => list.map((e) => (e.id === art.id ? { ...e, gone: "deleted", goneAt: now, size: 0, exp: undefined, members: [] } : e)));
   return { id: art.id, removed: "the artifact", title: art.title };

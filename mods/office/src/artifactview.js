@@ -11,6 +11,7 @@ import { artifactWho, resizable } from "./draw.js";
 import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
+import { progressWords } from "./artifactfetch.js";
 import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, KIND_WORD, iconOf } from "./artifactui.js";
 
 const SM = 13;
@@ -149,9 +150,36 @@ function lineRow(n, text, color = C.ink, bg = null) {
     .child(div().flex_1().min_w(0).text_size(ts("xs")).font_family(MONO).text_color(color).child(text === "" ? " " : text));
 }
 
+// An artifact on another machine while its bytes come over (artifactfetch.js),
+// or why they could not, with Retry. Null once it is here: it then draws as a
+// local one, from the copy.
+function remoteState(view, open) {
+  if (!open.machine) return null;
+  if (open.state === "loading") {
+    const p = open.progress;
+    const part = p && p.total > 0 ? Math.max(0, Math.min(1, p.done / p.total)) : 0;
+    return v_flex().flex_1().items_center().justify_center().gap(8).px(20)
+      .child(h_flex().gap(8).items_center()
+        .child(div().size(8).rounded(4).bg(C.accent).loop("opacity", { from: 1, to: 0.2, period: 900 }))
+        .child(div().text_size(ts("md")).font_weight(700).text_color(C.soft).child(`Loading from ${open.machine}…`)))
+      .when(!!progressWords(p), (el) => el
+        .child(div().w(180).h(4).rounded(2).bg(C.chip).child(div().h(4).rounded(2).bg(C.accent).w(Math.round(180 * part))))
+        .child(div().text_size(ts("xs")).text_color(C.dim).child(progressWords(p))));
+  }
+  if (open.state === "failed") {
+    const err = open.error || {};
+    return v_flex().flex_1().items_center().justify_center().gap(6).px(20)
+      .child(div().text_size(ts("md")).font_weight(700).text_color(C.soft).child(err.title || "Couldn't open this one"))
+      .child(div().text_size(ts("sm")).text_color(C.dim).text_center().child(err.message || open.why || ""))
+      .child(h_flex().pt(4).child(button("art-retry", "Retry", () => view.openArtifact(open.id, open.v || null, open.machine), { accent: true })));
+  }
+  return null;
+}
+
 function textBody(view, art, open) {
-  if (open.state === "loading") return stateLine(open.machine ? `Loading from ${open.machine}…` : "Loading…");
-  if (open.state === "remote") return stateLine(`Opens from ${open.machine}`, open.why || "This one lives on that computer. Open it there.");
+  const far = remoteState(view, open);
+  if (far) return far;
+  if (open.state === "loading") return stateLine("Loading…");
   if (open.state === "failed") return stateLine("Couldn't open this one", open.why || "");
   if (open.changes) return changesBody(open);
   if (art.kind === "markdown") {
@@ -208,8 +236,9 @@ function linkPage(view, art, open) {
 }
 
 function imageBody(view, open) {
+  const far = remoteState(view, open);
+  if (far) return far;
   if (open.state === "loading") return stateLine("Loading…");
-  if (open.state === "remote") return stateLine(`Opens from ${open.machine}`, open.why || "");
   if (!open.shown) return stateLine("Couldn't find the picture", "");
   // Drawn at its own proportions, as wide as the view allows.
   const room = view.popped ? 470 : 330;
@@ -223,12 +252,14 @@ function imageBody(view, open) {
       .child(meta(`${size.w} × ${size.h}${scale < 1 ? " · shown smaller" : ""}`)));
 }
 
-function fileBody(art, open, v) {
+function fileBody(view, art, open, v) {
+  const far = remoteState(view, open);
+  if (far) return far;
   return v_flex().flex_1().items_center().justify_center().gap(6).px(20)
     .child(div().text_size(ts("md")).font_weight(700).text_color(C.soft).child(v?.name || art.title))
     .child(div().text_size(ts("sm")).text_color(C.dim).child(`${fmtBytes(v?.size || 0)}${v?.mime ? ` · ${v.mime}` : ""}`))
     .child(div().text_size(ts("xs")).text_color(C.dim).text_center().child("No preview for this kind of file. Open it, or save a copy to Downloads."))
-    .when(open.state === "remote", (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child(`Opens from ${open.machine}`)));
+    .when(!!open.machine, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).text_center().child(`A copy brought from ${open.machine}: Open, Save and Reveal use it.`)));
 }
 
 function drawViewer(view) {
@@ -238,11 +269,12 @@ function drawViewer(view) {
   if (!art) {
     return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
       .child(head(view, open.entry?.title || "Artifact", [back]))
-      .child(open.state === "failed" ? stateLine("Couldn't open this one", open.why || "") : stateLine(open.machine ? `Loading from ${open.machine}…` : "Loading…"));
+      .child(open.state === "failed" ? remoteState(view, open) || stateLine("Couldn't open this one", open.why || "") : stateLine(open.machine ? `Loading from ${open.machine}…` : "Loading…"));
   }
   const v = (art.versions || []).find((x) => x.n === open.v) || null;
   const link = art.kind === "link";
-  const remote = open.state === "remote";
+  // On another machine, the actions wait for the copy (artifactfetch.js).
+  const remote = !!open.machine && open.state !== "ok";
   const actions = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap().border_b(1).border_color(C.line)
     .when(!link && !remote && !!v, (el) => el
       .child(button("art-copy", "Copy", () => view.copyArtifact(), { tip: art.kind === "image" || art.kind === "file" ? "Put the file on the clipboard" : "Put the text on the clipboard" }))
@@ -253,7 +285,7 @@ function drawViewer(view) {
   const sub = [KIND_WORD[art.kind] || art.kind, link ? null : `v${open.v}`, artifactWho(art.author, art.authorName, open.machine), ageWord(v?.at || art.updated), link ? null : fmtBytes(v?.size || 0), open.machine ? `on ${open.machine}` : null].filter(Boolean).join(" · ");
   const body = link ? linkPage(view, art, open)
     : art.kind === "image" ? imageBody(view, open)
-      : art.kind === "file" ? fileBody(art, open, v)
+      : art.kind === "file" ? fileBody(view, art, open, v)
         : textBody(view, art, open);
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
     .child(head(view, art.title, [back]))

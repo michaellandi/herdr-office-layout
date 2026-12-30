@@ -49,6 +49,10 @@
       "lines": 100,
       "branches": 97.2
     },
+    "mods/office/src/artifactfetch.js": {
+      "lines": 97.6,
+      "branches": 91.6
+    },
     "mods/office/src/artifacts.js": {
       "lines": 100,
       "branches": 93.7

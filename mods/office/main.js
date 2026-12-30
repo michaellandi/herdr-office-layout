@@ -59,6 +59,7 @@ import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedul
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
+import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
 import { storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount } from "./src/artifactui.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
@@ -2350,8 +2351,19 @@ export default class Office extends View {
   async localStamp() {
     if (this.remoteStamp) return this.remoteStamp;
     const dir = `${appHome()}/mods/office`;
+    // The files' checksum from the system's cksum: hashing their text here (fnv)
+    // ran past the script's time budget once the list grew ("interrupted"), and
+    // then no copy was ever made. fnv of the text read here is the fallback.
+    let sum = null;
+    try {
+      const r = await exec("sh", ["-c", 'cd "$1" && shift && cat -- "$@" | cksum', "stamp", dir, ...REMOTE_FILES], { timeout: 8000 });
+      const m = /^(\d+)\s+(\d+)/.exec(String(r.stdout || "").trim());
+      if (m && (r.code === 0 || r.code === undefined)) sum = `${Number(m[1]).toString(16)}${Number(m[2]).toString(16)}`;
+    } catch {
+      sum = null;
+    }
     let text = "";
-    for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
+    if (!sum) for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
     let version = "0";
     try {
       version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
@@ -2360,7 +2372,7 @@ export default class Office extends View {
     }
     // The copy's version carries the storage format (remote.js copyVersion).
     const copy = copyVersion(version.replace(/[^0-9A-Za-z._-]/g, "") || "0");
-    this.remoteStamp = { version: copy, stamp: stampOf(copy, fnv(text)), dir };
+    this.remoteStamp = { version: copy, stamp: stampOf(copy, sum || fnv(text)), dir };
     return this.remoteStamp;
   }
 
@@ -4331,16 +4343,27 @@ export default class Office extends View {
         const got = (await threadsAsk([artifactDoc(id)], on)).get(artifactDoc(id));
         if (turn !== this.artTurn) return;
         const doc = readArtifact(got?.value);
+        // On another machine: no answer is the machine, no document is the artifact.
+        if (!doc && on) {
+          const error = fetchFailure(got ? "removed" : "unreachable", on);
+          this.art = { ...this.art, open: { ...this.art.open, state: "failed", why: error.message, error } };
+          cx2.notify();
+          return;
+        }
         if (!doc) throw new Error("it is gone or unreadable");
         const ver = (v && artVersion(doc, v)) || artLatest(doc);
         const patch = { doc, v: ver ? ver.n : 0, state: "ok" };
         if (doc.kind !== "link" && ver && !ver.pruned) {
-          const path = storedPath(ver, appHome());
-          patch.path = path;
+          let path = storedPath(ver, appHome());
+          // On another machine: its bytes are brought here first (artifactfetch.js),
+          // then it opens like a local one, from the copy.
           if (on) {
-            patch.state = "remote";
-            patch.why = `This ${doc.kind} lives on ${on}. Open it there; its title, version and size are shown here.`;
-          } else if (doc.kind === "image") {
+            path = await this.fetchRemote(doc, ver, on, turn, cx2);
+            if (turn !== this.artTurn) return;
+            if (!path) return;
+          }
+          patch.path = path;
+          if (doc.kind === "image") {
             patch.size = await this.imageSize(path);
             patch.shown = await this.pictureFor(path, doc.id, ver.n);
           } else if (["markdown", "text", "code", "diff"].includes(doc.kind)) {
@@ -4358,6 +4381,24 @@ export default class Office extends View {
       }
       cx2.notify();
     });
+  }
+
+  // Brings one version from another machine into this computer's copies
+  // (data/office-remote/), showing how far it got. Its local path, or null
+  // after showing why it could not (with Retry).
+  async fetchRemote(doc, ver, on, turn, cx) {
+    const root = String(appHome()).replace(/\/$/, "");
+    const run = (cmd, args, o = {}) => exec(cmd, args, { ...o, cwd: root });
+    const shown = (patch) => {
+      if (turn !== this.artTurn || !this.art.open) return;
+      this.art = { ...this.art, open: { ...this.art.open, ...patch } };
+      this.refresh(cx);
+    };
+    shown({ doc, v: ver.n, state: "loading", progress: { done: 0, total: Number(ver.size) || 0 } });
+    const r = await fetchVersion({ run, machine: on, art: doc, ver, onProgress: (progress) => shown({ progress }) });
+    if (r.ok) return `${root}/${r.rel}`;
+    shown({ state: "failed", why: r.error.message, error: r.error });
+    return null;
   }
 
   // The image element only loads from the app's own folder, so a picture kept

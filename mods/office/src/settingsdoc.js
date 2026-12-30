@@ -6,7 +6,7 @@
 // at start, and again whenever a value changes. Pure: the floor passes the
 // values in; office-me.mjs reads them back with `fromSettings`.
 //
-// Nothing secret goes in: switches, numbers, start folders, the card records
+// Nothing secret goes in: switches, numbers, start folders, artifact folders, the card records
 // ({ created, hire, max, talk, allowed } per address), the agent catalog
 // entries (key, name, command, match names), and each desk's name on the floor
 // (its pane name, else its cast name), so a team thread can be named after it.
@@ -66,6 +66,8 @@ export function settingsValue(read, grants, names) {
     hireDefault: cleanHireDefault(read(HIRE_DEFAULT_DOC)),
     talkDefault: cleanTalkDefault(read(TALK_DEFAULT_DOC)),
     startPaths: storedStartPaths(read("office.startPaths")),
+    // Where artifacts are stored: the same shape as startPaths (a default, and a folder per space).
+    artifactPaths: storedStartPaths(read("office.artifactPaths")),
     grants: cleanGrants(grants),
     catalog: cleanCatalog(read("office.catalog")),
     names: cleanNames(names),
@@ -87,6 +89,7 @@ export function fromSettings(value) {
     mcpHires: value.mcpHires === true,
     send: value.send === true,
     startPaths: value.startPaths || {},
+    artifactPaths: value.artifactPaths || {},
     grants: value.grants && typeof value.grants === "object" ? value.grants : null,
     catalog: Array.isArray(value.catalog) ? value.catalog : [],
     names: cleanNames(value.names),
@@ -112,10 +115,13 @@ export function machineSettings(value, machine, catalog, say = null) {
     return out;
   };
   const spaces = strip(value && value.startPaths && value.startPaths.spaces);
+  const artSpaces = strip(value && value.artifactPaths && value.artifactPaths.spaces);
   return {
     ...value,
     machine: String(machine),
     startPaths: Object.keys(spaces).length ? { spaces } : {},
+    // Like the start folders: only that machine's spaces, never this computer's default.
+    artifactPaths: Object.keys(artSpaces).length ? { spaces: artSpaces } : {},
     grants: value && value.grants ? strip(value.grants) : null,
     names: strip(value && value.names),
     catalog: cleanCatalog(catalog),

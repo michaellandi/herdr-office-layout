@@ -207,6 +207,8 @@ export function cleanVersion(v) {
   if (typeof v.sha === "string" && /^[a-f0-9]{64}$/.test(v.sha)) out.sha = v.sha;
   if (v.pruned === true) out.pruned = true;
   else if (typeof v.file === "string") out.file = clean(v.file, 300);
+  // Where the writer stored the file (an absolute path on its machine), so a view on that machine opens it without guessing the store.
+  if (!v.pruned && typeof v.abs === "string" && v.abs.startsWith("/")) out.abs = clean(v.abs, 500);
   const note = cleanNote(v.note);
   if (note) out.note = note;
   if (typeof v.lang === "string" && v.lang) out.lang = cleanTitle(v.lang);
@@ -228,6 +230,8 @@ export function readArtifact(value) {
     author: clean(value.author, 64),
     ...(value.authorName ? { authorName: clean(value.authorName, 64) } : {}),
     root: value.root ? clean(value.root, 64) : null,
+    // The folder this artifact's files were stored in when it was made (an absolute path on its machine). Later versions go beside the first; a change of the store folder never moves it.
+    ...(typeof value.dir === "string" && value.dir.startsWith("/") ? { dir: clean(value.dir, 500) } : {}),
     created: Number(value.created) || 0,
     updated: Number(value.updated) || 0,
     versions,
@@ -261,6 +265,8 @@ export function indexEntry(art) {
     id: art.id, title: art.title, kind: art.kind, by: art.author, ...(art.authorName ? { name: art.authorName } : {}),
     root: art.root, v: v ? v.n : 0, size: sizeOf(art), created: art.created, updated: art.updated,
     members: art.members, threads: art.threads,
+    // The newest version's file name, so a list can tell a web page (artifactui.js isPage) without reading the artifact.
+    ...(v && v.name ? { name_v: v.name } : {}),
     ...(art.exp ? { exp: art.exp } : {}),
     ...(art.url ? { url: art.url } : {}),
     ...(art.gone ? { gone: art.gone, goneAt: art.goneAt } : {}),
@@ -281,6 +287,7 @@ export function readIndex(value) {
       members: cleanList(e.members, LIMITS.members), threads: cleanList(e.threads, LIMITS.threads),
       ...(Number.isFinite(e.exp) && e.exp > 0 ? { exp: e.exp } : {}),
       ...(typeof e.url === "string" ? { url: e.url } : {}),
+      ...(typeof e.name_v === "string" && e.name_v ? { name_v: clean(e.name_v, 200) } : {}),
       ...(e.gone === "expired" || e.gone === "deleted" ? { gone: e.gone, goneAt: Number(e.goneAt) || 0 } : {}),
     });
   }
@@ -345,7 +352,7 @@ export function unseenCount(entries, seen) {
 
 // ---- What a refused put says in the thread ---------------------------------
 
-export const REFUSED = ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable"];
+export const REFUSED = ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable", "bad_store"];
 
 export function refusalNote(what, code, message) {
   const w = clean(what || "something", 80).replace(/@/g, "(at)");

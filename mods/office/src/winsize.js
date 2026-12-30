@@ -17,6 +17,15 @@ export const clampGraph = (w, h) => ({
   h: Math.round(Math.min(GRAPH_MAX.h, Math.max(GRAPH_MIN.h, Number.isFinite(h) ? h : GRAPH_DEFAULT.h))),
 });
 
+// The Artifacts window (the panel view popped out): smaller, narrower limits.
+export const ARTIFACTS_MIN = { w: 360, h: 360 };
+export const ARTIFACTS_MAX = { w: 1400, h: 1400 };
+export const ARTIFACTS_DEFAULT = { w: 520, h: 640 };
+export const clampArtifacts = (w, h) => ({
+  w: Math.round(Math.min(ARTIFACTS_MAX.w, Math.max(ARTIFACTS_MIN.w, Number.isFinite(w) ? w : ARTIFACTS_DEFAULT.w))),
+  h: Math.round(Math.min(ARTIFACTS_MAX.h, Math.max(ARTIFACTS_MIN.h, Number.isFinite(h) ? h : ARTIFACTS_DEFAULT.h))),
+});
+
 // A resize from `dir` (sides t, b, l, r) dragged by dx, dy: the new size,
 // clamped (by `clamp`, the Threads limits unless given), and the top-left
 // that keeps the opposite sides where they were.

@@ -5,7 +5,13 @@
 // Understands `connect` (doc.get, doc.set with the version check), `ls --json`, `get <t> --json`, `label`,
 // `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `--version` and `send`.
 // FAKE_HC_MACHINES (a JSON list) are the other machines: `machine ls`, and documents with `on` (kept as "MACHINE:name").
+// `exec [--on M] ... -- ARGV` and `file read [--on M] [--offset N] PATH` run here (a "machine" shares this
+// computer's files), as hc 0.1.23 does them: a machine not listed, or in FAKE_HC_DOWN, exits 4; exec keeps the
+// first FAKE_HC_EXEC_CAP bytes of stdout (8 MiB) and still exits 0; file read gives whole lines up to
+// FAKE_HC_READ_CAP bytes (8 MB) with "[hc] lines A-B of C" on stderr when it stops early or is given --offset,
+// exits 3 (not_found) for a missing file and 6 for a binary one.
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const dir = process.env.FAKE_HC_DIR;
 const docsFile = `${dir}/docs.json`;
@@ -116,15 +122,76 @@ if (cmd === "connect") {
     process.exit(0);
   }
   console.log(JSON.stringify({ machines: JSON.parse(process.env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
-} else if (cmd === "exec") {
+} else if (cmd === "exec" || (cmd === "file" && rest[0] === "read")) {
+  const args = cmd === "file" ? rest.slice(1) : rest;
+  let on = null;
+  let offset = null;
+  const argv = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--on") on = args[++i];
+    else if (args[i] === "--offset") offset = Number(args[++i]);
+    else if (args[i] === "--timeout" || args[i] === "--cwd" || args[i] === "--env" || args[i] === "--limit") i += 1;
+    else if (args[i] === "--json" || args[i] === "-i" || args[i] === "--stdin") continue;
+    else if (args[i] === "--") {
+      argv.push(...args.slice(i + 1));
+      break;
+    } else argv.push(args[i]);
+  }
   // coreHasNode asks `hc exec -- sh -c 'command -v node'`. FAKE_HC_NODE is that
   // path when the stand-in core should have one; otherwise node is missing.
-  const node = process.env.FAKE_HC_NODE || "";
-  if (node.startsWith("/")) {
-    console.log(node);
-    process.exit(0);
+  if (cmd === "exec" && argv[0] === "sh" && argv[1] === "-c" && /^command -v node/.test(argv[2] || "") && !on) {
+    const node = process.env.FAKE_HC_NODE || "";
+    if (node.startsWith("/")) {
+      console.log(node);
+      process.exit(0);
+    }
+    process.exit(1);
   }
-  process.exit(1);
+  if (on) {
+    const known = JSON.parse(process.env.FAKE_HC_MACHINES || "[]").includes(on);
+    const down = JSON.parse(process.env.FAKE_HC_DOWN || "[]").includes(on);
+    if (!known || down) {
+      console.error(JSON.stringify({ error: { kind: known ? "machine_unreachable" : "machine_unknown", message: known ? `machine "${on}" is not connected` : `unknown machine "${on}"` } }));
+      process.exit(4);
+    }
+  }
+  if (dir && existsSync(dir)) appendFileSync(`${dir}/hc-calls.log`, `${cmd}${on ? ` --on ${on}` : ""}\n`);
+  if (cmd === "exec") {
+    const r = spawnSync(argv[0], argv.slice(1), { maxBuffer: 1 << 30 });
+    const cap = Number(process.env.FAKE_HC_EXEC_CAP || 8388608);
+    process.stdout.write(r.stdout.subarray(0, cap));
+    if (r.stdout.length > cap) process.stderr.write("[hc] output cut: kept the first 8 MB of stdout, 1 MB of stderr\n");
+    process.stderr.write(r.stderr);
+    process.exit(r.status ?? 1);
+  }
+  const path = argv[0];
+  if (!existsSync(path)) {
+    console.error(JSON.stringify({ error: { kind: "not_found", message: `no file ${path}` } }));
+    process.exit(3);
+  }
+  const buf = readFileSync(path);
+  if (buf.includes(0)) {
+    console.error(JSON.stringify({ error: { kind: "invalid_params", hint: "for bytes: hc exec cat", message: "not a text file" } }));
+    process.exit(6);
+  }
+  const text = buf.toString("utf8");
+  const lines = text.match(/[^\n]*\n|[^\n]+$/g) || [];
+  const cap = Number(process.env.FAKE_HC_READ_CAP || 8000000);
+  const from = Math.max(1, offset || 1);
+  let out = "";
+  let last = from - 1;
+  for (let i = from - 1; i < lines.length; i += 1) {
+    if (Buffer.byteLength(lines[i]) > cap) {
+      console.error(JSON.stringify({ error: { kind: "invalid_params", message: `line ${i + 1} is over 8 MB` } }));
+      process.exit(6);
+    }
+    if (Buffer.byteLength(out + lines[i]) > cap) break;
+    out += lines[i];
+    last = i + 1;
+  }
+  process.stdout.write(out);
+  if (offset || last < lines.length) process.stderr.write(`[hc] lines ${from}-${last} of ${lines.length}\n`);
+  process.exit(0);
 } else if (cmd === "--version") {
   console.log("hc 0.0.0 (fake)");
 } else if (cmd === "send") {

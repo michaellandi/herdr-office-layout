@@ -16,6 +16,7 @@ import { dropdownAt } from "./src/dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
+import { ART_FOLDER_DOC } from "./src/artifactui.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./src/startpath.js";
 import { workingMembers, workingShown, sizedChunk, capWindow, DRAW_BUDGET, DRAW_MAX, MESSAGE_WINDOW } from "./src/working.js";
 import { CHARS_SHOWN } from "./src/text.js";
@@ -40,7 +41,7 @@ import { descendants, freeHelpers } from "./src/subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./src/people.js";
 import { dirtArgs, countDirt } from "./src/dirt.js";
 import { exitCommit, exitPlan } from "./src/exit.js";
-import { clampThreads, clampGraph, sizedFrom } from "./src/winsize.js";
+import { clampThreads, clampGraph, clampArtifacts, sizedFrom } from "./src/winsize.js";
 import { addLabels, parseLabels, removeLabel, labelArg, toggleLabelTerm, LABEL_RULE, LABEL_MAX } from "./src/labels.js";
 import { parseGauge } from "./src/head.js";
 import { readAsk } from "./src/ask.js";
@@ -56,6 +57,12 @@ import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, draw
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
+import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
+import { drawArtifacts, artState } from "./src/artifactview.js";
+import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
+import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
+import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount, isPage, pageFile } from "./src/artifactui.js";
+import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
@@ -71,6 +78,7 @@ const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
 const TEAM_H = 126;
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
+const ARTIFACTS_SIZE_STORE = "office.artifactsSize.v1";
 const GRANT_STORE = "office.grants.v1";
 // Ending extra helpers (enforce "end") starts only after the person's first
 // change under the tree rules: an upgrade from before inheritance must not end
@@ -406,6 +414,34 @@ export default class Office extends View {
     }
     // The Agent Graph window (graph.js).
     if (this.role === "graph") return initGraph(this, cx);
+    if (this.role === "artifacts") {
+      this.popped = given.popped === true;
+      this.overlayId = props().overlay || null;
+      // The open window is remembered by its overlay id, so a window the person closes (Esc, the close button)
+      // clears the mark and the rail key opens the tab again; a resize reopens the window under a new id.
+      if (this.popped && this.overlayId) setShared("office.artifactsWindow", this.overlayId);
+      this.art = artState();
+      // The window's size (resize handles, startSizing) and the person's last pick.
+      const savedArt = shared("office.artifactsSize");
+      this.winSize = clampArtifacts(savedArt?.w, savedArt?.h);
+      this.sizing = null;
+      // A chip or the rail asks for one artifact to be shown (office.artifactsOpen).
+      cx.timer.every(250, (cx2) => {
+        // Every change replaces this.art, so a new object means redraw.
+        if (this.art !== this.artDrawn) {
+          this.artDrawn = this.art;
+          cx2.notify();
+        }
+        const want = shared("office.artifactsOpen");
+        if (want && want.stamp !== this.artAsked) {
+          this.artAsked = want.stamp;
+          // Only when this view is not already showing it, and without asking again (artifactui.js askedOpen).
+          if (askedOpen(want, this.art.open)) this.openArtifact(want.id, want.v || null, want.machine || null, cx2, true);
+        }
+      });
+      cx.timer.every(3000, (cx2) => cx2.notify());
+      return;
+    }
     if (checking()) return;
 
     // One listener. office.floor is delivered to every shown copy that asks,
@@ -416,6 +452,10 @@ export default class Office extends View {
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
       cx.timer.every(200, (cx2) => {
         this.syncFilterInput(cx2);
+        if (this.filterDrawn !== this.filterOpen) {
+          this.filterDrawn = this.filterOpen;
+          cx2.notify();
+        }
         // A Threads view that just sent or changed something asks for a read now.
         const poke = shared("office.threadsPoke");
         if (poke && poke !== this.threadsPoked) {
@@ -431,12 +471,21 @@ export default class Office extends View {
       // The Agent Graph window's size, kept the same way.
       const graphSize = readJson(GRAPH_SIZE_STORE);
       if (graphSize) setShared("office.graphSize", clampGraph(graphSize.w, graphSize.h));
+      // The Artifacts window's size, kept the same way.
+      const artSize = readJson(ARTIFACTS_SIZE_STORE);
+      if (artSize) setShared("office.artifactsSize", clampArtifacts(artSize.w, artSize.h));
       this.pollThreads(cx);
+      this.startArtifactsRail(cx);
       cx.timer.every(4000, (cx2) => {
         const size = shared("office.threadsSize");
         if (size && JSON.stringify(size) !== this.threadsSizeSaved) {
           this.threadsSizeSaved = JSON.stringify(size);
           writeJson(THREADS_SIZE_STORE, size);
+        }
+        const asize = shared("office.artifactsSize");
+        if (asize && JSON.stringify(asize) !== this.artSizeSaved) {
+          this.artSizeSaved = JSON.stringify(asize);
+          writeJson(ARTIFACTS_SIZE_STORE, asize);
         }
         const gsize = shared("office.graphSize");
         if (gsize && JSON.stringify(gsize) !== this.graphSizeSaved) {
@@ -579,6 +628,7 @@ export default class Office extends View {
 
   async close() {
     if (this.role === "floor") this.persist();
+    if (this.role === "artifacts" && this.popped && this.overlayId && shared("office.artifactsWindow") === this.overlayId) setShared("office.artifactsWindow", false);
   }
 
   // on_size_change reports window points; the office draws in the app's
@@ -599,6 +649,25 @@ export default class Office extends View {
     this.zoom = zoom;
     this.height = height;
     cx.notify();
+  }
+
+  // The rail's own width, for how much of it fits (drawRail, railLevel).
+  railResized(size, cx) {
+    let zoom = 1;
+    try {
+      const z = Number(settings()?.zoom);
+      if (Number.isFinite(z) && z > 0.3 && z < 4) zoom = z;
+    } catch {
+      /* no settings: assume 1 */
+    }
+    const width = Math.round((size?.width || 0) / zoom);
+    if (!width || width === this.railW) return;
+    this.railW = width;
+    cx.notify();
+  }
+
+  toggleRailFilter() {
+    this.filterOpen = !this.filterOpen;
   }
 
   // Everyone with a desk: agents and plain terminals, once per turn (asked
@@ -1619,12 +1688,17 @@ export default class Office extends View {
     if (this.settingsBusy || this.newSpaceWait || !cx) return;
     const machine = this.machinePick ?? null;
     const typed = String(this.startFolderInput?.value() || "");
+    const artTyped = String(this.artFolderInput?.value() || "");
+    const artOnly = this.settingsKind === "artifacts";
     this.settingsBusy = true;
     cx.spawn(async (cx2) => {
       try {
-        const got = await this.checkStartFolder(typed, machine);
-        if (got.error) {
-          this.settingsNote = got.error;
+        // Each folder is checked where it is: the Start folder, and the Artifacts folder, on the space's machine.
+        const got = artOnly ? { empty: true } : await this.checkStartFolder(typed, machine);
+        const artGot = await this.checkStartFolder(artTyped, machine);
+        if (got.error || artGot.error) {
+          this.settingsNote = got.error || null;
+          this.artNote = artGot.error || null;
           return;
         }
         const before = spaces().map((sp) => sp.id);
@@ -1644,16 +1718,18 @@ export default class Office extends View {
   // default start folder (the ◐ menu): the office's own form, role
   // "spacesettings", props.space = the space's id, or null for the default
   // (this computer only). Start folders are kept in START_DOC (startpath.js).
-  openSpaceSettings(id) {
+  // `kind` "artifacts": the default Artifacts folder (Settings, Folders), the
+  // same small form with that one box. A space's form has both boxes.
+  openSpaceSettings(id, kind = null) {
     this.closePicker();
     if (id && demoOn()) return;
     if (id && !spaces().some((sp) => sp.id === id)) return;
     openOverlay({
       mod: "office",
-      props: { role: "spacesettings", space: id || null },
+      props: { role: "spacesettings", space: id || null, ...(kind ? { kind } : {}) },
       kind: "dialog",
       width: 460,
-      height: id ? 360 : 270,
+      height: id ? 450 : 290,
       frame: "none",
     });
   }
@@ -1662,8 +1738,11 @@ export default class Office extends View {
     const id = props()?.space || null;
     const space = id ? spaces().find((sp) => sp.id === id) : null;
     const saved = cleanStartPaths(shared(START_DOC));
+    const artSaved = cleanStartPaths(shared(ART_FOLDER_DOC));
     this.settingsFor = id;
+    this.settingsKind = props()?.kind === "artifacts" && !id ? "artifacts" : null;
     this.settingsNote = null;
+    this.artNote = null;
     this.settingsBusy = false;
     this.spaceNameInput = null;
     this.spaceNameShown = "";
@@ -1677,7 +1756,7 @@ export default class Office extends View {
     }
     this.startFolderInput = InputState.new({ placeholder: "not set" });
     const current = id ? saved.spaces[id] : saved.default;
-    if (current) this.startFolderInput.set_value(current);
+    if (current && !this.settingsKind) this.startFolderInput.set_value(current);
     this.startFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
     this.startFolderInput.on("change", (_e, cx2) => {
       if (this.settingsNote) {
@@ -1685,7 +1764,18 @@ export default class Office extends View {
         cx2.notify();
       }
     });
-    const first = this.spaceNameInput || this.startFolderInput;
+    // Where new artifacts are stored (artifactui.js ART_FOLDER_DOC): the default, or this space's.
+    this.artFolderInput = InputState.new({ placeholder: "not set" });
+    const artCurrent = id ? artSaved.spaces[id] : artSaved.default;
+    if (artCurrent) this.artFolderInput.set_value(artCurrent);
+    this.artFolderInput.on("submit", (_e, cx2) => this.saveSpaceSettings(cx2));
+    this.artFolderInput.on("change", (_e, cx2) => {
+      if (this.artNote) {
+        this.artNote = null;
+        cx2.notify();
+      }
+    });
+    const first = this.settingsKind ? this.artFolderInput : (this.spaceNameInput || this.startFolderInput);
     const atEnd = () => {
       first.focus();
       const n = String(first.value() || "").length;
@@ -1734,7 +1824,9 @@ export default class Office extends View {
           // folder unchanged leaves it following the folder.
           if (name !== this.spaceNameShown.trim()) run("space.rename", { id, name });
         }
-        setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        if (!artOnly) setShared(START_DOC, storedStartPaths(withStartPath(shared(START_DOC), id || "default", got.path || null)));
+        // New artifacts only: nothing already stored is moved (the folder is recorded with each artifact).
+        setShared(ART_FOLDER_DOC, storedStartPaths(withStartPath(shared(ART_FOLDER_DOC), id || "default", artGot.path || null)));
         this.closeHire();
       } catch {
         this.settingsNote = "Could not save. Try again.";
@@ -1754,20 +1846,22 @@ export default class Office extends View {
     return !machine && !this.noPicker && typeof herdrApi.pickFolder === "function";
   }
 
-  browseStartFolder(machine, cx) {
+  browseStartFolder(machine, cx, which = "start") {
     if (!cx || this.picking || !this.canPickFolder(machine)) return;
+    const input = which === "art" ? this.artFolderInput : this.startFolderInput;
     this.picking = true;
     cx.spawn(async (cx2) => {
       try {
         const got = await herdrApi.pickFolder({ prompt: "Choose" });
-        if (typeof got === "string" && got && this.startFolderInput) {
+        if (typeof got === "string" && got && input) {
           let here = null;
           try { here = home(); } catch { here = null; }
           const text = tildePath(got, here);
-          this.startFolderInput.set_value(text);
-          this.startFolderInput.focus();
-          this.startFolderInput.set_selected_range({ start: text.length, end: text.length });
-          this.settingsNote = null;
+          input.set_value(text);
+          input.focus();
+          input.set_selected_range({ start: text.length, end: text.length });
+          if (which === "art") this.artNote = null;
+          else this.settingsNote = null;
         }
       } catch {
         this.noPicker = true;
@@ -1780,9 +1874,14 @@ export default class Office extends View {
   }
 
   // Clear empties the box; Save then removes the start folder.
-  clearStartFolder(cx) {
-    if (this.startFolderInput) this.startFolderInput.set_value("");
-    this.settingsNote = null;
+  clearStartFolder(cx, which = "start") {
+    if (which === "art") {
+      if (this.artFolderInput) this.artFolderInput.set_value("");
+      this.artNote = null;
+    } else {
+      if (this.startFolderInput) this.startFolderInput.set_value("");
+      this.settingsNote = null;
+    }
     if (cx) cx.notify();
   }
 
@@ -1791,7 +1890,7 @@ export default class Office extends View {
   // kept: they are only missing from the list for now.
   pruneStartFolders() {
     const doc = shared(START_DOC);
-    if (!doc || demoOn()) return;
+    if ((!doc && !shared(ART_FOLDER_DOC)) || demoOn()) return;
     const list = spaces() || [];
     if (!list.length) return;
     let ready = new Set();
@@ -1800,8 +1899,17 @@ export default class Office extends View {
     } catch {
       ready = new Set();
     }
-    const next = storedStartPaths(pruneStartPaths(doc, list.map((sp) => sp.id), ready));
-    if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+    const ids = list.map((sp) => sp.id);
+    if (doc) {
+      const next = storedStartPaths(pruneStartPaths(doc, ids, ready));
+      if (JSON.stringify(next) !== JSON.stringify(storedStartPaths(doc))) setShared(START_DOC, next);
+    }
+    // The artifact folders of spaces that are gone go the same way.
+    const artDoc = shared(ART_FOLDER_DOC);
+    if (artDoc) {
+      const artNext = storedStartPaths(pruneStartPaths(artDoc, ids, ready));
+      if (JSON.stringify(artNext) !== JSON.stringify(storedStartPaths(artDoc))) setShared(ART_FOLDER_DOC, artNext);
+    }
   }
 
   // The home folder on a machine (null: this computer), for ~.
@@ -1854,12 +1962,12 @@ export default class Office extends View {
   // update row when a newer version is out. Opening it counts as seeing the
   // notice, so the gear's dot goes away until the next version.
   openSettings() {
-    // Five group heads, nine rows, four rules: Answers, Hiring, Agents, Folders,
+    // Five group heads, ten rows, four rules: Answers, Hiring, Agents, Folders (two rows),
     // Updates; one line more when the Office MCP row shows "Kiro set up"
     // (draw.js mcpRow), and the update row when a newer version is out.
     const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
     const notice = this.updateNotice();
-    const rows = 5 * 24 + 9 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
+    const rows = 5 * 24 + 10 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
     if (notice.dot) setShared(UPDATE_DOC, seenDoc(shared(UPDATE_DOC)));
     openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
   }
@@ -2246,8 +2354,19 @@ export default class Office extends View {
   async localStamp() {
     if (this.remoteStamp) return this.remoteStamp;
     const dir = `${appHome()}/mods/office`;
+    // The files' checksum from the system's cksum: hashing their text here (fnv)
+    // ran past the script's time budget once the list grew ("interrupted"), and
+    // then no copy was ever made. fnv of the text read here is the fallback.
+    let sum = null;
+    try {
+      const r = await exec("sh", ["-c", 'cd "$1" && shift && cat -- "$@" | cksum', "stamp", dir, ...REMOTE_FILES], { timeout: 8000 });
+      const m = /^(\d+)\s+(\d+)/.exec(String(r.stdout || "").trim());
+      if (m && (r.code === 0 || r.code === undefined)) sum = `${Number(m[1]).toString(16)}${Number(m[2]).toString(16)}`;
+    } catch {
+      sum = null;
+    }
     let text = "";
-    for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
+    if (!sum) for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
     let version = "0";
     try {
       version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
@@ -2256,7 +2375,7 @@ export default class Office extends View {
     }
     // The copy's version carries the storage format (remote.js copyVersion).
     const copy = copyVersion(version.replace(/[^0-9A-Za-z._-]/g, "") || "0");
-    this.remoteStamp = { version: copy, stamp: stampOf(copy, fnv(text)), dir };
+    this.remoteStamp = { version: copy, stamp: stampOf(copy, sum || fnv(text)), dir };
     return this.remoteStamp;
   }
 
@@ -4072,6 +4191,484 @@ export default class Office extends View {
     run(dock.on ? "layout.hide" : "layout.show", { id: "threads-dock" });
   }
 
+  // ---- Artifacts (src/artifacts.js, src/artifactview.js) ----------------------
+
+  // Is the Artifacts view on screen: the panel shows it, or its window is open.
+  artifactsShown() {
+    if (shared("office.artifactsWindow")) return true;
+    try {
+      const root = layout();
+      const panel = findNode(root, "panel");
+      const body = findNode(root, "panel-body");
+      return !!panel && !!body && !panel.hidden && body.active === "artifacts";
+    } catch {
+      return false;
+    }
+  }
+
+  hasArtifactsTab() {
+    try {
+      const body = findNode(layout(), "panel-body");
+      return !!body && (body.children || []).some((c) => c && c.id === "artifacts");
+    } catch {
+      return false;
+    }
+  }
+
+  // The rail's key: show the tab (or, in a layout without it, the window), or put it away.
+  toggleArtifacts() {
+    if (this.artifactsShown()) {
+      if (shared("office.artifactsWindow")) return;
+      run("layout.hide", { id: "panel" });
+      return;
+    }
+    this.showArtifacts();
+  }
+
+  // Brings the Artifacts view up. `want` { id, v, machine } opens that artifact in it.
+  showArtifacts(want = null) {
+    if (want) setShared("office.artifactsOpen", { ...want, stamp: `${Date.now()}-${Math.random()}` });
+    if (shared("office.artifactsWindow")) return;
+    if (this.hasArtifactsTab()) {
+      run("layout.select", { stack: "panel-body", child: "artifacts" });
+      run("layout.show", { id: "panel" });
+    } else this.popOutArtifacts();
+  }
+
+  // A window, like Threads: it keeps the size the person gave it (office.artifactsSize,
+  // saved by the rail). A resize reopens it under the same key; a move (left or
+  // top edge) opens it under a fresh key, as the Threads window does.
+  popOutArtifacts(size = null, at = null) {
+    if (this.role === "artifacts" && !this.popped) run("layout.hide", { id: "panel" });
+    setShared("office.artifactsWindow", true);
+    const saved = shared("office.artifactsSize");
+    const { w, h } = size || clampArtifacts(saved?.w, saved?.h);
+    if (at && this.overlayId) {
+      closeOverlay(this.overlayId);
+      setShared("office.artifactsKey", `office-artifacts-at-${Date.now()}`);
+    }
+    const key = shared("office.artifactsKey") || "office-artifacts";
+    openOverlay({ mod: "office", props: { role: "artifacts", popped: true }, kind: "window", key, width: w, height: h, frame: "none", ...(at ? { at } : {}) });
+  }
+
+  // The close key: the pop-out window closes; in the tab the panel is hidden
+  // (the rail key toggles it off the same way), so Files and Changes keep working.
+  closeArtifacts() {
+    if (closeAction(this.popped) === "window") {
+      setShared("office.artifactsWindow", false);
+      if (this.overlayId) closeOverlay(this.overlayId);
+      return;
+    }
+    run("layout.hide", { id: "panel" });
+  }
+
+  dockArtifacts() {
+    setShared("office.artifactsWindow", false);
+    if (this.overlayId) closeOverlay(this.overlayId);
+    if (this.hasArtifactsTab()) {
+      run("layout.select", { stack: "panel-body", child: "artifacts" });
+      run("layout.show", { id: "panel" });
+    }
+  }
+
+  // The rail reads the index of this computer and of each ready machine into
+  // office.artifacts, and keeps what the person has seen (office.artifacts.seen).
+  startArtifactsRail(cx) {
+    const saved = readJson(ART_SEEN);
+    setShared(ART_SEEN, saved && Number.isFinite(saved.at) ? saved : null);
+    this.artWasOpen = false;
+    cx.timer.every(1000, (cx2) => this.artifactsTick(cx2));
+    cx.timer.every(5000, (cx2) => this.pollArtifacts(cx2));
+    this.pollArtifacts(cx);
+  }
+
+  artifactsTick(cx) {
+    // A view that changed the store (a delete) asks for the index to be read again now.
+    const poke = shared("office.artifactsPoke");
+    if (poke && poke !== this.artPoked) {
+      this.artPoked = poke;
+      this.pollArtifacts(cx);
+    }
+    const open = this.artifactsShown();
+    const seen = shared(ART_SEEN);
+    const now = Date.now();
+    if (open) {
+      // Opening clears the badge; what arrives while it is open does not count.
+      const next = { at: now, was: this.artWasOpen && seen ? seen.was : seen && Number.isFinite(seen.at) ? seen.at : now };
+      setShared(ART_SEEN, next);
+      if (!this.artWasOpen) writeJson(ART_SEEN, next);
+    }
+    if (this.artWasOpen && !open) writeJson(ART_SEEN, shared(ART_SEEN));
+    this.artWasOpen = open;
+    cx.notify();
+  }
+
+  pollArtifacts(cx) {
+    if (this.artBusy || demoOn()) return;
+    this.artBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        const all = [];
+        const farNames = {};
+        for (const on of [null, ...this.threadMachines()]) {
+          try {
+            // From another machine also its office.settings: the floor names it was given for its
+            // own addresses, for an author saved without a name (draw.js artifactWho).
+            const asked = await threadsAsk(on ? [ART_INDEX, SETTINGS_DOC] : [ART_INDEX], on);
+            for (const e of readArtIndex(asked.get(ART_INDEX)?.value)) all.push(on ? { ...e, machine: on } : e);
+            const names = on ? asked.get(SETTINGS_DOC)?.value?.names : null;
+            if (names && typeof names === "object") farNames[on] = names;
+          } catch {
+            if (!on) throw new Error("this computer's index could not be read");
+          }
+        }
+        if (JSON.stringify(farNames) !== JSON.stringify(shared("office.artifactNames") || {})) setShared("office.artifactNames", farNames);
+        const json = JSON.stringify(all);
+        if (json !== this.artSeen) {
+          this.artSeen = json;
+          setShared("office.artifacts", all);
+          // The first time ever: what is already here counts as seen.
+          if (!shared(ART_SEEN)) {
+            const first = { at: Date.now(), was: Date.now() };
+            setShared(ART_SEEN, first);
+            writeJson(ART_SEEN, first);
+          }
+          cx2.notify();
+        } else if (!shared(ART_SEEN)) {
+          const first = { at: Date.now(), was: Date.now() };
+          setShared(ART_SEEN, first);
+          writeJson(ART_SEEN, first);
+        }
+      } catch {
+        /* the next read tries again */
+      } finally {
+        this.artBusy = false;
+      }
+    });
+  }
+
+  artSet(patch) {
+    this.art = { ...this.art, ...patch };
+  }
+
+  // Opens an artifact in the viewer (`v` null: its latest). One on another
+  // machine is read from that machine's core; its file stays there.
+  openArtifact(id, v, machine, cx, asked = false) {
+    const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null)) || (shared("office.artifacts") || []).find((e) => e.id === id);
+    const on = machine || entry?.machine || null;
+    const turn = (this.artTurn = (this.artTurn || 0) + 1);
+    // Kept so a window that is reopened (a resize) comes back on the same artifact.
+    if (this.role === "artifacts" && !asked) {
+      this.artAsked = `own-${Date.now()}`;
+      setShared("office.artifactsOpen", { id, v, machine: machine || null, stamp: this.artAsked });
+    }
+    this.art = { ...this.art, open: { id, v, machine: on, entry, doc: null, state: "loading", text: null, prev: null, path: null, pages: 1, changes: false, note: null } };
+    this.refresh(cx);
+    cx.spawn(async (cx2) => {
+      try {
+        const got = (await threadsAsk([artifactDoc(id)], on)).get(artifactDoc(id));
+        if (turn !== this.artTurn) return;
+        const doc = readArtifact(got?.value);
+        // On another machine: no answer is the machine, no document is the artifact.
+        if (!doc && on) {
+          const error = fetchFailure(got ? "removed" : "unreachable", on);
+          this.art = { ...this.art, open: { ...this.art.open, state: "failed", why: error.message, error } };
+          cx2.notify();
+          return;
+        }
+        if (!doc) throw new Error("it is gone or unreadable");
+        const ver = (v && artVersion(doc, v)) || artLatest(doc);
+        const patch = { doc, v: ver ? ver.n : 0, state: "ok" };
+        if (doc.kind !== "link" && ver && !ver.pruned) {
+          let path = storedPath(ver, appHome());
+          // On another machine: its bytes are brought here first (artifactfetch.js),
+          // then it opens like a local one, from the copy.
+          if (on) {
+            path = await this.fetchRemote(doc, ver, on, turn, cx2);
+            if (turn !== this.artTurn) return;
+            if (!path) return;
+          }
+          patch.path = path;
+          if (doc.kind === "image") {
+            patch.size = await this.imageSize(path);
+            patch.shown = await this.pictureFor(path, doc.id, ver.n);
+          } else if (["markdown", "text", "code", "diff"].includes(doc.kind) || isPage(doc, ver)) {
+            // A page is read further than other text (PAGE_READ); what is drawn is capped apart (pagehtml.js).
+            patch.text = await this.readStored(path, isPage(doc, ver) ? PAGE_READ : undefined);
+            if (patch.text !== null && isPage(doc, ver)) patch.cut = patch.text.length >= PAGE_READ;
+            if (patch.text === null) {
+              patch.state = "failed";
+              patch.why = "The stored file could not be read.";
+            }
+          }
+        }
+        this.art = { ...this.art, open: { ...this.art.open, ...patch } };
+        if (isPage(doc, ver) && typeof patch.text === "string") this.preparePage(cx2);
+      } catch (e) {
+        if (turn !== this.artTurn) return;
+        this.art = { ...this.art, open: { ...this.art.open, state: "failed", why: failReason(e) } };
+      }
+      cx2.notify();
+    });
+  }
+
+  // Brings one version from another machine into this computer's copies
+  // (data/office-remote/), showing how far it got. Its local path, or null
+  // after showing why it could not (with Retry).
+  async fetchRemote(doc, ver, on, turn, cx) {
+    const root = String(appHome()).replace(/\/$/, "");
+    const run = (cmd, args, o = {}) => exec(cmd, args, { ...o, cwd: root });
+    const shown = (patch) => {
+      if (turn !== this.artTurn || !this.art.open) return;
+      this.art = { ...this.art, open: { ...this.art.open, ...patch } };
+      this.refresh(cx);
+    };
+    shown({ doc, v: ver.n, state: "loading", progress: { done: 0, total: Number(ver.size) || 0 } });
+    const r = await fetchVersion({ run, machine: on, art: doc, ver, onProgress: (progress) => shown({ progress }) });
+    if (r.ok) return `${root}/${r.rel}`;
+    shown({ state: "failed", why: r.error.message, error: r.error });
+    return null;
+  }
+
+  // The image element only loads from the app's own folder, so a picture kept
+  // elsewhere (a private core's store) is copied under data/office-view/ first.
+  // Returns the path relative to the app home.
+  async pictureFor(path, id, n) {
+    const root = String(appHome()).replace(/\/$/, "");
+    if (path && path.startsWith(`${root}/`)) return path.slice(root.length + 1);
+    const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(path || "") || [])[1] || "img";
+    const rel = `data/office-view/${id}-v${n}.${ext}`;
+    try {
+      await exec("sh", ["-c", 'mkdir -p "$1/data/office-view" && cp -f "$2" "$1/$3"', "pic", root, path, rel], { timeout: 6000 });
+      return rel;
+    } catch {
+      return null;
+    }
+  }
+
+  // Pixel size of a stored picture: the system's sips, else a PNG's header.
+  async imageSize(path) {
+    try {
+      const r = await exec("sips", ["-g", "pixelWidth", "-g", "pixelHeight", path], { timeout: 4000 });
+      const w = Number(/pixelWidth:\s*(\d+)/.exec(String(r.stdout))?.[1]);
+      const h = Number(/pixelHeight:\s*(\d+)/.exec(String(r.stdout))?.[1]);
+      if (w > 0 && h > 0) return { w, h };
+    } catch {
+      /* no sips here */
+    }
+    try {
+      const r = await exec("sh", ["-c", 'head -c 24 "$1" | od -An -tu1', "size", path], { timeout: 4000 });
+      const b = String(r.stdout).trim().split(/\s+/).map(Number);
+      if (b.length >= 24 && b[1] === 80) return { w: ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, h: ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0 };
+    } catch {
+      /* unknown size */
+    }
+    return null;
+  }
+
+  async readStored(path, max = 262144) {
+    if (!path) return null;
+    try {
+      const r = await exec("head", ["-c", String(max), path], { timeout: 5000 });
+      return r.code === 0 || r.code === undefined ? String(r.stdout ?? "") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  refresh(cx) {
+    if (cx && typeof cx.notify === "function") cx.notify();
+  }
+
+  closeArtifact() {
+    this.art = { ...this.art, open: null };
+    setShared("office.artifactsOpen", null);
+  }
+
+  // A page: its source as code, or the page again; a bigger piece of it drawn.
+  artToggleSource() {
+    const open = this.art.open;
+    if (open) this.art = { ...this.art, open: { ...open, source: !open.source, pages: 1 } };
+  }
+
+  // The next or the previous part of a big page (pagehtml.js pagePart).
+  artPagePart(step, cx) {
+    const open = this.art.open;
+    if (!open) return;
+    this.art = { ...this.art, open: { ...open, part: Math.max(1, (open.part || 1) + step) } };
+    this.preparePage(cx);
+  }
+
+  // The shown part of a page, cleaned (pagehtml.js pagePart) and split
+  // (htmlSegments) in two tasks of their own: each task has its own script
+  // budget, and a render only draws what is ready (artifactview.js pageBody).
+  preparePage(cx) {
+    const open = this.art.open;
+    if (!open || !cx || !open.doc || typeof open.text !== "string") return;
+    const { id, text } = open;
+    const part = open.part || 1;
+    const same = () => this.art.open && this.art.open.id === id && this.art.open.text === text && (this.art.open.part || 1) === part;
+    cx.timer.after(1, (cx2) => {
+      if (!same()) return;
+      const got = pagePart(text, part);
+      cx2.timer.after(1, (cx3) => {
+        if (!same()) return;
+        this.art = { ...this.art, open: { ...this.art.open, part: got.part, partView: { ...got, text, segs: htmlSegments(got.html) } } };
+        cx3.notify();
+      });
+    });
+  }
+
+  // A page opens in the default browser from its copy here (the stored file,
+  // or the copy brought from its machine). The system picks the browser by the
+  // .html ending; a copy without one is copied under data/office-view/ first.
+  async openPageInBrowser() {
+    const open = this.art.open;
+    const target = open?.path ? pageFile(open.path, open.id, open.v, appHome()) : null;
+    if (!target) return;
+    if (target.copy) {
+      try {
+        await exec("sh", ["-c", 'mkdir -p "$1/data/office-view" && cp -f "$2" "$1/$3"', "page", String(appHome()).replace(/\/$/, ""), open.path, target.copy], { timeout: 6000 });
+      } catch {
+        this.art = { ...this.art, open: { ...this.art.open, note: "Could not make a copy to open" } };
+        return;
+      }
+    }
+    this.runTool(openFileCommand(target.path, osWindow()?.platform), "Opened in the browser");
+  }
+
+  artMoreLines() {
+    const open = this.art.open;
+    if (open) this.art = { ...this.art, open: { ...open, pages: (open.pages || 1) + 1 } };
+  }
+
+  // "Changes from vN-1": reads the version before once.
+  artChanges() {
+    const open = this.art.open;
+    if (!open) return;
+    if (open.changes) {
+      this.art = { ...this.art, open: { ...open, changes: false } };
+      return;
+    }
+    const before = artVersion(open.doc, open.v - 1);
+    const path = before && !before.pruned ? storedPath(before, appHome()) : null;
+    this.readStored(path).then((text) => {
+      this.art = { ...this.art, open: { ...this.art.open, changes: true, prev: text ?? "" } };
+    });
+  }
+
+  runTool(cmd, done) {
+    exec(cmd[0], cmd[1], { timeout: 8000 }).then((r) => {
+      const ok = r.code === 0 || r.code === undefined;
+      if (this.art.open) this.art = { ...this.art, open: { ...this.art.open, note: ok ? done : "That did not work here." } };
+    }).catch(() => {
+      if (this.art.open) this.art = { ...this.art, open: { ...this.art.open, note: "That did not work here." } };
+    });
+  }
+
+  copyText(text) {
+    this.runTool(copyTextCommand(text, osWindow()?.platform), "Copied");
+  }
+
+  copyArtifact() {
+    const open = this.art.open;
+    if (!open?.path) return;
+    if (["markdown", "text", "code", "diff"].includes(open.doc.kind) || isPage(open.doc, artVersion(open.doc, open.v))) this.runTool(copyTextCommand(open.text || "", osWindow()?.platform), "Copied");
+    else this.runTool(copyFileCommand(open.path, osWindow()?.platform), "Copied");
+  }
+
+  openStored() {
+    const open = this.art.open;
+    if (open?.path) this.runTool(openFileCommand(open.path, osWindow()?.platform), "Opened");
+  }
+
+  revealStored() {
+    const open = this.art.open;
+    if (open?.path) this.runTool(revealCommand(open.path, osWindow()?.platform), "Shown in Finder");
+  }
+
+  async saveStored() {
+    const open = this.art.open;
+    if (!open?.path) return;
+    try {
+      const dir = `${home()}/Downloads`;
+      const listing = await exec("ls", ["-1", dir], { timeout: 4000 });
+      const ver = artVersion(open.doc, open.v);
+      const name = downloadName(ver?.name || open.doc.title, String(listing.stdout || "").split("\n"));
+      const r = await exec("cp", [open.path, `${dir}/${name}`], { timeout: 8000 });
+      const ok = r.code === 0 || r.code === undefined;
+      this.art = { ...this.art, open: { ...this.art.open, note: ok ? `Saved as ${name}` : "Could not save to Downloads." } };
+    } catch {
+      this.art = { ...this.art, open: { ...this.art.open, note: "Could not save to Downloads." } };
+    }
+  }
+
+  openLink(url) {
+    const cmd = openCommand(url, osWindow()?.platform);
+    if (cmd) exec(cmd[0], cmd[1], { timeout: 5000 }).catch(() => {});
+  }
+
+  // ---- Deleting an artifact (artifactdelete.js) -------------------------------
+
+  // Opens the confirm for artifact `id` (on `machine`): what it offers depends on its versions.
+  askDeleteArtifact(id, machine, cx) {
+    const open = this.art.open && this.art.open.id === id ? this.art.open : null;
+    const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null));
+    const confirm = { id, machine: machine || null, title: open?.doc?.title || entry?.title || id, doc: open?.doc || null, shown: open?.v || null, busy: false, error: null };
+    this.art = { ...this.art, confirm };
+    if (confirm.doc) return;
+    // From the list: the document says how many versions there are.
+    threadsAsk([artifactDoc(id)], machine || null).then((got) => {
+      const doc = readArtifact(got.get(artifactDoc(id))?.value);
+      if (this.art.confirm && this.art.confirm.id === id) this.art = { ...this.art, confirm: { ...this.art.confirm, doc, title: doc?.title || confirm.title } };
+      if (cx) cx.notify();
+    }).catch(() => {});
+  }
+
+  artHover(key, on, cx) {
+    const now = on ? key : (this.art.hover === key ? null : this.art.hover);
+    if (now === (this.art.hover || null)) return;
+    this.art = { ...this.art, hover: now };
+    if (cx) cx.notify();
+  }
+
+  cancelDelete() {
+    this.art = { ...this.art, confirm: null };
+  }
+
+  deleteSay(machine) {
+    if (!machine) return `${String(appHome()).replace(/\/$/, "")}/mods/office/office-say`;
+    const inst = this.remoteInstall(machine);
+    return inst ? sayPath(inst.home) : null;
+  }
+
+  // `scope`: "version" (the shown one), "all" or "delete" (a single version, or a link).
+  confirmDelete(scope, cx) {
+    const c = this.art.confirm;
+    if (!c || c.busy || !c.doc) return;
+    this.art = { ...this.art, confirm: { ...c, busy: true, error: null } };
+    const root = String(appHome()).replace(/\/$/, "");
+    const run = (cmd, args, o = {}) => exec(cmd, args, { ...o, ...(o.on ? {} : { cwd: root }) });
+    const runHere = (cmd, args, o = {}) => exec(cmd, args, { ...o, cwd: root });
+    const version = c.shown;
+    cx.spawn(async (cx2) => {
+      const r = await deleteArtifact({ run, runHere, machine: c.machine, say: this.deleteSay(c.machine), art: c.doc, scope: scope === "version" ? "version" : "all", version });
+      if (!r.ok) {
+        this.art = { ...this.art, confirm: { ...this.art.confirm, busy: false, error: r.error.message } };
+        cx2.notify();
+        return;
+      }
+      // What it was showing goes; the rail reads the index again at once.
+      const open = this.art.open;
+      const wholly = scope !== "version";
+      this.art = { ...this.art, confirm: null, open: open && open.id === c.id && wholly ? null : open };
+      if (open && open.id === c.id && !wholly) this.openArtifact(c.id, null, c.machine, cx2, true);
+      setShared("office.artifactsOpen", open && open.id === c.id && wholly ? null : shared("office.artifactsOpen"));
+      setShared("office.artifactsPoke", `${Date.now()}-${Math.random()}`);
+      cx2.notify();
+    });
+  }
+
   popOutThreads() {
     const chosen = this.currentThread();
     if (chosen) setShared("office.threadChosen", chosen.id);
@@ -4112,7 +4709,7 @@ export default class Office extends View {
     if (e?.bounds) this.winBox = { x: e.bounds.x, y: e.bounds.y };
     const s = this.sizing;
     if (!s) return;
-    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : clampThreads);
+    s.to = sizedFrom(s, e.position.x - s.x, e.position.y - s.y, this.role === "graph" ? clampGraph : this.role === "artifacts" ? clampArtifacts : clampThreads);
     cx.notify();
   }
 
@@ -4126,6 +4723,12 @@ export default class Office extends View {
     if (this.role === "graph") {
       setShared("office.graphSize", { w, h });
       openGraphWindow({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
+      return;
+    }
+    if (this.role === "artifacts") {
+      setShared("office.artifactsSize", { w, h });
+      this.winSize = { w, h };
+      this.popOutArtifacts({ w, h }, moved ? { x: Math.round(x), y: Math.round(y) } : null);
       return;
     }
     setShared("office.threadsSize", { w, h });
@@ -4657,6 +5260,9 @@ export default class Office extends View {
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);
+    if (this.role === "artifacts") return drawArtifacts(this);
+    // A role this copy does not know (a newer layout's) draws nothing, not a second floor.
+    if (this.role !== "floor") return div().size_full();
     // The floor block's second view: the Agent Graph in the floor's place. The
     // floor's own drawing (and its model) is skipped while it shows; its timer
     // keeps publishing what the graph and the rails read.

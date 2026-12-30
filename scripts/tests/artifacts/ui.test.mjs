@@ -1,0 +1,259 @@
+// src/artifactui.js: what the Artifacts view and the message chips show, as
+// plain data (filters, paging, words, changes between versions, patches, long
+// text in windows, stored paths and the commands that copy, open and save).
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import * as U from "../../../mods/office/src/artifactui.js";
+
+const entry = (over = {}) => ({ id: "ar-aaaaaaaa", title: "T", kind: "markdown", by: "t1", v: 1, size: 10, created: 1, updated: 1000, members: [], threads: [], root: null, ...over });
+
+describe("the list", () => {
+  const all = [
+    entry({ id: "ar-a", updated: 1000, by: "t1" }),
+    entry({ id: "ar-b", kind: "image", updated: 3000, by: "t2", threads: ["th-x"] }),
+    entry({ id: "ar-c", kind: "link", updated: 2000, by: "t1", machine: "studio" }),
+    entry({ id: "ar-d", kind: "code", updated: 4000, gone: "deleted" }),
+  ];
+  test("newest first, tombstones hidden", () => {
+    assert.deepEqual(U.listRows(all).map((e) => e.id), ["ar-b", "ar-c", "ar-a"]);
+  });
+  test("filters by kind group, author, thread and machine", () => {
+    assert.deepEqual(U.listRows(all, { kind: "docs" }).map((e) => e.id), ["ar-a"]);
+    assert.deepEqual(U.listRows(all, { kind: "links" }).map((e) => e.id), ["ar-c"]);
+    assert.deepEqual(U.listRows(all, { author: "t2" }).map((e) => e.id), ["ar-b"]);
+    assert.deepEqual(U.listRows(all, { thread: "th-x" }).map((e) => e.id), ["ar-b"]);
+    assert.deepEqual(U.listRows(all, { machine: "studio" }).map((e) => e.id), ["ar-c"]);
+    assert.deepEqual(U.listRows(all, { machine: "" }).map((e) => e.id), ["ar-b", "ar-a"]);
+    assert.deepEqual(U.listRows(all, { kind: "nonsense" }).length, 3);
+  });
+  test("authors and machines are listed once", () => {
+    assert.deepEqual(U.authorsOf(all).map((a) => a.by), ["t1", "t2"]);
+    assert.deepEqual(U.machinesOf(all), ["", "studio"]);
+  });
+  test("paging shows a page at a time and says what is left", () => {
+    const many = Array.from({ length: 45 }, (_, i) => entry({ id: `ar-${i}`, updated: i }));
+    const rows = U.listRows(many);
+    assert.equal(U.pageRows(rows, 1).shown.length, U.PAGE);
+    assert.equal(U.pageRows(rows, 1).hidden, 25);
+    assert.equal(U.pageRows(rows, 3).hidden, 0);
+    assert.equal(U.pageRows(rows, 0).shown.length, U.PAGE);
+  });
+});
+
+describe("words", () => {
+  test("age", () => {
+    const now = 10_000_000;
+    assert.equal(U.ageWord(now - 5_000, now), "just now");
+    assert.equal(U.ageWord(now - 5 * 60_000, now), "5m");
+    assert.equal(U.ageWord(now - 3 * 3_600_000, now), "3h");
+    assert.equal(U.ageWord(now - 2 * 86_400_000, now), "2d");
+  });
+  test("author falls back from the name to the address", () => {
+    assert.equal(U.authorWord({ name: "Ada", by: "t1" }), "Ada");
+    assert.equal(U.authorWord({ by: "t1" }), "t1");
+    assert.equal(U.authorWord({}), "someone");
+  });
+  test("a chip says what the artifact is, or that it is gone or unknown", () => {
+    const ok = U.chipOf({ id: "ar-a", v: 2 }, entry({ name: "Ada", size: 2048 }));
+    assert.equal(ok.state, "ok");
+    assert.match(ok.meta, /markdown · v2 · Ada · 2.0 KiB/);
+    assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ machine: "studio" })).line, "opens from studio");
+    const link = U.chipOf({ id: "ar-a", v: 1 }, entry({ kind: "link", url: "https://example.com/x" }));
+    assert.equal(link.line, "example.com");
+    assert.doesNotMatch(link.meta, /v1/);
+    assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ gone: "expired" })).line, "expired");
+    assert.equal(U.chipOf({ id: "ar-a", v: 1 }, entry({ gone: "deleted" })).line, "deleted");
+    assert.equal(U.chipOf({ id: "ar-z", v: 1 }, null).state, "missing");
+  });
+});
+
+describe("changes between two versions", () => {
+  test("lines added and removed", () => {
+    const ops = U.lineDiff("a\nb\nc", "a\nc\nd");
+    assert.deepEqual(ops.map((o) => `${o.t}:${o.s}`), ["same:a", "del:b", "same:c", "add:d"]);
+  });
+  test("no change is nothing to fold", () => {
+    assert.deepEqual(U.foldChanges(U.lineDiff("a\nb", "a\nb")), []);
+  });
+  test("long unchanged stretches fold into a skip", () => {
+    const a = Array.from({ length: 20 }, (_, i) => `l${i}`).join("\n");
+    const b = `${a}\nnew`;
+    const rows = U.foldChanges(U.lineDiff(a, b), 2);
+    assert.equal(rows[0].t, "skip");
+    assert.equal(rows[0].n, 18);
+    assert.equal(rows.at(-1).t, "add");
+  });
+  test("texts over the limit are a whole replacement, not worked out", () => {
+    const big = Array.from({ length: 5 }, (_, i) => `x${i}`).join("\n");
+    const ops = U.lineDiff(big, `${big}\ny`, 3);
+    assert.equal(ops.filter((o) => o.t === "same").length, 0);
+  });
+});
+
+describe("a patch", () => {
+  const patch = "diff --git a/api.js b/api.js\n--- a/api.js\n+++ b/api.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;\n";
+  test("rows by kind", () => {
+    const rows = U.patchRows(patch);
+    assert.deepEqual(rows.map((r) => r.t), ["file", "meta", "meta", "hunk", "ctx", "del", "add", "add"]);
+    assert.equal(rows[0].s, "api.js");
+  });
+  test("files with their counts", () => {
+    assert.deepEqual(U.patchFiles(patch), [{ name: "api.js", add: 2, del: 1 }]);
+    const plain = "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n";
+    assert.deepEqual(U.patchFiles(plain), [{ name: "x", add: 1, del: 1 }]);
+  });
+});
+
+describe("long text in windows", () => {
+  test("a window of lines and what is left", () => {
+    const text = Array.from({ length: 700 }, (_, i) => `l${i}`).join("\n");
+    const w = U.codeWindow(text, 1);
+    assert.equal(w.lines.length, U.LINES_PAGE);
+    assert.equal(w.total, 700);
+    assert.equal(w.more, 400);
+    assert.equal(U.codeWindow(text, 3).more, 0);
+    assert.equal(U.codeWindow("", 1).lines.length, 1);
+  });
+});
+
+describe("where a file is and what runs on it", () => {
+  test("the recorded absolute path wins, else the app home's store", () => {
+    assert.equal(U.storedPath({ abs: "/x/y.png", file: "ar/v1/y.png" }, "/Users/you"), "/x/y.png");
+    assert.equal(U.storedPath({ file: "ar/v1/y.png" }, "/Users/you/"), "/Users/you/data/office-artifacts/ar/v1/y.png");
+    assert.equal(U.storedPath({}, "/Users/you"), null);
+    assert.equal(U.storedPath({ file: "a" }, null), null);
+  });
+  test("copy, open and reveal per platform", () => {
+    assert.equal(U.copyFileCommand("/a b", "macos")[1][1], 'pbcopy < "$1"');
+    assert.match(U.copyFileCommand("/a", "linux")[1][1], /xclip/);
+    assert.match(U.copyFileCommand("/a", "windows")[1][1], /clip/);
+    assert.match(U.copyTextCommand("hi", "macos")[1][1], /pbcopy/);
+    assert.match(U.copyTextCommand("hi", "linux")[1][1], /wl-copy/);
+    assert.equal(U.openFileCommand("/a", "macos")[0], "open");
+    assert.equal(U.openFileCommand("/a", "linux")[0], "xdg-open");
+    assert.deepEqual(U.revealCommand("/a/b.txt", "macos"), ["open", ["-R", "/a/b.txt"]]);
+    assert.deepEqual(U.revealCommand("/a/b.txt", "linux"), ["xdg-open", ["/a"]]);
+    assert.equal(U.revealCommand("/a/b.txt", "windows")[0], "explorer");
+  });
+  test("a download name that is not taken", () => {
+    assert.equal(U.downloadName("a.txt", ["b.txt"]), "a.txt");
+    assert.equal(U.downloadName("a.txt", ["a.txt"]), "a (2).txt");
+    assert.equal(U.downloadName("a.txt", ["a.txt", "a (2).txt"]), "a (3).txt");
+    assert.equal(U.downloadName("README", ["README"]), "README (2)");
+  });
+});
+
+describe("the badge", () => {
+  test("counts what changed since the view was last open, nothing before there is a record", () => {
+    const list = [entry({ updated: 100 }), entry({ id: "ar-b", updated: 300 }), entry({ id: "ar-c", updated: 400, gone: "deleted" })];
+    assert.equal(U.badgeCount(list, null), 0);
+    assert.equal(U.badgeCount(list, { at: 200 }), 1);
+    assert.equal(U.badgeCount(list, U.seenNow(500)), 0);
+    assert.equal(U.badgeCount(undefined, { at: 1 }), 0);
+  });
+});
+
+describe("kind icons", () => {
+  test("every kind has an icon file, and unknown kinds get the plain file icon", async () => {
+    const { existsSync } = await import("node:fs");
+    for (const kind of ["markdown", "text", "code", "diff", "image", "link", "file"]) {
+      assert.ok(existsSync(U.iconOf(kind)), `${kind}: ${U.iconOf(kind)}`);
+    }
+    assert.equal(U.iconOf("nonsense"), U.FALLBACK_ICON);
+    assert.ok(existsSync(U.FALLBACK_ICON));
+  });
+});
+
+describe("the Artifacts window's size", async () => {
+  const W = await import("../../../mods/office/src/winsize.js");
+  test("limits and the default", () => {
+    assert.deepEqual(W.clampArtifacts(undefined, undefined), W.ARTIFACTS_DEFAULT);
+    assert.deepEqual(W.clampArtifacts(10, 10), W.ARTIFACTS_MIN);
+    assert.deepEqual(W.clampArtifacts(99999, 99999), W.ARTIFACTS_MAX);
+    assert.deepEqual(W.clampArtifacts(500.4, 600.6), { w: 500, h: 601 });
+  });
+  test("a resize from the left or top keeps the far corner and clamps like the other windows", () => {
+    const s = { dir: "tl", x: 0, y: 0, w: 520, h: 640, ox: 100, oy: 100 };
+    const r = W.sizedFrom(s, -80, -60, W.clampArtifacts);
+    assert.deepEqual(r, { w: 600, h: 700, x: 20, y: 40 });
+    const small = W.sizedFrom({ ...s, dir: "br" }, -1000, -1000, W.clampArtifacts);
+    assert.deepEqual([small.w, small.h], [W.ARTIFACTS_MIN.w, W.ARTIFACTS_MIN.h]);
+  });
+});
+
+describe("being asked to open an artifact", () => {
+  const want = (id, v = null, stamp = "s1") => ({ id, v, machine: null, stamp });
+  test("open it unless this view already shows it (or that version), or its last try failed", () => {
+    assert.equal(U.askedOpen(null, null), false);
+    assert.equal(U.askedOpen({ stamp: "x" }, null), false);
+    assert.equal(U.askedOpen(want("ar-a"), null), true);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-b", v: 1, state: "ok" }), true);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-a", v: 2, state: "loading" }), false);
+    assert.equal(U.askedOpen(want("ar-a", 1), { id: "ar-a", v: 2, state: "ok" }), true);
+    assert.equal(U.askedOpen(want("ar-a", 2), { id: "ar-a", v: 2, state: "ok" }), false);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-a", v: 2, state: "failed" }), true);
+  });
+
+  test("two live views, one asked by a click, settle after one open each and stop asking", () => {
+    // The shared request and two views, as main.js runs them every 250 ms.
+    let shared = null;
+    let published = 0;
+    const view = (name) => ({ name, asked: null, open: null, opens: 0 });
+    const a = view("tab");
+    const b = view("window");
+    const click = (v, id) => {
+      v.opens += 1;
+      v.open = { id, v: 1, state: "loading" };
+      v.asked = `own-${published += 1}`;
+      shared = want(id, null, v.asked);
+    };
+    const tick = (v) => {
+      if (shared && shared.stamp !== v.asked) {
+        v.asked = shared.stamp;
+        if (U.askedOpen(shared, v.open)) {
+          v.opens += 1;
+          v.open = { id: shared.id, v: 1, state: "loading" }; // asked: it does not publish again
+        }
+      }
+    };
+    click(a, "ar-a");
+    for (let i = 0; i < 20; i += 1) {
+      tick(a);
+      tick(b);
+    }
+    assert.equal(published, 1, "nobody handed the request back");
+    assert.deepEqual([a.opens, b.opens], [1, 1]);
+    // a different artifact asked from the window: the tab follows once
+    click(b, "ar-b");
+    for (let i = 0; i < 20; i += 1) {
+      tick(a);
+      tick(b);
+    }
+    assert.equal(published, 2);
+    assert.deepEqual([a.open.id, b.open.id], ["ar-b", "ar-b"]);
+    assert.deepEqual([a.opens, b.opens], [2, 2]);
+  });
+});
+
+describe("markdown with tables", () => {
+  test("a table is taken out for the office to draw; the rest stays markdown", () => {
+    const text = "# Limits\n\n| plan | limit |\n|---|:-:|\n| free | **60** |\n| `pro` | 100 |\n\nAfter the table.\n";
+    const seg = U.splitTables(text);
+    assert.deepEqual(seg.map((s) => s.t), ["md", "table", "md"]);
+    assert.equal(seg[0].text.trim(), "# Limits");
+    assert.deepEqual(seg[1], { t: "table", head: ["plan", "limit"], rows: [["free", "60"], ["pro", "100"]] });
+    assert.equal(seg[2].text.trim(), "After the table.");
+  });
+  test("short rows are padded, long ones cut, and a pipe in a code fence is left alone", () => {
+    const seg = U.splitTables("a | b | c\n--|--|--\n1 | 2\n1 | 2 | 3 | 4\n");
+    assert.deepEqual(seg[0].rows, [["1", "2", ""], ["1", "2", "3"]]);
+    const fenced = U.splitTables("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n");
+    assert.deepEqual(fenced.map((s) => s.t), ["md"]);
+  });
+  test("text with no table, an empty text, and a lone pipe line are one markdown piece or none", () => {
+    assert.deepEqual(U.splitTables("just text").map((s) => s.t), ["md"]);
+    assert.deepEqual(U.splitTables(""), []);
+    assert.deepEqual(U.splitTables(null), []);
+    assert.deepEqual(U.splitTables("a | b\nnot a rule\n").map((s) => s.t), ["md"]);
+  });
+});

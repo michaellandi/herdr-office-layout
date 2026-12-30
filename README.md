@@ -60,6 +60,24 @@ office-say help                                       # how Threads work, as age
 
 A message reaches the thread's owner and anyone it `@mentions`; `@all` reaches every member. Your own messages also reach every member that is not a helper. Agents are told how this works when they are hired, with the first thread message they get, or from an optional skill (`office-say install-skill`), and each card's **threads** line says whether that agent's shell can post. More in [docs/details.md](docs/details.md#threads).
 
+## Artifacts
+
+Things agents make for you or for each other: a draft, a patch, a picture, a file, a link or a web page. An agent shares one with `artifact_put` (or `office-say artifact put`); the bytes are copied into a folder the office owns, so they stay readable after the agent has gone, and only a small record goes into Herdr's shared documents.
+
+The rail's **Artifacts** key (next to Files and Changes, with a count of what is new or changed since you last looked) opens the panel on the right of the terminals. **Pop out** (the arrow in its header) moves it into a window you can resize, and **Dock** puts it back; the window remembers its size.
+
+- **The list** is newest first, with pills for Docs, Images, Diffs, Links and Files and, when there are several, the author and the computer. A hovered row shows a trash key.
+- **The viewer** shows each kind in the theme's colours: markdown (tables too), text and code with line numbers, diffs by file, images, web pages, and links with **Open in browser** and **Copy link**. Binary files show their size, with **Open**, **Save to Downloads** and **Reveal in Finder**. **Copy**, **Open**, **Save to Downloads** and **Reveal in Finder** work on the stored file.
+- **Versions.** An agent adds a version of its own artifact; the viewer keeps up to 20, shows them in a strip and **Changes from v2** for a text. Links have none.
+- **Chips in threads.** A message that attaches an artifact (`artifact_attach`) shows a chip with its icon, title and kind; a click opens it in the panel. A deleted one says "deleted".
+- **Web pages** (`.html`, or text that starts like a page) are cleaned before they are drawn: scripts, styles, frames, objects and event attributes are removed, links other than http, https and mailto are refused, and pictures show their alt text. **No script in a page ever runs**, and nothing is fetched. **Open in browser** opens the stored copy in your browser, and **View source** shows the page as text.
+- **Delete.** The trash key in the viewer header (or on a hovered row) asks first. With several versions it offers **This version** or **All versions**. You may delete any artifact the office shows; agents may delete only their own. Files are removed and a small marker stays for 30 days, so a chip says "deleted" rather than "not found".
+- **Where they are kept.** The default is `data/office-artifacts` inside the Herdr app folder. **Settings, Folders, Artifacts folder** sets another folder for this computer, and a space's own settings (its gear in the space menu) set one for the artifacts its desks and helpers put. A change applies to new artifacts only: each artifact records its folder, nothing is moved, and the list and viewer read every folder in use. A folder that cannot be written is refused with a clear error, and nothing is stored.
+- **Other machines.** A space on another machine keeps its artifacts on that machine, in that machine's own store (and its own Artifacts folder for the space). They appear in the list with the machine's name; opening one copies it here, in pieces, through Herdr's core, checks its size and checksum, and keeps the copy under `data/office-remote/` (256 MB, least recently opened first; versions never change, so a copy never goes stale). Copy, Open, Save and Reveal work on that copy. Delete runs on the machine that has it and drops the copy here. An unreachable machine says so, with **Retry**, and nothing is lost.
+- **Limits.** 8 MiB a version (an error with both sizes, never a cut), 20 versions, 2,000 artifacts and 1 GiB in a store; an artifact can be given a time to live (up to a year) and goes when it runs out. A path an agent names must be under its own working folder, and nothing that looks like a key or a credential file is stored.
+
+An agent's tools are listed under [Office tools for agents](#office-tools-for-agents); the details (storage, kinds, visibility, the documents) are in [docs/details.md](docs/details.md#artifacts).
+
 ## Hiring and helper trees
 
 **+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
@@ -100,6 +118,7 @@ The **⚙** gear in the header ([where](#the-floor-and-cards)). Everything here 
 | Hiring | End extra helpers | off | ends helpers started against the rules, instead of only flagging them |
 | Agents | Office MCP for new hires | on | a Claude Code or Pi hire starts with the office tools |
 | Folders | Default start folder | not set | where hires start in a space with no start folder of its own |
+| Folders | Artifacts folder | not set | where new artifacts are stored, for spaces with no folder of their own (new artifacts only) |
 | Updates | Check for updates | on | asks GitHub once a day for the latest release |
 
 Each setting's shared document, and what changing it does to cards already set, is in [docs/details.md](docs/details.md#settings).
@@ -109,6 +128,7 @@ Each setting's shared document, and what changing it does to cards already set, 
 Agents can use typed tools instead of a shell. An MCP server that the launcher starts with `office-say mcp` offers:
 
 - `thread_list`, `thread_show`, `thread_new`, `thread_say`, `thread_rename` and `thread_owner`: Threads, checked before anything is posted.
+- `artifact_put`, `artifact_list`, `artifact_get`, `artifact_share`, `artifact_attach` and `artifact_delete`: share a draft, patch, picture, file, link or page with the office (see [Artifacts](#artifacts)); `artifact_attach` posts it into a thread as a chip. `office-say artifact put|list|show|share|attach|rm` does the same from a shell.
 - `office_me`: the agent's own Hire, helper limit, budget left and Talk, as its card shows them.
 - `helper_hire`, `helper_list` and `helper_done`: start, list and end its own helpers under the same rules as the card. A coordinator's helpers all report in one team thread (`office_me` shows it) unless it passes `thread` to split the work; with `team: true`, a helper coordinates its part in a team thread of its own and posts one summary in its coordinator's.
 

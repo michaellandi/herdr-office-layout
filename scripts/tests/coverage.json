@@ -14,8 +14,8 @@
       "branches": 100
     },
     "mods/office/mcp/artifact-core.mjs": {
-      "lines": 96.1,
-      "branches": 86.5
+      "lines": 96.7,
+      "branches": 89.6
     },
     "mods/office/mcp/hire-wait.mjs": {
       "lines": 93,
@@ -35,7 +35,7 @@
     },
     "mods/office/mcp/office-me.mjs": {
       "lines": 98.4,
-      "branches": 81
+      "branches": 81.3
     },
     "mods/office/mcp/office-say.mjs": {
       "lines": 100,
@@ -49,9 +49,25 @@
       "lines": 100,
       "branches": 97.2
     },
+    "mods/office/src/artifactdelete.js": {
+      "lines": 100,
+      "branches": 92.6
+    },
+    "mods/office/src/artifactfetch.js": {
+      "lines": 97.6,
+      "branches": 91.6
+    },
     "mods/office/src/artifacts.js": {
       "lines": 100,
-      "branches": 93.5
+      "branches": 93.7
+    },
+    "mods/office/src/artifactui.js": {
+      "lines": 98.8,
+      "branches": 88.9
+    },
+    "mods/office/src/artifactview.js": {
+      "lines": 73.4,
+      "branches": 66.8
     },
     "mods/office/src/ask.js": {
       "lines": 100,
@@ -78,8 +94,8 @@
       "branches": 50
     },
     "mods/office/src/draw.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 21.3,
+      "branches": 66.6
     },
     "mods/office/src/dropdown.js": {
       "lines": 100,
@@ -153,6 +169,10 @@
       "lines": 88.5,
       "branches": 66.6
     },
+    "mods/office/src/pagehtml.js": {
+      "lines": 99.5,
+      "branches": 80.3
+    },
     "mods/office/src/panzoom.js": {
       "lines": 100,
       "branches": 100
@@ -178,8 +198,8 @@
       "branches": 73.8
     },
     "mods/office/src/props.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 23.4,
+      "branches": 100
     },
     "mods/office/src/ps.js": {
       "lines": 99.3,
@@ -206,16 +226,16 @@
       "branches": 88.7
     },
     "mods/office/src/scale.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 77.6,
+      "branches": 73.6
     },
     "mods/office/src/schedule.js": {
       "lines": 99.8,
       "branches": 98.6
     },
     "mods/office/src/screens.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 93.9,
+      "branches": 100
     },
     "mods/office/src/seats.js": {
       "lines": 100,
@@ -234,8 +254,8 @@
       "branches": 100
     },
     "mods/office/src/source.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 74.8,
+      "branches": 68.4
     },
     "mods/office/src/spaces-machine.js": {
       "lines": 100,

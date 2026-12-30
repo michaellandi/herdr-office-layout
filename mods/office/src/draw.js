@@ -26,6 +26,7 @@ import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
 import { splitLinks, openableUrl } from "./links.js";
+import { badgeCount, chipOf, iconOf as kindIcon, ART_FOLDER_DOC } from "./artifactui.js";
 import { workingLabel } from "./working.js";
 import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
@@ -260,6 +261,7 @@ export function drawSettings(view) {
     .child(line())
     .child(head("Folders"))
     .child(defaultStartRow(view))
+    .child(artifactsFolderRow(view))
     .child(line())
     .child(head("Updates"))
     .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
@@ -335,6 +337,25 @@ function defaultStartRow(view) {
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
       .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
+    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
+}
+
+// The default Artifacts folder, this computer only, next to it: where new
+// artifacts are stored (a space's own form can set another). The same small
+// form opens (drawSpaceSettings with no space, kind "artifacts").
+function artifactsFolderRow(view) {
+  const saved = cleanStartPaths(shared(ART_FOLDER_DOC)).default;
+  let here = null;
+  try { here = home(); } catch { here = null; }
+  let builtIn = "";
+  try { builtIn = tildePath(`${String(appHome()).replace(/\/$/, "")}/data/office-artifacts`, here); } catch { builtIn = "the office's own folder"; }
+  return stop(h_flex().id("default-artifacts").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .tooltip("Where new artifacts are stored. Only new ones: those already stored stay where they are and keep working.")
+    .on_click(() => view.openSpaceSettings(null, "artifacts"))
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Artifacts folder"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : `Not set: ${builtIn.length > 24 ? `…${builtIn.slice(-23)}` : builtIn}`)))
     .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
 }
 
@@ -423,20 +444,77 @@ export function drawTeam(view) {
     .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()));
 }
 
+// How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
+// arrows are the last to give way: first the filter box shrinks, then it
+// becomes an icon; Team and Threads go icon-only; then the space / tab name
+// goes; only then does the Artifacts key lose its word, then the keys sit
+// closer, then Team, the filter icon, Threads and the arrows go in turn. Thresholds are the
+// rail's width in design points (drawRail measures it, view.railResized).
+export const RAIL_STEPS = [
+  { level: 0, min: 780 }, // everything, the filter box between 80 and 280 wide
+  { level: 1, min: 670 }, // Team and Threads icon only
+  { level: 2, min: 580 }, // the filter box is an icon
+  { level: 3, min: 450 }, // no space / tab name
+  { level: 4, min: 345 }, // Artifacts: icon and badge only
+  { level: 5, min: 305 }, // the keys sit closer
+  { level: 6, min: 235 }, // no filter icon and no Team
+  { level: 7, min: 190 }, // no Threads key either (the dock has its own close button)
+  { level: 8, min: 0 }, // not even the arrows: only Artifacts, Files and Changes are left
+];
+export function railLevel(width) {
+  if (!Number.isFinite(width) || width <= 0) return 0;
+  return (RAIL_STEPS.find((s) => width >= s.min) || RAIL_STEPS[RAIL_STEPS.length - 1]).level;
+}
+
+function railIconKey(id, icon, tip, onClick, extra = null, on = false, tight = false) {
+  const sk = railSkin({ on });
+  const ink = sk ? sk.ink : on ? C.ink : C.soft;
+  const base = h_flex().id(id).flex_none().h(24).px(tight ? 5 : 8).gap(tight ? 3 : 5).items_center().justify_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip(tip)
+    .on_click(() => onClick())
+    .child(svg(icon).size(13).text_color(ink))
+    .when(!!extra, (el) => el.child(extra))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
 export function drawRail(view) {
   const active = spaces().find((s) => s.active);
   const tab = active?.tabs?.find((t) => t.active);
-  return h_flex().id("office-rail").size_full().items_center().px(10).gap(8).bg(C.header)
-    .child(div().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`))
-    .child(Input.new(view.filterInput).id("office-filter").w(280).h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))
-    .child(railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e)))
-    .child(threadsButton(view))
-    .child(div().flex_1())
-    // While macOS blocks the folder the panels would show, they could only show
-    // it as empty: their buttons give way to the warning (and its dialog).
-    .when(view.access?.verdict === "blocked", (el) => el.child(accessWarning(view)))
-    .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons()))
-    .child(floorToggle(view));
+  const level = railLevel(view.railW);
+  const filter = Input.new(view.filterInput).id("office-filter").h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
+  // With the filter asked for on a narrow rail it takes the room of the name and the two buttons.
+  const filtering = level >= 2 && view.filterOpen;
+  const live = threadsShared().filter((t) => ["open", "waiting"].includes(threadState(t))).length;
+  const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+  const tight = level >= 5;
+  const row = h_flex().id("office-rail").size_full().items_center().px(tight ? 6 : 10).gap(tight ? 3 : 8).bg(C.header).overflow_hidden()
+    .on_size_change((size, cx) => view.railResized(size, cx));
+  if (filtering) {
+    row.child(filter.flex_1().min_w(60))
+      .child(railIconKey("filter-close", "mods/office/assets/icons/close.svg", "Close the filter", () => view.toggleRailFilter()));
+  } else {
+    if (level < 3) row.child(div().flex_shrink(1).min_w(0).truncate().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`));
+    if (level < 2) row.child(filter.flex_1().min_w(80).max_w(280));
+    else if (level < 6) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
+    if (level < 6) row.child(level < 1
+      ? railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e))
+      : railIconKey("team-btn", "mods/office/assets/icons/team.svg", "Team: hire or ask for a standup", () => view.openTeam(), div().text_size(ts("xs")).text_color(C.soft).child("▾"), false, tight).on_mouse_down("left", (e) => view.teamAt(e)));
+    if (level < 7) row.child(level < 1
+      ? threadsButton(view)
+      : railIconKey("threads-btn", "mods/office/assets/icons/threads.svg", threadsDock().on ? "Hide Threads" : "Conversations between agents", () => view.toggleThreads(),
+        live > 0 ? div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)) : null, threadsDock().on, tight));
+  }
+  row.child(div().flex_1().min_w(0));
+  // While macOS blocks the folder the panels would show, they could only show
+  // it as empty: their buttons give way to the warning (and its dialog).
+  if (view.access?.verdict === "blocked") row.child(accessWarning(view));
+  // Artifacts, Files, Changes: the panel's keys together, then the arrows.
+  row.child(h_flex().flex_none().gap(tight ? 3 : 4).items_center()
+    .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view, level >= 4)))
+    .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons())));
+  if (level < 8) row.child(div().flex_none().child(floorToggle(view)));
+  return row;
 }
 
 // ---- Type scale -------------------------------------------------------------
@@ -513,6 +591,27 @@ function threadsButton(view) {
     .when(!!sk?.corner, (el) => el.child(sk.corner)));
 }
 
+// The Artifacts key: the panel's third tab, with the number of artifacts that
+// are new or changed since the person last had the view open. A layout with
+// no such tab (an older or hand-edited copy) still gets the key, which then
+// opens the view in a window.
+const artifactsKeyOn = () => !demoOn();
+
+function artifactsButton(view, compact = false) {
+  const on = view.artifactsShown();
+  const count = badgeCount(shared("office.artifacts"), shared("office.artifacts.seen"));
+  const sk = railSkin({ on });
+  const ink = sk ? sk.ink : on ? C.ink : C.soft;
+  const base = h_flex().id("artifacts-btn").flex_none().h(24).px(8).gap(6).items_center().cursor_pointer();
+  return stop((sk ? sk.style(base) : base.rounded(6).bg(on ? C.pick : C.chip).hover((s) => s.bg(C.hover)))
+    .tooltip(on ? "Hide Artifacts" : count > 0 ? `${count} new or changed` : "Documents, pictures, diffs and links agents made")
+    .on_click(() => view.toggleArtifacts())
+    .child(svg("mods/office/assets/icons/artifacts.svg").size(13).text_color(ink))
+    .when(!compact, (el) => el.child(div().text_size(ts("sm")).text_color(ink).when(!!sk?.mono, (el2) => el2.font_family(MONO)).child("Artifacts")))
+    .when(count > 0, (el) => el.child(div().px(5).h(16).flex().items_center().rounded(8).bg(C.accent).text_size(ts("xs")).font_weight(800).text_color(C.accentInk).child(count > 99 ? "99+" : String(count))))
+    .when(!!sk?.corner, (el) => el.child(sk.corner)));
+}
+
 // Who wrote a message: a desk's own person when it is one of the floor's
 // terminals, otherwise a stable pick from the cast, so a name always has the
 // same face. "you" is the person.
@@ -536,6 +635,32 @@ function speaker(name, saved = null) {
   }
   if (saved && saved.name) return { label: savedLabel(saved, name), plain: saved.name, art: `${cast.id}-sit` };
   return { label: name, plain: name, art: `${cast.id}-sit` };
+}
+
+// The name an artifact's author goes by: the desk or helper name the floor shows
+// (as the Threads view does) for a terminal of this computer, else the name the
+// artifact was saved with, else the address.
+export function artifactWho(by, name = null, machine = null) {
+  if (!machine && by && by !== "you" && (agentOf(by) || termOf(by))) {
+    const plain = speaker(by).plain;
+    if (plain && plain !== by) return plain;
+    // A shell at a desk is named by its cast (personName), as the floor does.
+    const idx = (shared("office.cast") || {})[by];
+    if (Number.isInteger(idx)) return castByIndex(idx).name;
+  }
+  // A machine's artifact saved without a name: that machine's own floor name for
+  // the address (its office.settings, read with the artifacts index), else the address.
+  if (machine && !name && by) {
+    // The desk as this floor shows it (machine/address), when it is on the floor now.
+    const here = `${machine}/${by}`;
+    if (by !== "you" && !String(by).includes("/") && agentOf(here)) {
+      const plain = speaker(here).plain;
+      if (plain && plain !== here) return plain;
+    }
+    const far = (shared("office.artifactNames") || {})[machine];
+    if (far && typeof far[by] === "string" && far[by]) return far[by];
+  }
+  return name || by || "someone";
 }
 
 // Live desk or terminal for a member, or null when it is gone.
@@ -759,6 +884,27 @@ function parseLines(text) {
 // (text.js foldLines).
 const LINES_SHOWN = 24;
 
+// What a message attached (artifacts: [{ id, v }]): one chip each, a click
+// opens the Artifacts view at that artifact. One this office does not know
+// (another machine's not read yet, or gone) says so and does nothing.
+function artifactChips(view, m, mid) {
+  if (!Array.isArray(m.artifacts) || !m.artifacts.length) return [];
+  const index = shared("office.artifacts");
+  const entries = Array.isArray(index) ? index : [];
+  return m.artifacts.map((ref, n) => {
+    const entry = entries.find((e) => e.id === ref.id) || null;
+    const chip = chipOf(ref, entry ? { ...entry, name: artifactWho(entry.by, entry.name, entry.machine) } : null);
+    const live = chip.state === "ok";
+    const base = h_flex().id(`${mid}-art-${n}`).gap(8).items_center().px(8).py(5).rounded(8).bg(C.chip).border(1).border_color(C.line).max_w(360)
+      .when(live, (el) => el.cursor_pointer().hover((s2) => s2.bg(C.hover)).on_click(() => view.showArtifacts({ id: ref.id, v: ref.v, machine: entry?.machine || null })));
+    return stop(base
+      .child(svg(kindIcon(chip.kind)).size(15).text_color(live ? C.soft : C.dim))
+      .child(v_flex().min_w(0).gap(1)
+        .child(div().text_size(ts("sm")).font_weight(700).text_color(live ? C.ink : C.dim).truncate().child(chip.title))
+        .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child([chip.meta, chip.line].filter(Boolean).join(" · ")))));
+  });
+}
+
 function messageText(view, text, mid) {
   const lines = parseLines(text);
   const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
@@ -808,6 +954,7 @@ function messageBubble(view, m, i, thread) {
         .child(div().flex_1())
         .child(div().text_size(ts("xs")).text_color(C.dim).child(ago(m.at))))
       .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
 }
 
@@ -861,6 +1008,7 @@ function crtRow(view, m, i, thread) {
       .child(div().flex_1())
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(alpha(amber, "99")).child(ago(m.at))))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
 }
 
@@ -880,6 +1028,7 @@ function neonRow(view, m, i, thread) {
       .child(div().flex_none().font_family(MONO).text_size(ts("xs")).text_color(C.dim).child(ago(m.at)))
       .child(bracketTag(m)))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))))
     .child(cutCorner(col, C.card, 10));
   // One box: the 1 px border with a faint fill as its glow, and one cut corner.
@@ -919,6 +1068,7 @@ function consoleRow(view, m, i, thread) {
   const arm = div().flex_none().w(14).min_h(14).bg(col).when(!mine, (el) => el.rounded_bl(8)).when(mine, (el) => el.rounded_br(8));
   const text = v_flex().flex_1().min_w(0).gap(4).py(6).when(!mine, (el) => el.pl(10)).when(mine, (el) => el.pr(10))
     .child(messageText(view, m.text, `m${i}`))
+      .children(artifactChips(view, m, `m${i}`))
     .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l)))));
   const below = h_flex().relative().w_full().items_stretch()
     .when(!mine, (el) => el.child(arm).child(text))
@@ -3083,6 +3233,23 @@ export function drawNewSpace(view) {
 // "Start folder for new hires": a box with Clear, and under it the error
 // (view.settingsNote, in the bad colour) or `hint`. Used by the space's
 // settings, the default's form and New space.
+// The same box for the Artifacts folder (view.artFolderInput): new artifacts are
+// stored there; existing ones stay where they are.
+function artifactFolderField(view, machine, hint) {
+  const note = view.artNote;
+  return v_flex().gap(4)
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(machine ? `Artifacts folder (on ${machine})` : "Artifacts folder"))
+    .child(h_flex().gap(6).items_center()
+      .child(stop(div().flex_1().min_w(0).child(Input.new(view.artFolderInput).id("artifacts-folder").h(32).px(8).rounded(6).border(1).border_color(note ? C.bad : C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink))))
+      .when(view.canPickFolder(machine), (el) => el.child(skinKey(div().id("artifacts-folder-browse").tooltip("Choose a folder on this computer").on_click((_e, cx) => view.browseStartFolder(machine, cx, "art")), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Browse…", "sm", 700)],
+        (e2) => e2.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Browse…"))))
+      .child(skinKey(div().id("artifacts-folder-clear").tooltip("Empty the box; Save then removes the setting").on_click((_e, cx) => view.clearStartFolder(cx, "art")), { under: C.card, h: 30, px: 12 },
+        (sk) => [skinText(sk, "Clear", "sm", 700)],
+        (el) => el.px(12).h(30).flex().items_center().rounded(6).bg(C.chip).text_size(ts("sm")).font_weight(700).text_color(C.ink).cursor_pointer().child("Clear"))))
+    .child(div().text_size(ts("xs")).line_height(1.4).text_color(note ? C.bad : C.dim).child(note || hint));
+}
+
 function startFolderField(view, machine, hint) {
   const note = view.settingsNote;
   return v_flex().gap(4)
@@ -3114,7 +3281,13 @@ export function drawSpaceSettings(view) {
   if (!id) hint = "For spaces on this computer without a start folder of their own. Empty: each space's folder.";
   else if (machine) hint = `A folder on ${machine}; ~ is its home. Empty: the space's folder (the default is for this computer only).`;
   else hint = saved.default ? `Empty: the default, ${short(saved.default)}.` : "Empty: the space's folder.";
-  const title = id ? "Space settings" : "Default start folder";
+  const artOnly = view.settingsKind === "artifacts";
+  const artSaved = cleanStartPaths(shared(ART_FOLDER_DOC));
+  let artHint;
+  if (artOnly) artHint = "Where new artifacts are stored, for spaces on this computer without a folder of their own. Empty: the office's own folder. Only new artifacts: those already stored stay where they are and keep working.";
+  else if (machine) artHint = `A folder on ${machine}. Empty: that machine's own folder. Only new artifacts use it.`;
+  else artHint = (artSaved.default ? `Empty: the default, ${short(artSaved.default)}. ` : "Empty: the office's own folder. ") + "Only new artifacts use it; stored ones stay where they are.";
+  const title = id ? "Space settings" : artOnly ? "Artifacts folder" : "Default start folder";
   const root = v_flex().id("office-spacesettings").relative().size_full().p(16).gap(10).bg(C.card).text_color(C.ink);
   const framed = !!frameOf();
   const button = (bid, text, go, action) => skinKey(div().id(bid).on_click((_e, cx) => action(cx)), { go, under: C.card, h: 30, px: 14 },
@@ -3129,7 +3302,8 @@ export function drawSpaceSettings(view) {
     .when(!!view.spaceNameInput, (el) => el
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("Name"))
       .child(stop(div().child(Input.new(view.spaceNameInput).id("spacesettings-name").h(32).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)))))
-    .child(startFolderField(view, machine, hint))
+    .when(!artOnly, (el) => el.child(startFolderField(view, machine, hint)))
+    .child(artifactFolderField(view, machine, artHint))
     .child(div().flex_1())
     .child(h_flex().gap(8).justify_end()
       .child(button("spacesettings-cancel", "Cancel", false, () => view.closeHire()))
@@ -3413,4 +3587,4 @@ export function drawSchedules(view) {
 }
 
 // The frame pieces the Agent Graph window (graph.js) draws with.
-export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO };
+export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, skinKey, skinText };

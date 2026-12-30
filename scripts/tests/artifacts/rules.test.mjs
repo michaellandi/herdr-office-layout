@@ -174,7 +174,10 @@ describe("an artifact document", () => {
 
   test("the index entry carries what listing and the visibility test need", () => {
     const e = A.indexEntry(A.readArtifact(art({ authorName: "lead", exp: 7000, members: ["t2"], threads: ["th-test0001"] })));
-    assert.deepEqual(e, { id: "ar-test0001", title: "Limits page", kind: "markdown", by: "t1", name: "lead", root: "t1", v: 1, size: 10, created: 1000, updated: 1001, members: ["t2"], threads: ["th-test0001"], exp: 7000 });
+    assert.deepEqual(e, { id: "ar-test0001", title: "Limits page", kind: "markdown", by: "t1", name: "lead", root: "t1", v: 1, size: 10, created: 1000, updated: 1001, members: ["t2"], threads: ["th-test0001"], exp: 7000, name_v: "v1.md" });
+    // name_v, the newest file's name (artifactui.js isPage), survives a lenient read; not text is dropped.
+    assert.equal(A.readIndex({ entries: [e] })[0].name_v, "v1.md");
+    assert.equal(A.readIndex({ entries: [{ ...e, name_v: 5 }] })[0].name_v, undefined);
   });
 
   test("an index read leniently keeps good entries once, in order", () => {
@@ -283,7 +286,7 @@ describe("a refusal note", () => {
   });
 
   test("only refusals about the file leave a note", () => {
-    assert.deepEqual(A.REFUSED, ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable"]);
+    assert.deepEqual(A.REFUSED, ["too_large", "bad_url", "outside_cwd", "store_full", "too_many", "unreadable", "bad_store"]);
   });
 });
 

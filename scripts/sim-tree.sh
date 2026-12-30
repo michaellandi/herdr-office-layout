@@ -117,11 +117,11 @@ print(eval(sys.argv[2],{'json':json,'d':d}))
 PY
 }
 dump_is() { [ "$(dq "$1")" = "$2" ]; }
-until_() { # until_ <secs> <description> '<shell condition>'
-  t=$1; d=$2; c=$3; i=0
+until_() { # until_ <secs> <description> '<shell condition>': checked every 0.25 s, so it returns soon after it is true
+  t=$(($1 * 4)); d=$2; c=$3; i=0
   while [ "$i" -lt "$t" ]; do
     if eval "$c" >/dev/null 2>&1; then ok "$d"; return 0; fi
-    sleep 1; i=$((i + 1))
+    sleep 0.25; i=$((i + 1))
   done
   bad "$d"; return 1
 }
@@ -151,7 +151,7 @@ walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 # The hook, only in this copy.
 m=home+'/mods/office/main.js'; s=open(m).read()
 # Its own import line, so it never depends on how main.js's draw.js import list reads.
-s='import { budgetText } from "./draw.js";\n'+s
+s='import { budgetText } from "./src/draw.js";\n'+s
 k="    cx.timer.every(2000, (cx2) => this.tick(cx2));"
 hook=k+'''
     if (this.role === "floor") {
@@ -194,7 +194,7 @@ PY
 }
 start_app() { # start_app <logname>
   ( nohup herdr-app >"$W/$1.log" 2>&1 & )
-  i=0; while [ $i -lt 60 ]; do herdr-app status >/dev/null 2>&1 && break; sleep 1; i=$((i + 1)); done
+  i=0; while [ $i -lt 300 ]; do herdr-app status >/dev/null 2>&1 && break; sleep 0.2; i=$((i + 1)); done
   herdr-app do overlay.close '{"id":"frame-welcome"}' >/dev/null 2>&1
   until_ 40 "the floor is running and publishing its dump" 'dq "d[\"armed\"]"' >/dev/null
   sleep 2

@@ -156,8 +156,8 @@ check "9 an old in-mods backup is moved out, with a line saying so" test -d "$H/
 
 echo "== 10 a copy of the flat layout -> mods/office in folders"
 # Files at the root of mods/office that this checkout does not have there: what a
-# merge of an old copy leaves behind (only main.js stays a .js at the root now).
-stale_root() { ( cd "$1" && ls | grep -E '\.(js|mjs|svg)$' | grep -vx main.js ); }
+# merge of an old copy leaves behind (only main.js and pi-office.js (the Pi launcher the office starts Pi with) stay at the root now).
+stale_root() { ( cd "$1" && ls | grep -E '\.(js|mjs|svg)$' | grep -vxE "main.js|pi-office.js" ); }
 H=$W/h10; old_install "$W/v140" "$H"
 check "10 the 1.4.0 copy has the flat files at the root" test -n "$(stale_root "$H/mods/office")"
 inst >/dev/null
@@ -168,7 +168,7 @@ check "10 the old flat copy is in the backup" test -f "$H/data/office-backups/$T
 check "10 the launchers kept their paths" test -f "$H/mods/office/office-say" -a -f "$H/mods/office/claude-resume"
 H=$W/h10b; old_install "$W/v140" "$H"; cp -R "$NEW/mods/office/." "$H/mods/office/"
 check "10 a merged copy (herdr-pkg style) keeps stale root files, as the CHANGELOG says" test -n "$(stale_root "$H/mods/office")"
-check "10 and install.sh over it leaves none" sh -c 'HERDR_APP_HOME="$1" sh "$2/scripts/install.sh" >/dev/null 2>&1; cd "$1/mods/office" && test -z "$(ls | grep -E "\.(js|mjs|svg)$" | grep -vx main.js)"' x "$H" "$NEW"
+check "10 and install.sh over it leaves none" sh -c 'HERDR_APP_HOME="$1" sh "$2/scripts/install.sh" >/dev/null 2>&1; cd "$1/mods/office" && test -z "$(ls | grep -E "\.(js|mjs|svg)$" | grep -vxE "main.js|pi-office.js")"' x "$H" "$NEW"
 
 echo "== 11 a 1.5.0 copy install -> the layout with the Artifacts tab in the panel"
 H=$W/h11; old_install "$W/v150" "$H"

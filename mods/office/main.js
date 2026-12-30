@@ -60,7 +60,7 @@ import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedul
 import { drawArtifacts, artState } from "./src/artifactview.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
 import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
-import { storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount } from "./src/artifactui.js";
+import { askedOpen, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount } from "./src/artifactui.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
@@ -433,7 +433,8 @@ export default class Office extends View {
         const want = shared("office.artifactsOpen");
         if (want && want.stamp !== this.artAsked) {
           this.artAsked = want.stamp;
-          this.openArtifact(want.id, want.v || null, want.machine || null, cx2);
+          // Only when this view is not already showing it, and without asking again (artifactui.js askedOpen).
+          if (askedOpen(want, this.art.open)) this.openArtifact(want.id, want.v || null, want.machine || null, cx2, true);
         }
       });
       cx.timer.every(3000, (cx2) => cx2.notify());
@@ -4327,12 +4328,12 @@ export default class Office extends View {
 
   // Opens an artifact in the viewer (`v` null: its latest). One on another
   // machine is read from that machine's core; its file stays there.
-  openArtifact(id, v, machine, cx) {
+  openArtifact(id, v, machine, cx, asked = false) {
     const entry = (shared("office.artifacts") || []).find((e) => e.id === id && (e.machine || null) === (machine || null)) || (shared("office.artifacts") || []).find((e) => e.id === id);
     const on = machine || entry?.machine || null;
     const turn = (this.artTurn = (this.artTurn || 0) + 1);
     // Kept so a window that is reopened (a resize) comes back on the same artifact.
-    if (this.role === "artifacts") {
+    if (this.role === "artifacts" && !asked) {
       this.artAsked = `own-${Date.now()}`;
       setShared("office.artifactsOpen", { id, v, machine: machine || null, stamp: this.artAsked });
     }

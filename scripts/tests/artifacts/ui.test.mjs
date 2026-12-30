@@ -180,3 +180,80 @@ describe("the Artifacts window's size", async () => {
     assert.deepEqual([small.w, small.h], [W.ARTIFACTS_MIN.w, W.ARTIFACTS_MIN.h]);
   });
 });
+
+describe("being asked to open an artifact", () => {
+  const want = (id, v = null, stamp = "s1") => ({ id, v, machine: null, stamp });
+  test("open it unless this view already shows it (or that version), or its last try failed", () => {
+    assert.equal(U.askedOpen(null, null), false);
+    assert.equal(U.askedOpen({ stamp: "x" }, null), false);
+    assert.equal(U.askedOpen(want("ar-a"), null), true);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-b", v: 1, state: "ok" }), true);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-a", v: 2, state: "loading" }), false);
+    assert.equal(U.askedOpen(want("ar-a", 1), { id: "ar-a", v: 2, state: "ok" }), true);
+    assert.equal(U.askedOpen(want("ar-a", 2), { id: "ar-a", v: 2, state: "ok" }), false);
+    assert.equal(U.askedOpen(want("ar-a"), { id: "ar-a", v: 2, state: "failed" }), true);
+  });
+
+  test("two live views, one asked by a click, settle after one open each and stop asking", () => {
+    // The shared request and two views, as main.js runs them every 250 ms.
+    let shared = null;
+    let published = 0;
+    const view = (name) => ({ name, asked: null, open: null, opens: 0 });
+    const a = view("tab");
+    const b = view("window");
+    const click = (v, id) => {
+      v.opens += 1;
+      v.open = { id, v: 1, state: "loading" };
+      v.asked = `own-${published += 1}`;
+      shared = want(id, null, v.asked);
+    };
+    const tick = (v) => {
+      if (shared && shared.stamp !== v.asked) {
+        v.asked = shared.stamp;
+        if (U.askedOpen(shared, v.open)) {
+          v.opens += 1;
+          v.open = { id: shared.id, v: 1, state: "loading" }; // asked: it does not publish again
+        }
+      }
+    };
+    click(a, "ar-a");
+    for (let i = 0; i < 20; i += 1) {
+      tick(a);
+      tick(b);
+    }
+    assert.equal(published, 1, "nobody handed the request back");
+    assert.deepEqual([a.opens, b.opens], [1, 1]);
+    // a different artifact asked from the window: the tab follows once
+    click(b, "ar-b");
+    for (let i = 0; i < 20; i += 1) {
+      tick(a);
+      tick(b);
+    }
+    assert.equal(published, 2);
+    assert.deepEqual([a.open.id, b.open.id], ["ar-b", "ar-b"]);
+    assert.deepEqual([a.opens, b.opens], [2, 2]);
+  });
+});
+
+describe("markdown with tables", () => {
+  test("a table is taken out for the office to draw; the rest stays markdown", () => {
+    const text = "# Limits\n\n| plan | limit |\n|---|:-:|\n| free | **60** |\n| `pro` | 100 |\n\nAfter the table.\n";
+    const seg = U.splitTables(text);
+    assert.deepEqual(seg.map((s) => s.t), ["md", "table", "md"]);
+    assert.equal(seg[0].text.trim(), "# Limits");
+    assert.deepEqual(seg[1], { t: "table", head: ["plan", "limit"], rows: [["free", "60"], ["pro", "100"]] });
+    assert.equal(seg[2].text.trim(), "After the table.");
+  });
+  test("short rows are padded, long ones cut, and a pipe in a code fence is left alone", () => {
+    const seg = U.splitTables("a | b | c\n--|--|--\n1 | 2\n1 | 2 | 3 | 4\n");
+    assert.deepEqual(seg[0].rows, [["1", "2", ""], ["1", "2", "3"]]);
+    const fenced = U.splitTables("```\n| a | b |\n|---|---|\n| 1 | 2 |\n```\n");
+    assert.deepEqual(fenced.map((s) => s.t), ["md"]);
+  });
+  test("text with no table, an empty text, and a lone pipe line are one markdown piece or none", () => {
+    assert.deepEqual(U.splitTables("just text").map((s) => s.t), ["md"]);
+    assert.deepEqual(U.splitTables(""), []);
+    assert.deepEqual(U.splitTables(null), []);
+    assert.deepEqual(U.splitTables("a | b\nnot a rule\n").map((s) => s.t), ["md"]);
+  });
+});

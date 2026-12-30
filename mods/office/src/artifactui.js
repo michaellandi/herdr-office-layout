@@ -246,6 +246,64 @@ export function downloadName(name, taken) {
   return `${base} (${Date.now()})${ext}`;
 }
 
+// ---- Markdown with tables ------------------------------------------------------
+
+// The text view draws markdown in the app's own colours, which a table (its
+// dark header and cell grid) keeps whatever the office theme is. So tables are
+// taken out and drawn by the office in the theme's colours; the rest stays
+// markdown. Returns [{ t: "md", text } | { t: "table", head: [cells], rows: [[cells]] }].
+const cells = (line) => String(line).trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.replace(/\*\*|__|`/g, "").replace(/\\\|/g, "|").trim());
+const isRule = (line) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line) && String(line).includes("-");
+export function splitTables(text) {
+  const lines = String(text ?? "").split("\n");
+  const out = [];
+  let buf = [];
+  let fence = false;
+  const flush = () => {
+    const t = buf.join("\n");
+    if (t.trim()) out.push({ t: "md", text: t });
+    buf = [];
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && line.includes("|") && i + 1 < lines.length && isRule(lines[i + 1]) && cells(line).length === cells(lines[i + 1]).length) {
+      flush();
+      const head = cells(line);
+      const rows = [];
+      let j = i + 2;
+      while (j < lines.length && lines[j].includes("|") && lines[j].trim()) {
+        const row = cells(lines[j]);
+        while (row.length < head.length) row.push("");
+        rows.push(row.slice(0, head.length));
+        j += 1;
+      }
+      out.push({ t: "table", head, rows });
+      i = j - 1;
+      continue;
+    }
+    buf.push(line);
+  }
+  flush();
+  return out;
+}
+
+// ---- Being asked to open one ---------------------------------------------------
+
+// A request to show an artifact (office.artifactsOpen: { id, v, machine, stamp })
+// reaches every live Artifacts view (the tab and the window). A view opens it
+// only when it is not already showing that artifact (and that version, when one
+// was asked for) or when its last try failed; and a view that opens because it
+// was asked never asks again, or two views would hand the request back and
+// forth and both stay on Loading.
+export function askedOpen(want, open) {
+  if (!want || typeof want.id !== "string") return false;
+  if (!open) return true;
+  if (open.id !== want.id) return true;
+  if (want.v && open.v !== want.v) return true;
+  return open.state === "failed";
+}
+
 // ---- The badge --------------------------------------------------------------
 
 // The count on the rail key: artifacts new or updated since the person last

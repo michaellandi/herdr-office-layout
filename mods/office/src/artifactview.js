@@ -12,7 +12,7 @@ import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
-import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, KIND_WORD, iconOf } from "./artifactui.js";
+import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf } from "./artifactui.js";
 
 const SM = 13;
 const TYPE = { xs: SM - 2, sm: SM, md: SM + 1, lg: SM + 3 };
@@ -193,7 +193,11 @@ function textBody(view, art, open) {
   if (open.state === "failed") return stateLine("Couldn't open this one", open.why || "");
   if (open.changes) return changesBody(open);
   if (art.kind === "markdown") {
-    return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar().child(div().p(12).text_size(ts("sm")).text_color(C.ink).child(TextView.markdown("art-md", open.text || "").raw_html(false).selectable(true)));
+    return div().id("art-body").flex_1().min_h(0).overflow_y_scrollbar()
+      .child(v_flex().p(12).gap(8).children(splitTables(open.text || "").map((seg, n) => (seg.t === "table"
+        ? tableBlock(seg, n)
+        // The text view takes the office's ink, not the app's own default colour, so it reads on every theme.
+        : div().text_size(ts("sm")).text_color(C.ink).child(TextView.markdown(`art-md-${n}`, seg.text).raw_html(false).selectable(true).text_color(C.ink))))));
   }
   if (art.kind === "diff") return diffBody(open);
   const w = codeWindow(open.text || "", open.pages || 1);
@@ -201,6 +205,16 @@ function textBody(view, art, open) {
     .child(v_flex().py(6)
       .children(w.lines.map((s, i) => lineRow(i + 1, s)))
       .when(w.more > 0, (el) => el.child(h_flex().justify_center().py(8).child(button("art-lines-more", `Show ${Math.min(w.more, 300)} more lines (${w.more} left)`, () => view.artMoreLines())))));
+}
+
+// A markdown table in the theme's colours (see splitTables).
+function tableBlock(seg, n) {
+  const cell = (text, head, last) => div().flex_1().min_w(0).px(8).py(5).border_r(last ? 0 : 1).border_color(C.line).text_size(ts("sm")).font_weight(head ? 700 : 400).text_color(C.ink).child(text);
+  const row = (cells, head, key) => h_flex().id(`art-tbl-${n}-${key}`).w_full().border_b(1).border_color(C.line).bg(head ? C.chip : "#00000000")
+    .children(cells.map((c, k) => cell(c, head, k === cells.length - 1)));
+  return v_flex().w_full().rounded(6).border(1).border_color(C.line).overflow_hidden()
+    .child(row(seg.head, true, "h"))
+    .children(seg.rows.map((r, k) => row(r, false, k)));
 }
 
 function changesBody(open) {

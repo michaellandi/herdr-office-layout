@@ -60,3 +60,12 @@ describe("attaching with words of its own", () => {
     assert.deepEqual(msgs.at(-1).artifacts, [{ id: r.id, v: 1 }]);
   });
 });
+
+describe("a version added while another is being put", () => {
+  test("it is told from the artifact's last version and the number the new one expects", () => {
+    assert.equal(C.versionRaced({ versions: [{ n: 1 }, { n: 2 }] }, { n: 3 }), false);
+    assert.equal(C.versionRaced({ versions: [{ n: 1 }, { n: 2 }, { n: 3 }] }, { n: 3 }), true, "someone put v3 first");
+    assert.equal(C.versionRaced({ versions: [{ n: 1 }] }, { n: 3 }), true);
+    assert.equal(C.versionRaced({ versions: [] }, { n: 1 }), false, "nothing yet, the first one");
+  });
+});

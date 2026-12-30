@@ -63,11 +63,11 @@
     },
     "mods/office/src/artifactui.js": {
       "lines": 98.8,
-      "branches": 88.5
+      "branches": 88.9
     },
     "mods/office/src/artifactview.js": {
-      "lines": 55.9,
-      "branches": 60.1
+      "lines": 73.4,
+      "branches": 66.8
     },
     "mods/office/src/ask.js": {
       "lines": 100,
@@ -95,7 +95,7 @@
     },
     "mods/office/src/draw.js": {
       "lines": 21.3,
-      "branches": 64.2
+      "branches": 66.6
     },
     "mods/office/src/dropdown.js": {
       "lines": 100,

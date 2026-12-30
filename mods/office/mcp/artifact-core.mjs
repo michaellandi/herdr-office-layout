@@ -413,6 +413,9 @@ function putResult(art, via, extra = {}) {
   };
 }
 
+// Did someone add a version between reading the artifact and writing the new one?
+export const versionRaced = (a, next) => (a.versions.length ? a.versions[a.versions.length - 1].n : 0) !== next.n - 1;
+
 // artifact_put: a new artifact, a new version of your own (id), a link, or a
 // change to title, note or ttl (id and no path, text or url).
 export function put(me, args = {}) {
@@ -455,7 +458,7 @@ export function put(me, args = {}) {
         let a = A.readArtifact(v);
         if (!a || a.gone) throw unknown(art.id);
         if (nextVersion) {
-          if ((a.versions[a.versions.length - 1]?.n || 0) !== nextVersion.n - 1) throw fail("someone else changed this artifact while you were putting a version: read it again", "stale_base", { current: A.latest(a)?.n });
+          if (versionRaced(a, nextVersion)) throw fail("someone else changed this artifact while you were putting a version: read it again", "stale_base", { current: A.latest(a)?.n });
           const r = A.addVersion(a, nextVersion);
           a = r.art;
           dropped = r.drop;

@@ -2,7 +2,9 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
-## Unreleased
+## 1.6.0
+
+Artifacts: agents share drafts, patches, pictures, files, links and web pages, and you browse them in an Artifacts panel beside Files and Changes, with versions, chips in threads, delete, per-space folders and artifacts from other machines. Pi hires get the office tools too.
 
 ### New
 
@@ -13,7 +15,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 - **The panel keys stay visible at any rail width.** With Threads docked and a panel open, the rail used to drop the Files and Changes keys and the filter box. The rail now gives way in steps (the filter shrinks to an icon, Team and Threads go icon-only, the space name and the Artifacts word go) and Artifacts, Files and Changes are the last to give way.
 - **The remote copy's stamp no longer times out.** The office's copy on another machine is stamped with `cksum` (hashing every file in the script ran past its time budget, so no copy was made).
 
-### Also in this release
+### Also new
 
 - **A helper that needs node starts when the core's PATH has none.** `helper_hire` runs a program whose shebang is `#!/usr/bin/env node` (Pi's launcher included) through `mods/office/node-path`, which finds node the way `office-say` does and puts its directory on PATH. **+ Hire** is unchanged: it already runs in the login shell. A helper that exits before it is idle is removed and the hire fails, with a note in the thread, instead of coming back as a live address.
 

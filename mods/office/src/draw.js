@@ -3575,4 +3575,4 @@ export function drawSchedules(view) {
 }
 
 // The frame pieces the Agent Graph window (graph.js) draws with.
-export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO };
+export { threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, skinKey, skinText };

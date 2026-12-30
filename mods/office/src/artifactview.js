@@ -7,7 +7,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { shared } from "herdr";
 import { C } from "./theme.js";
-import { artifactWho, resizable } from "./draw.js";
+import { artifactWho, resizable, skinKey, skinText } from "./draw.js";
 import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
@@ -29,19 +29,29 @@ const entriesShared = () => {
   return Array.isArray(list) ? list : [];
 };
 
-function button(id, label, onClick, { on = false, tip = null, accent = false } = {}) {
-  return stop(h_flex().id(id).h(24).px(8).items_center().justify_center().rounded(6).cursor_pointer()
-    .bg(accent ? C.accent : on ? C.pick : C.chip).hover((s) => s.bg(accent ? C.accent : C.hover))
-    .when(!!tip, (el) => el.tooltip(tip))
-    .on_click((_e, cx) => onClick(cx))
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(accent ? C.accentInk : on ? C.ink : C.soft).child(label)));
+// The office's own key look (draw.js skinKey): Starship's pills, Cyberpunk's
+// notched neon frames and Retro's amber boxes, and the plain chip in the
+// other themes. `on` marks the picked one (a filter, the shown version),
+// `accent` the one main action. `under` is what is behind the key, for
+// Cyberpunk's cut corner.
+function button(id, label, onClick, { on = false, tip = null, accent = false, under = C.card } = {}) {
+  const base = div().id(id).when(!!tip, (el) => el.tooltip(tip)).on_click((_e, cx) => onClick(cx));
+  return skinKey(base, { on, go: accent, under, h: 24, px: 8 },
+    (sk) => [skinText(sk, label, "xs", 700)],
+    // The picked one also gets an edge: in Light, pick and chip are too close to tell apart.
+    (el) => el.h(24).px(8).flex().flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+      .border(1).border_color(on && !accent ? C.dim : "#00000000")
+      .bg(accent ? C.accent : on ? C.pick : C.chip).hover((s) => s.bg(accent ? C.accent : C.hover))
+      .child(div().text_size(ts("xs")).font_weight(700).text_color(accent ? C.accentInk : on ? C.ink : C.soft).child(label)));
 }
 
-function iconButton(id, icon, tip, onClick) {
-  return stop(h_flex().id(id).h(24).w(28).items_center().justify_center().rounded(6).cursor_pointer()
-    .bg(C.chip).hover((s) => s.bg(C.hover)).tooltip(tip)
-    .on_click((_e, cx) => onClick(cx))
-    .child(svg(`${ICONS}/${icon}`).size(13).text_color(C.soft)));
+function iconButton(id, icon, tip, onClick, { under = C.card } = {}) {
+  const base = div().id(id).tooltip(tip).on_click((_e, cx) => onClick(cx));
+  return skinKey(base, { under, h: 24, px: 7 },
+    (sk) => [svg(`${ICONS}/${icon}`).size(13).text_color(sk.ink)],
+    (el) => el.h(24).w(28).flex().flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(C.chip).hover((s) => s.bg(C.hover))
+      .child(svg(`${ICONS}/${icon}`).size(13).text_color(C.soft)));
 }
 
 function kindMark(kind) {

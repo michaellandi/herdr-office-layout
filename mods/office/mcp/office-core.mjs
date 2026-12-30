@@ -20,6 +20,16 @@ import { SETTINGS_DOC, DOC_NAME, fromSettings } from "../src/settingsdoc.js";
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
 
 export const HC = process.env.HC_BIN || "hc";
+// Every hc call in the office goes through hcRun(args, { input, timeout }), which returns
+// what spawnSync does ({ status, stdout, stderr, error }, text). By default it runs HC.
+// setTransport swaps in another function with the same shape (a test's in-process core);
+// setTransport() with nothing puts the default back.
+const spawnTransport = (args, opts = {}) => spawnSync(HC, args, { encoding: "utf8", ...opts });
+let transport = spawnTransport;
+export const hcRun = (args, opts) => transport(args, opts);
+export const setTransport = (fn) => {
+  transport = typeof fn === "function" ? fn : spawnTransport;
+};
 // How a recipient replies: office-say by its full path, since it is not on
 // PATH; the launcher beside it when it is there, since that finds node and hc itself.
 export const SAY_SCRIPT = fileURLToPath(new URL("./office-say.mjs", import.meta.url));
@@ -56,7 +66,7 @@ export function rpc(method, params) {
   // hc refuses other names; the app's own shared values (capitals and all) are never asked for here.
   if (/^doc\./.test(method) && !DOC_NAME.test(String(params?.name ?? ""))) throw new OfficeError(`not a core document name: ${params?.name}`, "error");
   if (/^doc\./.test(method) && ON && params && params.on === undefined) params = { ...params, on: ON };
-  const r = spawnSync(HC, ["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", encoding: "utf8", timeout: 10000 });
+  const r = hcRun(["connect"], { input: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n", timeout: 10000 });
   if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
   const line = String(r.stdout || "").split("\n").find((l) => l.includes('"id":1'));
   if (!line) throw new Error(`no answer from ${HC} connect: ${String(r.stderr || "").trim()}`);
@@ -108,7 +118,7 @@ export const listThreads = () => store().listThreads();
 
 // The machines this core knows, or [] (on another machine there are none).
 export function machinesHere() {
-  const r = spawnSync(HC, ["machine", "ls", "--json"], { encoding: "utf8", timeout: 8000 });
+  const r = hcRun(["machine", "ls", "--json"], { timeout: 8000 });
   if (r.status !== 0) return [];
   try {
     return (JSON.parse(r.stdout).machines || []).filter((m) => m && m.name && m.state === "connected").map((m) => m.name);
@@ -186,7 +196,7 @@ export const update = (name, change) => updateDoc(name, change).value;
 
 // A terminal's state and labels, or null if hc does not know it.
 export function terminal(name) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  const r = hcRun(["get", name, "--json"], { timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
@@ -197,12 +207,12 @@ export function terminal(name) {
 }
 
 export const isTerminal = (name) => !!terminal(name)?.live;
-export const label = (t, kv) => spawnSync(HC, ["label", t, kv], { encoding: "utf8", timeout: 5000 });
+export const label = (t, kv) => hcRun(["label", t, kv], { timeout: 5000 });
 
 // Members are stored by address (t37), not name (theme-files), so one terminal
 // is one member however it was named; a name that is no live terminal stays.
 export function resolve(name) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  const r = hcRun(["get", name, "--json"], { timeout: 5000 });
   if (r.status !== 0) return name;
   try {
     const d = JSON.parse(r.stdout);
@@ -214,7 +224,7 @@ export function resolve(name) {
 
 // The parent hc reports for a terminal (on its own machine), or null: gone, none or unreadable.
 function parentOf(address) {
-  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  const r = hcRun(["get", address, "--json"], { timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     return JSON.parse(r.stdout).parent || null;
@@ -229,7 +239,7 @@ function parentOf(address) {
 // (up to 8 steps; a terminal with no parent is its own root; null when the
 // tree is deeper). Only the family rule needs it.
 export function info(name, withRoot = false) {
-  const r = spawnSync(HC, ["get", name, "--json"], { encoding: "utf8", timeout: 5000 });
+  const r = hcRun(["get", name, "--json"], { timeout: 5000 });
   if (r.status !== 0) return null;
   try {
     const d = JSON.parse(r.stdout);
@@ -477,7 +487,7 @@ export function deliver(thread, msg, o, found) {
     const text = `${deliveryText(thread, msg, say)}${intro}`;
     if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
     if (o.wait) {
-      const r = spawnSync(HC, ["send", to, text], { encoding: "utf8", timeout: 70000 });
+      const r = hcRun(["send", to, text], { timeout: 70000 });
       sent.push(`${to}: ${r.status === 0 ? "delivered" : `not delivered (${String(r.stderr || "").trim().slice(0, 120)})`}`);
     } else {
       // hc send can wait a minute on a half-typed draft: run it on its own and move on.

@@ -12,8 +12,7 @@
 // terminal whose office.root label names itself, which the office writes on
 // every terminal it tracks (a promoted helper is its own root).
 
-import { spawnSync } from "node:child_process";
-import { HC, OfficeError, getDoc, listIds, loadThread } from "./office-core.mjs";
+import { HC, hcRun, OfficeError, getDoc, listIds, loadThread } from "./office-core.mjs";
 import { effectiveAll, treeBudget, violations, setLimitSource, TALK_WORDS, LABEL } from "../src/permissions.js";
 import { parentAddress } from "../src/subtree.js";
 import { qualifyParent, threadState } from "../src/threads.js";
@@ -21,7 +20,7 @@ import { SETTINGS_DOC, fromSettings } from "../src/settingsdoc.js";
 import { THREAD_LABEL, reportThreadOf } from "../src/steering.js";
 
 export const hcJson = (args) => {
-  const r = spawnSync(HC, args, { encoding: "utf8", timeout: 10000 });
+  const r = hcRun(args, { timeout: 10000 });
   if (r.error) throw new Error(`cannot run ${HC}: ${r.error.message}`);
   if (r.status !== 0) return null;
   try {

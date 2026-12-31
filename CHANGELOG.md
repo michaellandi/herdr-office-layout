@@ -10,11 +10,13 @@ The floor no longer leaks memory over a long session, local checks run faster, a
 
 - **The floor no longer runs out of memory after a few hours.** It showed "This view could not be re-rendered" with `Null"null"`; QuickJS never frees reference cycles, and several walks made one on every tick. Quit and reopen Herdr once after updating to free what was leaked; a mod reload is not enough.
 - **The Artifacts list's kind filters (Docs, Images, Diffs, Links, Files) change the list; they used to light up and leave it on All.**
+- **Space settings and the default folder forms save again** (every Save said "Could not save"; new spaces were not affected).
 
 ### Changed
 
 - **The docs** (artifacts pictures, Quickstart, Why an office, Pages updates).
 - **Local checks run faster:** the node checks run beside the suite instead of after it, `--only` for iterating on one, and polls replace sleeps.
+- **A check fails on any undeclared name in the mod.**
 
 ## 1.6.0
 

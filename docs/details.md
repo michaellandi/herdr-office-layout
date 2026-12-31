@@ -41,6 +41,30 @@ Each agent has a home desk in a room for its space; plain terminals get one too.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Names.** The pill under a person shows their name, and `?` when their labels give them more than their card set (see [Hiring and helper trees](#hiring-and-helper-trees)). There is no mark for Hire or Talk: with the defaults nearly every agent has both, and the card shows them.
 
+### Adding a lounge conversation
+
+What the people on the couch say comes from one plain JSON file, `mods/office/lounge/conversations.json`. The floor reads it when it starts, and saving the file reloads the office, so an edit shows on the next round. Add an entry at the end of the list:
+
+```json
+{
+  "id": "flaky-test",
+  "tags": ["tests"],
+  "lines": [
+    { "by": 0, "text": "the test failed again" },
+    { "by": 1, "text": "run it again" },
+    { "by": 0, "text": "it passed" },
+    { "by": 1, "text": "ship it" }
+  ]
+}
+```
+
+- **id**: lower-case words joined by dashes, unique in the file.
+- **tags** (optional): lower-case words for grouping. The floor does not use them yet.
+- **lines**: exactly four. The two people take turns: `by` is 0, 1, 0, 1, and 0 starts. An empty `text` is a beat where that person says nothing; the first line can't be empty.
+- **text**: at most 32 characters, one line, no em dash. No names (any capitalised word other than a weekday, a month, `I` or an acronym is refused), no `@mentions`, terminal addresses, links, emails or home paths.
+
+A pair gets a conversation by its place in the list, so add new ones at the end. `node scripts/test.mjs` checks the file and says which entry and which field is wrong. On the floor, a bad entry is left out (and named in the app log) while the others still play.
+
 ### Cards
 
 Click a person or a desk to focus their terminal; double-click to open their card (it opens by itself for someone who needs you, and follows your clicks while it is open). Click empty floor, or anywhere outside the card, to close it. The card shows the person's name (with **Rename**: Herdr's own prompt, filled in with the current name, stored as the pane's name, so the floor, the card, the pane header and every other client and layout use it; an empty name gives the cast name back, and the cast name still matches in the filter), status and for how long, time on shift, labels (the tab is not shown on the card or the desks for now; renaming an agent that is alone in a tab nobody named also names the tab, and a tab with its own name keeps it), branch, uncommitted counts, context percent and model when the status line has one.

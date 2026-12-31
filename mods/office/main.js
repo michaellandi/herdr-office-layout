@@ -61,6 +61,8 @@ import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedul
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
+import { LOUNGE_FILE, readLounge } from "./src/lounge.js";
+import { setScripts } from "./src/chatter.js";
 import { INDEX_DOC as ART_INDEX, SEEN_DOC as ART_SEEN, artifactDoc, readIndex as readArtIndex, readArtifact, versionOf as artVersion, latest as artLatest } from "./src/artifacts.js";
 import { fetchVersion, failure as fetchFailure } from "./src/artifactfetch.js";
 import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, openFileCommand, revealCommand, downloadName, badgeCount, isPage, pageFile } from "./src/artifactui.js";
@@ -611,6 +613,8 @@ export default class Office extends View {
       for (const [cwd, counts] of Object.entries(DEMO_READS.dirt)) this.dirt.set(cwdKey(null, cwd), counts);
     }
     cx.timer.every(2000, (cx2) => this.tick(cx2));
+    // The lounge's conversations: a plain JSON file, read once here (saving it reloads the mod).
+    this.loadLounge(cx);
     // The floor block's second view (graph.js): its folds and Fit, and the
     // seconds on its nodes, which move once a second while it shows.
     initGraphState(this, cx);
@@ -2250,6 +2254,20 @@ export default class Office extends View {
   // own in <app home>/office-themes. Cheap, so it runs at start, whenever the
   // picker opens, and every few seconds from the rail so an edited theme.json
   // shows up on its own.
+  // lounge/conversations.json, read and checked (lounge.js), then played by
+  // the floor (chatter.js). A bad entry is left out and the rest still play;
+  // what is wrong goes to the log once. The file is the mod's own, so it is
+  // read from this computer's app home, as the themes are.
+  loadLounge(cx) {
+    cx.spawn(async () => {
+      let text = null;
+      try { text = await readTextFile(`${appHome()}/mods/office/${LOUNGE_FILE}`); } catch { text = null; }
+      const got = text === null ? { scripts: [], errors: [`${LOUNGE_FILE} could not be read`] } : readLounge(text);
+      setScripts(got.scripts);
+      if (got.errors.length) console.log(`office: lounge: ${got.errors.slice(0, 5).join("; ")}${got.errors.length > 5 ? ` (+${got.errors.length - 5} more)` : ""}`);
+    });
+  }
+
   findThemes(cx) {
     if (this.finding || !cx) return;
     this.finding = true;

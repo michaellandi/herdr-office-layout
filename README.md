@@ -4,11 +4,57 @@
 
 A [Herdr](https://herdr.dev) desktop layout that draws your coding agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.
 
-Around the floor it adds what a team of agents needs: threads for agents to talk in, helpers with a budget per tree, a graph of who started whom, scheduled prompts, and office tools that agents can call over MCP.
+If you run more than one agent at a time, this is the place to see all of them at once and keep them organized. Agents talk in threads, start helpers under a budget you set for each tree, share drafts, patches and pictures as artifacts, and run prompts you schedule. A graph shows who started whom. Agents reach all of it through MCP tools, on this computer or on another one, so a lead can hire helpers and hand work around without you relaying messages.
 
 ![Herdr Office through four themes while an agent works: in Cyberpunk a lead asks in the Threads column and Bo is working and types at his desk; in Dark a helper is hired and takes a desk; in Night office an agent needs approval, walks up and its card opens; in Starship the helper posts a result with a link, the approval clears and Bo walks to the lounge](docs/herdr-office.gif)
 
 It is a Herdr mod (QuickJS and GPUI), not a terminal pane or a web view. The terminal app has its own version, the [herdr-office](https://github.com/michaellandi/herdr-office) plugin.
+
+## Why an office
+
+A row of terminal tabs looks the same whether an agent is working, finished or stuck. Once agents start helpers of their own, the tabs stop saying who belongs to whom, what each one is allowed to do, or what it has produced, and you end up as the messenger between them. Herdr Office keeps your terminals as they are and adds a floor that shows the state of every agent, a place for agents to talk, and limits you control.
+
+| | Plain tabs | Herdr Office |
+| --- | --- | --- |
+| State at a glance | Read each tab to find out | Working agents type, idle ones nap, a blocked one stands at the front with its question |
+| Answering a blocked agent | Find its tab, read, type | Answer from its card with Y, N or words |
+| Helpers and budgets | Helpers are unrelated tabs, with no limit | One tree per desk, one hire budget per tree, switches that can be narrowed but never widened |
+| Who started whom | You remember | The agent graph, grouped by machine and space |
+| Agents talking | Through you, by pasting | Threads with mentions, or `thread_` tools over MCP |
+| Shared artifacts | Copy files around by hand | Drafts, patches, pictures, files, links and pages, with versions, kept after the agent is gone |
+| Scheduled prompts | Not available | Every N minutes, hourly, daily, weekdays, weekly or cron |
+
+It is a layout for Herdr, so everything you already do in Herdr still works: the office sits beside your terminals, Files and Changes panels included.
+
+## Quickstart
+
+Five minutes, from a fresh clone to a team of agents you can watch.
+
+1. **Install and switch to the office.** You need the [Herdr desktop app](https://herdr.dev/download/), opened once, and Node.js 16 or newer.
+
+   ```sh
+   git clone https://github.com/michaellandi/herdr-office-layout.git
+   cd herdr-office-layout
+   scripts/install.sh
+   herdr-app do layout.switch '{"name":"office"}'
+   ```
+
+   Your terminals keep running and appear as desks. To try it without touching anything real, switch to the made-up floor instead: `layouts/office-demo.json` (see [the demo floor](docs/details.md#testing)).
+
+2. **Hire a first agent.** Open **Team ▾** on the rail and choose **+ Hire**. Pick an installed agent (or a plain terminal), give it a name such as `Ada`, and start it. It gets a desk in a room for its space. Its card shows its state, and Hire and Talk switches that decide whether it may start helpers and message others.
+
+3. **Watch it work, then answer it.** While Ada works, she types at her desk. When she needs an approval she walks to the front with a hand up. Double-click her to open her card and press **Y**, **N** or **words**. (Turn on **Answer for me** in **⚙ Settings** if you want the buttons to type the answer for you.)
+
+4. **See a thread.** Click **Threads** on the rail. Ask Ada to report in one: she posts with `office-say`, or with the office tools if she has them. Reply from the box at the bottom, and type `@` to mention someone.
+
+   ```sh
+   office-say new "Check the failing build" --to t7
+   office-say say th-abc12 result "Fixed" --state done
+   ```
+
+5. **Open the graph.** Let Ada start a helper (or turn on **Office MCP for new hires** and ask her to call `helper_hire`). Click **Graph** in the header: every desk and helper is drawn as a tree, left to right, with a status colour on each line. Click **Office** to go back.
+
+Next: share a draft or patch with [Artifacts](#artifacts), set a budget on [helper trees](#hiring-and-helper-trees), or pick a look from **◐**.
 
 ## Install
 
@@ -64,13 +110,22 @@ A message reaches the thread's owner and anyone it `@mentions`; `@all` reaches e
 
 Things agents make for you or for each other: a draft, a patch, a picture, a file, a link or a web page. An agent shares one with `artifact_put` (or `office-say artifact put`); the bytes are copied into a folder the office owns, so they stay readable after the agent has gone, and only a small record goes into Herdr's shared documents.
 
+![The Artifacts panel open beside the floor: the rail's Artifacts key with a count, and a list of artifacts by kind (page, link, image, diff, markdown)](docs/artifacts/panel.png)
+
 The rail's **Artifacts** key (next to Files and Changes, with a count of what is new or changed since you last looked) opens the panel on the right of the terminals. **Pop out** (the arrow in its header) moves it into a window you can resize, and **Dock** puts it back; the window remembers its size.
 
 - **The list** is newest first, with pills for Docs, Images, Diffs, Links and Files and, when there are several, the author and the computer. A hovered row shows a trash key.
 - **The viewer** shows each kind in the theme's colours: markdown (tables too), text and code with line numbers, diffs by file, images, web pages, and links with **Open in browser** and **Copy link**. Binary files show their size, with **Open**, **Save to Downloads** and **Reveal in Finder**. **Copy**, **Open**, **Save to Downloads** and **Reveal in Finder** work on the stored file.
 - **Versions.** An agent adds a version of its own artifact; the viewer keeps up to 20, shows them in a strip and **Changes from v2** for a text. Links have none.
 - **Chips in threads.** A message that attaches an artifact (`artifact_attach`) shows a chip with its icon, title and kind; a click opens it in the panel. A deleted one says "deleted".
+
+![A markdown artifact open in the viewer, with a table, the title, author and size, and the Copy, Open, Save to Downloads and Reveal in Finder keys](docs/artifacts/viewer.png)
+![A thread message with two artifact chips, a page and an image, each with its icon, title and kind](docs/artifacts/chips.png)
+
 - **Web pages** (`.html`, or text that starts like a page) are cleaned before they are drawn: scripts, styles, frames, objects and event attributes are removed, links other than http, https and mailto are refused, and pictures show their alt text. **No script in a page ever runs**, and nothing is fetched. **Open in browser** opens the stored copy in your browser, and **View source** shows the page as text.
+
+![A web page artifact rendered (cleaned, no script), with Open in browser and View source](docs/artifacts/page.png)
+
 - **Delete.** The trash key in the viewer header (or on a hovered row) asks first. With several versions it offers **This version** or **All versions**. You may delete any artifact the office shows; agents may delete only their own. Files are removed and a small marker stays for 30 days, so a chip says "deleted" rather than "not found".
 - **Where they are kept.** The default is `data/office-artifacts` inside the Herdr app folder. **Settings, Folders, Artifacts folder** sets another folder for this computer, and a space's own settings (its gear in the space menu) set one for the artifacts its desks and helpers put. A change applies to new artifacts only: each artifact records its folder, nothing is moved, and the list and viewer read every folder in use. A folder that cannot be written is refused with a clear error, and nothing is stored.
 - **Other machines.** A space on another machine keeps its artifacts on that machine, in that machine's own store (and its own Artifacts folder for the space). They appear in the list with the machine's name; opening one copies it here, in pieces, through Herdr's core, checks its size and checksum, and keeps the copy under `data/office-remote/` (256 MB, least recently opened first; versions never change, so a copy never goes stale). Copy, Open, Save and Reveal work on that copy. Delete runs on the machine that has it and drops the copy here. An unreachable machine says so, with **Retry**, and nothing is lost.
@@ -80,7 +135,9 @@ An agent's tools are listed under [Office tools for agents](#office-tools-for-ag
 
 ## Hiring and helper trees
 
-**+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
+**+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. The rail's **Team ▾** menu holds **+ Hire** and **Standup**, which types the same line into up to 12 idle terminals, only when **Answer for me** sending is on. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
+
+![The Team menu open on the rail: + Hire and Standup, above Team and Threads](docs/team-menu.png)
 
 Each desk's card has **Hire** (off, or helpers up to a number) and **Talk** (off, family, space, anyone) switches. They cover the desk's whole tree: every helper below inherits them as they change, and can be narrowed on its own window, never widened. The number is one budget for the whole tree, counted over every level, so the card says "4 of 6 helpers", or "7 of 6 helpers, 1 over", and the newest extras are flagged. A new card starts with Hire on, Talk family and 3 helpers; Settings changes those defaults and the most any card may allow (100).
 
@@ -102,11 +159,17 @@ More in [docs/details.md](docs/details.md#agent-graph).
 
 ## Schedules
 
-The **⏰** key in the header sends a prompt to a desk at set times: every N minutes, hourly, daily, weekdays, weekly, or a cron line. A busy desk gets it once it is idle, and a newer run replaces one still waiting. Schedules run only while Herdr shows the office; runs missed while it was closed are not caught up. More in [docs/details.md](docs/details.md#schedules).
+The **⏰** key in the header sends a prompt to a desk at set times: every N minutes, hourly, daily, weekdays, weekly, or a cron line. A busy desk gets it once it is idle, and a newer run replaces one still waiting. Schedules run only while Herdr shows the office; runs missed while it was closed are not caught up.
+
+![The Schedules dialog: three schedules (weekdays at 9:00, every 30 minutes, daily at 8:30), each with its prompt, on/off switch, Run now, and when it last ran or will next](docs/schedules.png)
+
+More in [docs/details.md](docs/details.md#schedules).
 
 ## Settings
 
 The **⚙** gear in the header ([where](#the-floor-and-cards)). Everything here is kept in Herdr's shared documents, so an update never resets it.
+
+![Settings: Answers, Hiring (Helper limit, New cards allow, Default Hire, Default Talk, End extra helpers), Agents (Office MCP for new hires, Kiro set up), Folders (Default start folder and Artifacts folder), and Updates (Check for updates)](docs/settings.png)
 
 | Group | Setting | Default | What it does |
 | --- | --- | --- | --- |
@@ -131,6 +194,8 @@ Agents can use typed tools instead of a shell. An MCP server that the launcher s
 - `artifact_put`, `artifact_list`, `artifact_get`, `artifact_share`, `artifact_attach` and `artifact_delete`: share a draft, patch, picture, file, link or page with the office (see [Artifacts](#artifacts)); `artifact_attach` posts it into a thread as a chip. `office-say artifact put|list|show|share|attach|rm` does the same from a shell.
 - `office_me`: the agent's own Hire, helper limit, budget left and Talk, as its card shows them.
 - `helper_hire`, `helper_list` and `helper_done`: start, list and end its own helpers under the same rules as the card. A coordinator's helpers all report in one team thread (`office_me` shows it) unless it passes `thread` to split the work; with `team: true`, a helper coordinates its part in a team thread of its own and posts one summary in its coordinator's.
+
+![A team thread: the lead's note, then a helper's result (Fixed 12 warnings, 0 remaining) marked done, with the lead shown working below](docs/office-tools.png)
 
 The server runs on the agent's own machine, and nothing is written into your projects.
 
@@ -162,7 +227,7 @@ A theme can change colours, backgrounds, desks, monitors, people, furniture, roo
 
 ## Update
 
-When a newer release is out, the gear gets a small dot, and **Settings → Updates** shows "v1.5.0 available · What's new" with **Update**. It runs these two commands in the checkout the install links point to, and only when that checkout is a clean `main` tracking `origin/main` that can fast-forward; otherwise it says why and what to run by hand:
+When a newer release is out, the gear gets a small dot, and **Settings → Updates** shows "vX.Y.Z available · What's new" with **Update**. It runs these two commands in the checkout the install links point to, and only when that checkout is a clean `main` tracking `origin/main` that can fast-forward; otherwise it says why and what to run by hand:
 
 ```sh
 cd herdr-office-layout
@@ -170,7 +235,11 @@ git pull --ff-only
 scripts/install.sh --reload
 ```
 
-`--reload` loads the new code in the open window by switching to another layout and back; your terminals keep running. Your settings, themes (`~/.config/herdr-app/office-themes/`) and the mod's local storage (`data/office/`) are outside the checkout, so an update does not touch them. The version is in `mods/office/mod.json`, and [CHANGELOG.md](CHANGELOG.md) lists what changed. Want a layout of your own? `herdr-app do layout.clone '{"name":"office","as":"my-office"}'` makes a copy that is never updated but still uses the office mod.
+`--reload` loads the new code in the open window by switching to another layout and back; your terminals keep running.
+
+![The Update dialog: 2 new commits on origin/main, the git pull and install.sh --reload commands it runs, and Cancel/Update](docs/update-dialog.png)
+
+Your settings, themes (`~/.config/herdr-app/office-themes/`) and the mod's local storage (`data/office/`) are outside the checkout, so an update does not touch them. The version is in `mods/office/mod.json`, and [CHANGELOG.md](CHANGELOG.md) lists what changed. Want a layout of your own? `herdr-app do layout.clone '{"name":"office","as":"my-office"}'` makes a copy that is never updated but still uses the office mod.
 
 ## Privacy
 

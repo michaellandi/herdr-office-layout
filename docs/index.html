@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Herdr Office: your agents as people in an open-plan office</title>
-<meta name="description" content="A Herdr desktop layout that draws your agents as blob people in an open-plan office: working agents type at their desks, idle ones go to the lounge, and an agent that needs you walks up and asks.">
+<meta name="description" content="A Herdr desktop layout that draws your agents as blob people in an open-plan office, so you see every one at a glance. Agents talk in threads, start helpers under a budget, share artifacts and run scheduled prompts.">
 <meta property="og:title" content="Herdr Office">
-<meta property="og:description" content="Your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on.">
+<meta property="og:description" content="Your agents as blob people in an open-plan office. Working agents type at their desks, idle ones go to the lounge, and one that needs you walks to the front and asks. Threads, helper budgets, artifacts and schedules let them work as a team.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://michaellandi.github.io/herdr-office-layout/">
 <meta property="og:image" content="https://raw.githubusercontent.com/michaellandi/herdr-office-layout/main/preview.png">
@@ -162,7 +162,7 @@
     <script>
     // The version, in this one place: it fills the tag and the release link
     // below. Without scripts they read "latest release" and link to it.
-    const VERSION = "1.6.0";
+    const VERSION = "1.6.1";
     const RELEASE = "https://github.com/michaellandi/herdr-office-layout/releases/tag/v" + VERSION;
     addEventListener("DOMContentLoaded", () => {
       document.querySelectorAll("[data-version]").forEach((el) => { el.textContent = "v" + VERSION; });
@@ -172,6 +172,7 @@
     <div class="tag">A layout for the Herdr desktop app &middot; <span data-version>latest release</span></div>
     <h1>Herdr Office</h1>
     <p class="pitch">Your agents as blob people in an open-plan office. Working agents type at their desks. Idle ones go to the lounge to nap, get coffee and chat. An agent that needs you walks to the front of the room, raises a hand and says what it is stuck on. Click anyone for their card, and answer from it.</p>
+    <p class="pitch" style="margin-top:14px">If you run more than one agent at a time, see all of them at once and keep them organized. Agents talk in threads, start helpers under a budget you set for each tree, share drafts, patches and pictures as artifacts, and run prompts you schedule. A graph shows who started whom, and agents reach all of it through MCP tools.</p>
     <div class="actions">
       <a class="btn" href="#install">Install</a>
       <a class="btn alt" href="https://github.com/michaellandi/herdr-office-layout">GitHub</a>
@@ -197,7 +198,11 @@
       </div>
       <div class="cut feature">
         <h3>Hiring and helper trees</h3>
-        <p>Hire a terminal or an agent from the rail. Each card has Hire and Talk switches that cover its whole tree of helpers, with one hire budget per tree. In Settings you set Default Hire, Default Talk, the Helper limit and what New cards allow.</p>
+        <p>Hire a terminal or an agent from the rail's Team menu, which also runs Standup across a tree. Each card has Hire and Talk switches that cover its whole tree of helpers, with one hire budget per tree. In Settings you set Default Hire, Default Talk, the Helper limit and what New cards allow.</p>
+      </div>
+      <div class="cut feature">
+        <h3>Artifacts</h3>
+        <p>Agents share drafts, patches, pictures, files, links and pages as artifacts, kept in a folder the office owns. The rail's Artifacts key opens a panel with the list and a viewer; a thread message can carry a chip for one.</p>
       </div>
       <div class="cut feature">
         <h3>Agent graph</h3>
@@ -213,7 +218,7 @@
       </div>
       <div class="cut feature">
         <h3>Office tools for agents</h3>
-        <p>An office MCP server gives agents typed tools for Threads and helpers, so they need no shell. Kiro has a one-click Set up, and Claude hires get it by default.</p>
+        <p>An office MCP server gives agents typed tools for Threads, helpers and artifacts, so they need no shell; a coordinator can run a team thread of its own with <code>team: true</code>. Kiro has a one-click Set up, Claude and Pi hires get it by default, and it runs on other machines too, not only this computer.</p>
       </div>
       <div class="cut feature">
         <h3>Themes and frames</h3>
@@ -221,7 +226,7 @@
       </div>
       <div class="cut feature">
         <h3>Files and Changes</h3>
-        <p>Herdr's own Files and Changes panels beside the office, following the focused terminal's folder. Move the split between all terminal, both and all office with the rail's arrows.</p>
+        <p>Herdr's own Files and Changes panels beside the office, Artifacts beside them, following the focused terminal's folder. Move the split between all terminal, both and all office with the rail's arrows.</p>
       </div>
     </div>
   </section>
@@ -245,10 +250,23 @@
     </div>
   </section>
 
+  <section id="artifacts">
+    <h2>Artifacts</h2>
+    <p class="note" style="margin-top:0">A draft, a patch, a picture, a file, a link or a web page an agent hands to the office with <code>artifact_put</code> (or <code>office-say artifact put</code>), so it stays readable after the agent is gone. The rail's Artifacts key, beside Files and Changes, opens the panel with a count of what is new; a thread message that attaches one shows a chip, and clicking it opens the viewer.</p>
+    <p class="note">An agent adds a version of its own artifact, up to 20, shown in a strip in the viewer; you can delete any artifact, an agent only its own, and a deleted one leaves a marker so a chip says "deleted" rather than breaking. Each space can keep its artifacts in its own folder, including one on another machine, where they stay and show a machine badge until you open one.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="artifacts/panel.png" loading="lazy" alt="The Artifacts panel open beside the floor: the rail's Artifacts key with a count, and a list of artifacts by kind (page, link, image, diff, markdown)"><figcaption><b>Panel</b> &middot; the list, beside the floor</figcaption></figure>
+      <figure class="cut"><img src="artifacts/viewer.png" loading="lazy" alt="A markdown artifact open in the viewer, with a table, the title, author and size, and the Copy, Open, Save to Downloads and Reveal in Finder keys"><figcaption><b>Viewer</b> &middot; markdown, with a table</figcaption></figure>
+      <figure class="cut"><img src="artifacts/chips.png" loading="lazy" alt="A thread message with two artifact chips, a page and an image, each with its icon, title and kind"><figcaption><b>Chips</b> &middot; attached to a message</figcaption></figure>
+      <figure class="cut"><img src="artifacts/cyberpunk.png" loading="lazy" alt="The same markdown artifact viewer in the Cyberpunk theme: neon pink and purple in place of the default colours"><figcaption><b>Cyberpunk</b> &middot; the viewer in theme colours</figcaption></figure>
+    </div>
+  </section>
+
   <section id="hiring">
     <h2>Hiring and helper trees</h2>
     <p class="note" style="margin-top:0">Agents start helpers, and helpers start their own. A desk's Hire and Talk switches cover every agent below it, and a helper can be narrowed but never widened. Each tree has one hire budget, so a card can say "7 of 6 helpers, 1 over". In Settings, Default Hire and Default Talk set the switches on a new card, the Helper limit caps what any card may allow, and New cards allow sets how many helpers a new card starts with.</p>
     <div class="strip wide">
+      <figure class="cut"><img src="team-menu.png" loading="lazy" alt="The Team menu on the rail: + Hire and Standup"><figcaption><b>Team menu</b> &middot; + Hire and Standup</figcaption></figure>
       <figure class="cut"><img src="agent-graph/desk-card.png" loading="lazy" alt="A desk card with its budget line: 7 of 6 helpers, 1 over"><figcaption><b>Desk card</b> &middot; one budget per tree</figcaption></figure>
       <figure class="cut"><img src="agent-graph/helper-window.png" loading="lazy" alt="A helper window: its status, the switches it inherited from its desk, and its own helpers as a tree"><figcaption><b>Helper window</b> &middot; switches inherited from its desk</figcaption></figure>
     </div>
@@ -266,6 +284,9 @@
   <section id="schedules">
     <h2>Schedules</h2>
     <p class="note" style="margin-top:0">The clock key in the header sends a prompt to a desk at set times: every N minutes, hourly, daily, weekdays, weekly, or a cron line. A busy desk gets the prompt once it is idle, and a newer run replaces one still waiting. Schedules run only while Herdr shows the office, and missed runs are not caught up.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="schedules.png" loading="lazy" alt="The Schedules dialog: three schedules (weekdays at 9:00, every 30 minutes, daily at 8:30), each with its prompt, on/off switch and Run now"><figcaption><b>Schedules</b> &middot; the clock key</figcaption></figure>
+    </div>
   </section>
 
   <section id="settings">
@@ -275,15 +296,21 @@
       <div class="cut feature"><h3>Answers</h3><p>Answer for me types the card's answers into the agent. It is off by default.</p></div>
       <div class="cut feature"><h3>Hiring</h3><p>Helper limit, New cards allow, Default Hire, Default Talk and End extra helpers.</p></div>
       <div class="cut feature"><h3>Agents</h3><p>Office MCP for new hires, and Kiro Set up or Remove.</p></div>
-      <div class="cut feature"><h3>Folders</h3><p>The default start folder for new hires on this computer.</p></div>
+      <div class="cut feature"><h3>Folders</h3><p>The default start folder for new hires on this computer, and the Artifacts folder new artifacts are stored in.</p></div>
       <div class="cut feature"><h3>Updates</h3><p>The daily release check, and an Update button when a newer release is out.</p></div>
+    </div>
+    <div class="strip wide" style="margin-top:14px">
+      <figure class="cut"><img src="settings.png" loading="lazy" alt="Settings: Answers, Hiring, Agents (Office MCP for new hires), Folders (Default start folder and Artifacts folder), and Updates (Check for updates)"><figcaption><b>Settings</b> &middot; the gear in the header</figcaption></figure>
     </div>
   </section>
 
   <section id="tools">
     <h2>Office tools for agents</h2>
-    <p class="note" style="margin-top:0">The office MCP server gives an agent typed tools instead of a shell: <code>thread_list</code>, <code>thread_show</code>, <code>thread_new</code>, <code>thread_say</code>, <code>thread_rename</code> and <code>thread_owner</code> for Threads. <code>office_me</code> tells it its own Hire, helper limit, tree budget left and Talk. <code>helper_hire</code>, <code>helper_list</code> and <code>helper_done</code> start, list and end its own helpers under the same rules as its card. The tools check names, kinds and length before anything is posted. The server works on this computer only, and writes nothing into your projects.</p>
-    <p class="note">For Kiro, press Set up on the Hire screen once. It shows and runs the command for you, and Settings then reads "Kiro set up" with a Remove button. For Claude Code, Office MCP for new hires is on by default, so a Claude hire starts with the server and its tools allowed.</p>
+    <p class="note" style="margin-top:0">The office MCP server gives an agent typed tools instead of a shell: <code>thread_list</code>, <code>thread_show</code>, <code>thread_new</code>, <code>thread_say</code>, <code>thread_rename</code> and <code>thread_owner</code> for Threads; <code>artifact_put</code>, <code>artifact_list</code>, <code>artifact_get</code>, <code>artifact_share</code>, <code>artifact_attach</code> and <code>artifact_delete</code> for <a href="#artifacts">Artifacts</a>. <code>office_me</code> tells it its own Hire, helper limit, tree budget left and Talk. <code>helper_hire</code>, <code>helper_list</code> and <code>helper_done</code> start, list and end its own helpers under the same rules as its card; with <code>team: true</code>, a helper runs a team thread of its own and posts one summary up. The tools check names, kinds and length before anything is posted. The server runs on the agent's own machine, including another one you hire a space on, and writes nothing into your projects.</p>
+    <p class="note">For Kiro, press Set up on the Hire screen once. It shows and runs the command for you, and Settings then reads "Kiro set up" with a Remove button. Claude Code and Pi hires get the server by default.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="office-tools.png" loading="lazy" alt="A team thread: the lead's note, then a helper's result marked done, with the lead shown working below"><figcaption><b>Team thread</b> &middot; team: true</figcaption></figure>
+    </div>
   </section>
 
   <section id="frames">
@@ -329,6 +356,9 @@ git pull
 scripts/install.sh --reload</pre>
     </div>
     <p class="note">Or let the office do it. When a newer release is out, the gear in the header gets a small dot, and Settings &rarr; Updates shows the new version with an Update button. It runs the two commands above only when your checkout is a clean <code>main</code> that can fast-forward. Otherwise it says why and what to run by hand. <code>--reload</code> loads the new code in the open window, and your terminals keep running. Your settings, themes and schedules live outside the checkout, so an update does not touch them.</p>
+    <div class="strip wide">
+      <figure class="cut"><img src="update-dialog.png" loading="lazy" alt="The Update dialog: new commits on origin/main, the git pull and install.sh --reload commands it runs, and Cancel/Update"><figcaption><b>Update dialog</b> &middot; the commands it runs</figcaption></figure>
+    </div>
   </section>
 
   <section id="privacy">
@@ -341,6 +371,7 @@ scripts/install.sh --reload</pre>
     <div class="links">
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout"><b>GitHub repository</b><span>Source, issues and pull requests</span></a>
       <a class="cut" data-release href="https://github.com/michaellandi/herdr-office-layout/releases/latest"><b>Release <span data-version>latest</span></b><span>What is new in this version</span></a>
+      <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/CHANGELOG.md"><b>Changelog</b><span>Every release, oldest to newest</span></a>
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout#readme"><b>README</b><span>What it does, install, settings and privacy</span></a>
       <a class="cut" href="https://github.com/michaellandi/herdr-office-layout/blob/main/docs/details.md"><b>The details</b><span>The full reference, in the README's order</span></a>
       <a class="cut" href="https://herdr.dev/layouts/michaellandi/herdr-office-layout/"><b>Herdr gallery</b><span>This layout on herdr.dev</span></a>

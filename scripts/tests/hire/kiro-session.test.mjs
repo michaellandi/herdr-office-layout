@@ -222,7 +222,7 @@ test("kiroOf finds Kiro typed at a prompt behind a wrapper; startedMs reads ps",
   assert.equal(K.kiroOf({ state: "finished", argv: ["kiro-cli"] }), null);
   assert.equal(K.kiroOf({ state: "live", argv: ["zsh"], foreground: { argv: ["zsh"] } }), null);
   assert.deepEqual(K.kiroOf({ state: "live", argv: ["kiro-cli", "chat"], cwd: "/a", pid: 5 }), { argv: ["kiro-cli", "chat"], cwd: "/a", pid: 5, byHand: false });
-  const byHand = K.kiroOf({ state: "live", argv: ["/bin/zsh", "-l"], cwd: "/a", foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: "/b", pid: 9 } });
+  const byHand = K.kiroOf({ state: "live", argv: ["/bin/zsh", "-l"], cwd: "/a", foreground: { argv: ["sandbox-run", "--client", "kiro-cli", "chat"], cwd: "/b", pid: 9 } });
   assert.deepEqual(byHand, { argv: ["kiro-cli", "chat"], cwd: "/b", pid: 9, byHand: true });
   const t = K.startedMs(process.pid);
   assert.ok(t && Math.abs(t - (Date.now() - process.uptime() * 1000)) < 5000, "this process's start, near enough");
@@ -237,10 +237,10 @@ test("claimSession: a hand-started Kiro in a busy folder is told apart by its pr
   addSession(w, { sessionId: "sess_eeeeeeee-0000-4000-8000-000000000099", cwd: w.folder, title: "New Session", updatedAt: new Date(Date.now() + 2000).toISOString() });
   // The shell has been open for days; the Kiro in it (this test's own process) just started.
   process.env.FAKE_HC_TERMINALS = JSON.stringify({
-    t5: { agent: "toolbox-exec", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", pid: 1 },
+    t5: { agent: "shell", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", pid: 1 },
   });
   const terms = JSON.parse(process.env.FAKE_HC_TERMINALS);
-  terms.t5.foreground = { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: process.pid };
+  terms.t5.foreground = { argv: ["sandbox-run", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: process.pid };
   process.env.FAKE_HC_TERMINALS = JSON.stringify(terms);
   const got = K.claimSession("t5", w.root);
   assert.equal(got.id, "sess_eeeeeeee-0000-4000-8000-000000000099");
@@ -258,7 +258,7 @@ test("six live session-less Kiro terminals in one folder, started at different t
   for (let i = 1; i <= 6; i += 1) {
     const start = t0 + i * 60000;
     starts[1000 + i] = start;
-    terms[`t${i}`] = { agent: "toolbox-exec", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: 1000 + i } };
+    terms[`t${i}`] = { agent: "shell", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", foreground: { argv: ["sandbox-run", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: 1000 + i } };
     // Its session, written 3 seconds after it started.
     addSession(w, { sessionId: `sess_aaaaaaaa-0000-4000-8000-00000000000${i}`, cwd: w.folder, title: "New Session", updatedAt: new Date(start + 3000).toISOString() });
   }
@@ -296,7 +296,7 @@ test("herdr-core's own record names the session first, and a session another ter
   const w = world();
   const rec = (argv, state = "live") => ({ state, resume: { token: "never-read", words: { 1: { record: { argv } } } } });
   writeFileSync(`${w.box.dir}/core.json`, JSON.stringify({ terminals: {
-    1: { address: "t1", ...rec(["aim", "sandbox", "--client", "kiro-cli", "chat", "--agent-engine=v3", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000001"]) },
+    1: { address: "t1", ...rec(["sandbox-run", "--client", "kiro-cli", "chat", "--agent-engine=v3", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000001"]) },
     2: { address: "t2", ...rec(["kiro-cli", "chat", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000002"]) },
     3: { address: "t3", ...rec(["kiro-cli", "chat", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000003"], "finished") },
   } }));

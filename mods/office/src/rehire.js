@@ -68,8 +68,8 @@ export function programArgv(argv) {
   return a;
 }
 
-// A Kiro started through a wrapper (a sandbox such as `aim sandbox --client
-// kiro-cli chat …`, or a shell function doing that): the argv from kiro-cli on,
+// A Kiro started through a wrapper (a sandbox launcher such as `sandbox-run
+// --client kiro-cli chat …`, or a shell function doing that): the argv from kiro-cli on,
 // which is what resumes it; anything else as given.
 const KIRO_WORDS = new Set(["kiro-cli", "kiro"]);
 export function fromKiro(argv) {

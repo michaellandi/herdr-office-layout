@@ -307,7 +307,7 @@ test("the list knows when it began, and the empty tab says so", () => {
 });
 
 test("a Kiro typed at a prompt, behind a wrapper: its own argv from the foreground", () => {
-  const term = { argv: ["/bin/zsh", "-l"], foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat", "--trust-workspace"] } };
+  const term = { argv: ["/bin/zsh", "-l"], foreground: { argv: ["sandbox-run", "--client", "kiro-cli", "chat", "--trust-workspace"] } };
   assert.deepEqual(R.fromKiro(term.foreground.argv), ["kiro-cli", "chat", "--trust-workspace"]);
   assert.deepEqual(R.fromKiro(["kiro-cli"]), ["kiro-cli"]);
   assert.deepEqual(R.fromKiro(null), []);
@@ -338,12 +338,12 @@ test("an agent that quit to its shell: a quit entry, resumable in that shell or 
   assert.equal(R.rowState(bare, { now }).action, "fresh");
 });
 
-test("the entry Mike had (argv a login shell, no session) is listed and offers Hire fresh", () => {
+test("an entry whose argv is a login shell and has no session is listed and offers Hire fresh", () => {
   const now = 10 * DAY;
-  const e = { address: "t2v", name: "Ede", agent: "kiro", argv: ["/bin/zsh", "-l"], cwd: "/home/you/brain", space: "sp1", spaceName: "work", tab: "tb", tabName: "managed-crew", session: null, id: "|t2v|1", finished: now - 60000, reason: "quit", why: "quit", helpers: [] };
+  const e = { address: "t25", name: "Ede", agent: "kiro", argv: ["/bin/zsh", "-l"], cwd: "/home/you/brain", space: "sp1", spaceName: "work", tab: "tb", tabName: "notes", session: null, id: "|t25|1", finished: now - 60000, reason: "quit", why: "quit", helpers: [] };
   const s = R.addEntry({ machines: {} }, e, now);
   assert.equal(R.entriesFor(s, { space: "sp1" }).length, 1);
-  assert.deepEqual(R.entriesFor(s, { space: "other", all: true }).map((x) => x.address), ["t2v"]);
+  assert.deepEqual(R.entriesFor(s, { space: "other", all: true }).map((x) => x.address), ["t25"]);
   assert.equal(R.teamCountText(R.closedCounts(s), "other"), "1 in other spaces");
   const st = R.rowState(e, { now });
   assert.equal(st.action, "fresh");

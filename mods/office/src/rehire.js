@@ -232,7 +232,9 @@ export function closedEntry(rec, fin, why) {
 
 const clean = (e) => e && typeof e === "object" && typeof e.id === "string" && typeof e.address === "string" && Number.isFinite(e.finished);
 
-// The stored value as { machines: { "": [...], studio: [...] } }, junk dropped.
+// The stored value as { since, machines: { "": [...], studio: [...] } }, junk
+// dropped. `since` is when this office first kept the list: nothing closed
+// before it is known.
 export function cleanStore(value) {
   const machines = {};
   const m = value && typeof value === "object" && value.machines && typeof value.machines === "object" ? value.machines : {};
@@ -241,7 +243,8 @@ export function cleanStore(value) {
     const kept = list.filter(clean);
     if (kept.length) machines[name] = kept;
   }
-  return { machines };
+  const since = Number.isFinite(value?.since) ? value.since : null;
+  return since === null ? { machines } : { since, machines };
 }
 
 const keyOf = (machine) => machine || "";
@@ -254,7 +257,13 @@ export function pruneStore(store, now) {
     const kept = list.filter((e) => now - e.finished <= KEEP_DAYS * DAY_MS).sort((a, b) => b.finished - a.finished).slice(0, KEEP_MAX);
     if (kept.length) out[name] = kept;
   }
-  return { machines: out };
+  return s.since === undefined ? { machines: out } : { since: s.since, machines: out };
+}
+
+// A store that knows when it began: the given one, or one starting `now`.
+export function withSince(store, now) {
+  const s = cleanStore(store);
+  return Number.isFinite(s.since) ? s : { ...s, since: now };
 }
 
 export function addEntry(store, entry, now) {
@@ -325,12 +334,30 @@ export function closedCounts(store) {
   return { total, bySpace };
 }
 
-// The Team ▾ row: "3 closed", or the other spaces' count when this one has none.
+// The Team ▾ row: "3 closed", the other spaces' count when this one has none,
+// or "none closed" (the row always shows, so Re-hire can be found).
 export function teamCountText(counts, space) {
   const here = (counts?.bySpace || {})[space] || 0;
   const total = counts?.total || 0;
   if (here) return `${here} closed`;
-  return total ? `${total} in other spaces` : "";
+  return total ? `${total} in other spaces` : "none closed";
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// When the list began, for the empty Closed tab: "today at 18:42", "Dec 30 at 18:42".
+export function sinceText(ms, now) {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  const n = new Date(now);
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return day ? `today at ${hm}` : `${MONTHS[d.getMonth()]} ${d.getDate()} at ${hm}`;
+}
+
+// What the empty Closed tab says lands there, and since when.
+export function emptyClosedText(since, now) {
+  const when = sinceText(since, now);
+  return `Nothing closed yet. An agent lands here when its tab is closed, when it quits or crashes, or when Herdr stops it, and stays 30 days. Helpers the office ended itself are not kept.${when ? ` The list starts from when this version began running (${when}).` : ""}`;
 }
 
 // The sessions live right now, from the live terminals: session value -> address.

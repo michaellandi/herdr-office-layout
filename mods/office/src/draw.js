@@ -22,7 +22,7 @@ import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
-import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText } from "./rehire.js";
+import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText, emptyClosedText } from "./rehire.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
@@ -443,8 +443,8 @@ export function drawTeam(view) {
   return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
     .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()))
-    .when(!!teamCountText(shared(CLOSED_DOC), active?.id || null), (el) => el.child(row("team-rehire", `Re-hire · ${teamCountText(shared(CLOSED_DOC), active?.id || null)}`,
-      "Bring an agent back in its conversation", C.ink, () => view.teamRehire(active?.id || null))));
+    .child(((count) => row("team-rehire", `Re-hire · ${count}`, "Bring an agent back in its conversation",
+      count === "none closed" ? C.dim : C.ink, () => view.teamRehire(active?.id || null)))(teamCountText(shared(CLOSED_DOC), active?.id || null)));
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
@@ -3173,7 +3173,7 @@ function drawClosed(view, space) {
     list.child(closedRow(view, e, rowState(e, ctx)));
   }
   const empty = div().pt(16).text_size(ts("sm")).text_color(C.dim)
-    .child(total ? `Nothing closed in ${space?.name || "this space"}. All spaces shows the other ${total}.` : "No closed agents. An agent whose tab is closed, that quits or that Herdr stops shows here for 30 days.");
+    .child(total ? `Nothing closed in ${space?.name || "this space"}. All spaces shows the other ${total}.` : emptyClosedText(data.since, Date.now()));
   return v_flex().flex_1().min_h(0).gap(4)
     .child(bar)
     .when(!!data.note, (el) => el.child(div().px(10).py(6).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(String(data.note))))

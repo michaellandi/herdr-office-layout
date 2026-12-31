@@ -201,8 +201,8 @@ test("entriesFor: this space, or every space with this one first", () => {
 test("teamCountText", () => {
   assert.equal(R.teamCountText({ total: 3, bySpace: { a: 2 } }, "a"), "2 closed");
   assert.equal(R.teamCountText({ total: 3, bySpace: { a: 2 } }, "b"), "3 in other spaces");
-  assert.equal(R.teamCountText({ total: 0, bySpace: {} }, "b"), "");
-  assert.equal(R.teamCountText(null, "b"), "");
+  assert.equal(R.teamCountText({ total: 0, bySpace: {} }, "b"), "none closed");
+  assert.equal(R.teamCountText(null, "b"), "none closed");
 });
 
 test("liveSessions maps each live session to its terminal", () => {
@@ -286,4 +286,22 @@ test("programArgv unwraps the login shell Herdr starts a tab's program with", ()
   assert.deepEqual(R.sessionOf({ argv: [...tab.slice(0, 4), "kiro-cli", "chat", "--resume-id", KS] }), { agent: "kiro", id: KS });
   assert.deepEqual(R.resumeArgv(tab, { agent: "kiro", id: KS }), ["kiro-cli", "chat", "--trust-workspace", "--resume-id", KS]);
   assert.equal(R.deskRecord(person, { ...deskTerm, argv: tab }).agent, "kiro");
+});
+
+test("the list knows when it began, and the empty tab says so", () => {
+  const t0 = new Date(2026, 11, 30, 18, 42).getTime();
+  assert.equal(R.withSince(null, t0).since, t0);
+  assert.equal(R.withSince({ since: 5, machines: {} }, t0).since, 5, "kept once set");
+  assert.equal(R.cleanStore({ since: "x", machines: {} }).since, undefined);
+  assert.equal(R.pruneStore({ since: 7, machines: {} }, t0).since, 7);
+  assert.equal(R.addEntry({ since: 7, machines: {} }, R.closedEntry(rec("t1"), fin(t0), { code: "tab", text: "t" }), t0).since, 7);
+  assert.equal(R.forgetEntry({ since: 7, machines: {} }, "x").since, 7);
+  assert.equal(R.sinceText(t0, t0 + 3600000), "today at 18:42");
+  assert.equal(R.sinceText(t0, t0 + 3 * DAY), "Dec 30 at 18:42");
+  assert.equal(R.sinceText(null, t0), null);
+  const text = R.emptyClosedText(t0, t0 + 60000);
+  assert.match(text, /tab is closed, when it quits or crashes, or when Herdr stops it/);
+  assert.match(text, /Helpers the office ended itself are not kept/);
+  assert.match(text, /starts from when this version began running \(today at 18:42\)/);
+  assert.doesNotMatch(R.emptyClosedText(null, t0), /began running/);
 });

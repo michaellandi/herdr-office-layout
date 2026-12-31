@@ -34,7 +34,7 @@ import { briefText, briefAction } from "./src/brief.js";
 import { MCP_DOC, mcpOn } from "./src/mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./src/update.js";
 import { hirePlan, agentFor, launchable } from "./src/hire.js";
-import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv } from "./src/rehire.js";
+import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./src/steering.js";
@@ -77,8 +77,7 @@ const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
-const TEAM_H = 126;
-// With the Re-hire row, when there are closed agents.
+// + Hire, Standup and Re-hire (always shown, so it can be found).
 const TEAM_H_REHIRE = 174;
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const ARTIFACTS_SIZE_STORE = "office.artifactsSize.v1";
@@ -2250,7 +2249,7 @@ export default class Office extends View {
   }
 
   openTeam() {
-    const height = Math.round(((shared(CLOSED_DOC) || {}).total ? TEAM_H_REHIRE : TEAM_H) * K);
+    const height = Math.round(TEAM_H_REHIRE * K);
     let room = null;
     try { room = window.viewport_size().height; } catch { room = null; }
     const at = dropdownAt(this.teamAnchor, height, room) || "pointer";
@@ -2854,12 +2853,17 @@ export default class Office extends View {
   // the newest 200 of all of them are shared (office.closed) for the Closed
   // tab, with the counts Team ▾ shows (office.closedCount).
   closedStore() {
-    if (!this.closed) this.closed = pruneStore(readJson(CLOSED_STORE), Date.now());
+    if (!this.closed) {
+      const saved = readJson(CLOSED_STORE);
+      this.closed = withSince(pruneStore(saved, Date.now()), Date.now());
+      // The first run of this version: the list starts now (the Closed tab says so).
+      if (!saved || !Number.isFinite(saved.since)) writeJson(CLOSED_STORE, this.closed);
+    }
     return this.closed;
   }
 
   saveClosed(store) {
-    this.closed = cleanStore(store);
+    this.closed = withSince(store, (this.closed && this.closed.since) || Date.now());
     writeJson(CLOSED_STORE, this.closed);
     this.publishClosed();
   }
@@ -2868,7 +2872,7 @@ export default class Office extends View {
     const store = this.closedStore();
     const list = Object.values(store.machines).flat().sort((a, b) => b.finished - a.finished).slice(0, 200);
     const busy = (this.rehiring || []).map((j) => j.id);
-    setShared("office.closed", { list, busy, note: this.rehireNote || null });
+    setShared("office.closed", { list, busy, note: this.rehireNote || null, since: store.since ?? null });
     setShared(CLOSED_DOC, { ...closedCounts(store), at: Date.now() });
   }
 

@@ -12,7 +12,7 @@ import {
 } from "herdr";
 import { openCommand } from "./src/links.js";
 import { shownThread } from "./src/pick.js";
-import { dropdownAt } from "./src/dropdown.js";
+import { dropdownAt, menuHeight, fitSize } from "./src/dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
@@ -78,7 +78,21 @@ const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
 // + Hire, Standup and Re-hire (always shown, so it can be found).
-const TEAM_H_REHIRE = 174;
+const TEAM_ROWS = 3;
+// Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
+// on (Herdr can't resize an open dialog), fitted to the window.
+const HIRE_W = 640;
+const HIRE_H = 640;
+
+// The app's zoom (settings().zoom), 1 when unknown.
+function appZoom() {
+  try {
+    const z = Number(settings()?.zoom);
+    return Number.isFinite(z) && z > 0.3 && z < 4 ? z : 1;
+  } catch {
+    return 1;
+  }
+}
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const ARTIFACTS_SIZE_STORE = "office.artifactsSize.v1";
 const GRANT_STORE = "office.grants.v1";
@@ -1533,12 +1547,15 @@ export default class Office extends View {
   // Hire, on its New tab (+ Hire) or its Closed tab (Re-hire), which needs the room for its rows.
   openHire(space, tab = "new") {
     const closed = tab === "closed";
+    let room = null;
+    try { room = window.viewport_size(); } catch { room = null; }
+    const z = appZoom();
     openOverlay({
       mod: "office",
       props: { role: "hire", space: space || null, tab: closed ? "closed" : "new" },
       kind: "dialog",
-      width: closed ? 640 : 420,
-      height: closed ? 640 : 600,
+      width: fitSize(HIRE_W, room ? room.width / z : null),
+      height: fitSize(HIRE_H, room ? room.height / z : null),
       frame: "none",
     });
   }
@@ -1550,8 +1567,8 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  toggleClosedAll(cx) {
-    this.closedAll = !this.closedAll;
+  setClosedAll(on, cx) {
+    this.closedAll = !!on;
     if (cx) cx.notify();
   }
 
@@ -2248,12 +2265,13 @@ export default class Office extends View {
     this.teamAnchor = pos && local ? { x: pos.x - local.x, y: pos.y - local.y, h: 24 * K } : null;
   }
 
+  // No height: the popup is as big as its three rows, in any theme and at any
+  // zoom. menuHeight is only the estimate that decides below or above.
   openTeam() {
-    const height = Math.round(TEAM_H_REHIRE * K);
     let room = null;
     try { room = window.viewport_size().height; } catch { room = null; }
-    const at = dropdownAt(this.teamAnchor, height, room) || "pointer";
-    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 250, height, frame: "none", at });
+    const at = dropdownAt(this.teamAnchor, menuHeight(TEAM_ROWS, K, appZoom()), room) || "pointer";
+    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 290, frame: "none", at });
   }
 
   teamHire(space) {

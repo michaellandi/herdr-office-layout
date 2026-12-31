@@ -21,3 +21,24 @@ export function dropdownAt(anchor, height, room, gap = GAP) {
   const y = fits || above < 0 ? below : above;
   return { x, y: Math.round(y) };
 }
+
+// The Team menu's height in window pixels, for where it opens: the popup
+// itself is as big as its content (openTeam gives no height), so a theme's
+// font or the app's zoom can never cut a row off. Each row is a label (sm)
+// over a hint (xs) at the type scale's line height, padded by the office's
+// zoom `k`; the whole menu grows with the app's `zoom`.
+export const LINE = 1.6;
+export function menuHeight(rows, k = 1, zoom = 1, sm = 13, xs = 11) {
+  const n = Math.max(1, Math.round(rows) || 1);
+  const pad = k * (6 * 2 + 2 * (n - 1) + n * (5 * 2 + 1));
+  const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.ceil((pad + n * (sm + xs) * LINE + 2) * z);
+}
+
+// A dialog's width or height: what it wants, but no more than the window has
+// room for (a margin each side), and never under `least`. `room` is in the
+// dialog's own (zoomed) points; unknown room leaves `want` as it is.
+export function fitSize(want, room, margin = 24, least = 280) {
+  if (!Number.isFinite(room) || room <= 0) return want;
+  return Math.max(Math.min(want, least), Math.min(want, Math.floor(room - 2 * margin)));
+}

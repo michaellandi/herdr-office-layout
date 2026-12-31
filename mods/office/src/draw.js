@@ -438,8 +438,8 @@ export function drawTeam(view) {
   const row = (id, label, hint, color, action) => stop(v_flex().id(id).px(10).py(5).gap(1).rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
     .on_click(() => action())
-    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).child(label))
-    .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)));
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).whitespace_nowrap().child(label))
+    .child(div().text_size(ts("xs")).text_color(C.dim).whitespace_nowrap().child(hint)));
   return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
     .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()))
@@ -3149,8 +3149,10 @@ function drawClosed(view, space) {
   const data = shared("office.closed") || {};
   const store = { machines: { all: Array.isArray(data.list) ? data.list : [] } };
   const here = space?.id || null;
-  const rows = entriesFor(store, { space: here, all: !!view.closedAll });
   const total = store.machines.all.length;
+  // Until the toggle is used: this space, or every space when this one has none.
+  const all = view.closedAll ?? (total > 0 && !entriesFor(store, { space: here }).length);
+  const rows = entriesFor(store, { space: here, all });
   const ready = new Set((machinesNow() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
   const offline = new Set(store.machines.all.map((e) => e.machine).filter((m) => m && !ready.has(m)));
   const ctx = { now: Date.now(), live: liveSessions(terminals()), offline, busy: new Set(Array.isArray(data.busy) ? data.busy : []), folders: new Map(store.machines.all.filter((e) => e.folderGone).map((e) => [`${e.machine || ""}\n${e.cwd}`, "missing"])) };
@@ -3159,13 +3161,13 @@ function drawClosed(view, space) {
     .on_click((_e, cx) => action(cx)).child(label));
   const bar = h_flex().items_center().gap(10).pt(4)
     .child(h_flex().rounded(6).border(1).border_color(C.line).overflow_hidden()
-      .child(toggle("closed-here", truncate(space?.name || "this space", 18), !view.closedAll, (cx) => { if (view.closedAll) view.toggleClosedAll(cx); }))
-      .child(toggle("closed-all", `All spaces · ${total}`, !!view.closedAll, (cx) => { if (!view.closedAll) view.toggleClosedAll(cx); })))
+      .child(toggle("closed-here", truncate(space?.name || "this space", 18), !all, (cx) => view.setClosedAll(false, cx)))
+      .child(toggle("closed-all", `All spaces · ${total}`, all, (cx) => view.setClosedAll(true, cx))))
     .child(div().text_size(ts("xs")).text_color(C.dim).child("Kept 30 days"));
   const list = v_flex().gap(2);
   let group = null;
   for (const e of rows) {
-    const g = view.closedAll ? `${e.spaceName || "no space"}${e.machine ? ` · on ${e.machine}` : ""}` : null;
+    const g = all ? `${e.spaceName || "no space"}${e.machine ? ` · on ${e.machine}` : ""}` : null;
     if (g && g !== group) {
       group = g;
       list.child(div().pt(8).pb(2).px(4).text_size(ts("xs")).font_weight(700).text_color(C.faint).child(g.toUpperCase()));

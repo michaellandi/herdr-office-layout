@@ -489,7 +489,7 @@ The animation in the README is recorded from the demo floor by `scripts/record-d
 
 ## Screenshots still to take
 
-The docs' images come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with made-up names only. Images the docs would use and that do not exist yet. Both need a real click (the mention dropdown and the new-thread form only open from a pointer event) and are left for Mike to take by hand.
+The docs' images come from the demo floor in a separate Herdr home (`scripts/record-demo.mjs` shows how), with made-up names only. Images the docs would use and that do not exist yet. Both need a real click (the mention dropdown and the new-thread form only open from a pointer event) and are left for the owner to take by hand.
 
 1. `docs/threads/mentions.png`, Dark: the reply box with `@` typed and the mention list open.
 2. `docs/threads/new-thread.png`, Dark: the **+** form filled in (topic, a "with" mention, a first message).

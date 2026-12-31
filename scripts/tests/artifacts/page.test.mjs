@@ -20,7 +20,7 @@ const dashboard = `<!doctype html><html><head><title>Load dashboard</title><styl
 describe("what is a page", () => {
   test("a version named .html or .htm, with mime text/html, or code in HTML; an entry by its title", () => {
     const art = (kind, title = "Dashboard") => ({ id: "ar-pg1", kind, title });
-    assert.equal(U.isPage(art("file"), { name: "dash.html" }), true, "stored as a file (the dashboard Mike opened)");
+    assert.equal(U.isPage(art("file"), { name: "dash.html" }), true, "stored as a file (a dashboard the owner opened)");
     assert.equal(U.isPage(art("code"), { name: "dash.HTM" }), true);
     assert.equal(U.isPage(art("text"), { name: "snap", mime: "text/html; charset=utf-8" }), true);
     assert.equal(U.isPage(art("code"), { name: "x", lang: "HTML" }), true);

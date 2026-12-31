@@ -1810,12 +1810,18 @@ export default class Office extends View {
     if (id && !space) return this.closeHire();
     const machine = space ? space.machine ?? null : null;
     const typed = String(this.startFolderInput?.value() || "");
+    const artTyped = String(this.artFolderInput?.value() || "");
+    // Settings' Artifacts folder form has only that box: the start folders are left as they are.
+    const artOnly = this.settingsKind === "artifacts";
     this.settingsBusy = true;
     cx.spawn(async (cx2) => {
       try {
-        const got = await this.checkStartFolder(typed, machine);
-        if (got.error) {
-          this.settingsNote = got.error;
+        // Each folder is checked where it is, on the space's machine; nothing is saved while either is refused.
+        const got = artOnly ? { empty: true } : await this.checkStartFolder(typed, machine);
+        const artGot = await this.checkStartFolder(artTyped, machine);
+        if (got.error || artGot.error) {
+          this.settingsNote = got.error || null;
+          this.artNote = artGot.error || null;
           return;
         }
         if (id && this.spaceNameInput) {

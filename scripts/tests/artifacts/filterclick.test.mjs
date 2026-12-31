@@ -4,7 +4,7 @@
 // called, and the list is drawn again from the state the click left. A view
 // redraws on the 250 ms timer (main.js) or on cx.notify, so both are checked.
 //
-// The bug this pins (v1.6.x, Mike): the pill lit up and the rows never
+// The bug this pins (v1.6.x): the pill lit up and the rows never
 // changed. The view keeps its pick in `art.filter`; listRows read `kind`, so
 // it always got All. Every name is invented.
 import { test } from "node:test";

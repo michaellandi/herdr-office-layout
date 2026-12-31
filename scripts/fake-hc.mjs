@@ -6,7 +6,7 @@
 // is the files in FAKE_HC_DIR, so a spawned call and an in-process one see the same core.
 // FAKE_HC_DIR holds docs.json (name -> {value, version}) and sent.log (one JSON
 // line per `hc send`); FAKE_HC_TERMINALS is JSON: { "t1": { "name": "alice", "parent": "t9", "labels": {...}, "created": 1, "where": "space / tab" }, ... }.
-// Understands `connect` (doc.get, doc.set with the version check), `ls --json`, `get <t> --json`, `label`,
+// Understands `connect` (doc.get, doc.set with the version check), `ls [--all] --json`, `get <t> --json`, `label`,
 // `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `--version` and `send`.
 // FAKE_HC_MACHINES (a JSON list) are the other machines: `machine ls`, and documents with `on` (kept as "MACHINE:name").
 // `exec [--on M] ... -- ARGV` and `file read [--on M] [--offset N] PATH` run here (a "machine" shares this
@@ -15,7 +15,7 @@
 // FAKE_HC_READ_CAP bytes (8 MB) with "[hc] lines A-B of C" on stderr when it stops early or is given --offset,
 // exits 3 (not_found) for a missing file and 6 for a binary one.
 import { readFileSync, writeFileSync, appendFileSync, existsSync, realpathSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 class Exit {
@@ -92,13 +92,15 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
       }
       const [address, t] = hit;
       if (!live(t)) {
-        stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: t.state, exit_code: t.exit_code ?? null, screen: t.screen || "" }));
+        const fl = existsSync(`${dir}/labels.json`) ? JSON.parse(readFileSync(`${dir}/labels.json`, "utf8"))[address] || {} : {};
+        stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: t.state, exit_code: t.exit_code ?? null, screen: t.screen || "", argv: t.argv, cwd: t.cwd, labels: { ...(t.labels || {}), ...fl } }));
         quit(0);
       }
       const set = existsSync(`${dir}/labels.json`) ? JSON.parse(readFileSync(`${dir}/labels.json`, "utf8"))[address] || {} : {};
-      stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", status: t.status, agent: t.agent, cwd: t.cwd, foreground: t.argv ? { argv: t.argv } : undefined, created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
+      stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", status: t.status, agent: t.agent, cwd: t.cwd, argv: t.argv, title: t.title, foreground: t.argv ? { argv: t.argv } : undefined, created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
     } else if (cmd === "ls") {
-      stdoutLine(JSON.stringify({ terminals: Object.entries(terminals).filter(([, t]) => live(t)).map(([address, t]) => ({ address, name: t.name, parent: t.parent, state: "live", agent: t.agent, status: t.status, where: t.where || "space / tab" })) }));
+      const all = rest.includes("--all");
+      stdoutLine(JSON.stringify({ terminals: Object.entries(terminals).filter(([, t]) => all || live(t)).map(([address, t]) => ({ address, name: t.name, parent: t.parent, state: t.state || "live", agent: t.agent, cwd: t.cwd, status: t.status, where: t.where || "space / tab" })) }));
     } else if (cmd === "run") {
       // run --bg --name N --parent P [--cwd C] -- argv...: logged to runs.log, and a live idle terminal appears.
       const at = rest.indexOf("--");
@@ -111,9 +113,18 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
       // terminal is already finished, with that code and FAKE_HC_SCREEN as what it
       // printed, so a hire can refuse it instead of reporting a live helper.
       const died = env.FAKE_HC_EXIT !== undefined && env.FAKE_HC_EXIT !== "";
+      // FAKE_KIRO_SESSIONS: a Kiro started here makes its session a moment later, as
+      // kiro-cli does (one JSON line: id, cwd, the terminal that truly made it).
+      const runArgv = rest.slice(at + 1);
+      if (!died && env.FAKE_KIRO_SESSIONS && /(^|\/)kiro-cli$/.test(runArgv[0] || "")) {
+        const cwd = opt("--cwd") || process.cwd();
+        const delay = Number(env.FAKE_KIRO_DELAY_MS || 300) * (0.5 + Math.random());
+        const line = JSON.stringify({ sessionId: `sess_${Math.random().toString(16).slice(2, 10)}-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`, cwd, truth: address, title: "New Session", updatedAt: new Date().toISOString() });
+        spawn(process.execPath, ["-e", `setTimeout(() => require("fs").appendFileSync(process.argv[1], process.argv[2] + "\\n"), ${Math.round(delay)})`, env.FAKE_KIRO_SESSIONS, line], { detached: true, stdio: "ignore" }).unref();
+      }
       change(address, {
         name: opt("--name"), parent: opt("--parent"), labels: {}, created: Date.now(),
-        status: died ? undefined : "idle", state: died ? "finished" : "live", agent: rest[at + 1],
+        status: died ? undefined : "idle", state: died ? "finished" : "live", agent: rest[at + 1], argv: runArgv, cwd: opt("--cwd"),
         ...(died ? { exit_code: Number(env.FAKE_HC_EXIT), screen: env.FAKE_HC_SCREEN || "" } : {}),
       });
       stdoutLine(JSON.stringify({ address, name: opt("--name"), parent: opt("--parent"), state: died ? "finished" : "live" }));

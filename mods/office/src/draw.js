@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { shared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
+import { shared, props, layout, window as osWindow, openOverlay, home, appHome, machines as machinesNow } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { REMOTES_DOC, nodeNotice, cardToolsLine, copyUsable } from "./remote.js";
@@ -22,6 +22,7 @@ import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
+import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText } from "./rehire.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
@@ -441,7 +442,9 @@ export function drawTeam(view) {
     .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)));
   return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
-    .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()));
+    .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()))
+    .when(!!teamCountText(shared(CLOSED_DOC), active?.id || null), (el) => el.child(row("team-rehire", `Re-hire · ${teamCountText(shared(CLOSED_DOC), active?.id || null)}`,
+      "Bring an agent back in its conversation", C.ink, () => view.teamRehire(active?.id || null))));
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
@@ -3103,10 +3106,13 @@ export function drawHire(view) {
     .child(div().flex_1().child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
   // The agent first (what you will call it, then how to find it), then where
   // it goes, then what to start: one row of choices.
-  return v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
+  const head = v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
+    .child(hireTabs(view));
+  if (view.hireTab === "closed") return head.child(drawClosed(view, space));
+  return head
     .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}` : "New tab in the current space")
         .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC)))))
     .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
@@ -3121,6 +3127,116 @@ export function drawHire(view) {
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
       .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
+}
+
+// Hire's two tabs: New (start an agent) and Closed (re-hire one, rehire.js).
+function hireTabs(view) {
+  const closed = shared("office.closed");
+  const n = closed && Array.isArray(closed.list) ? closed.list.length : 0;
+  const tab = (id, label, on) => stop(div().id(`hire-tab-${id}`).px(10).py(5).cursor_pointer()
+    .border_b(2).border_color(on ? C.accent : "#00000000")
+    .text_size(ts("sm")).font_weight(700).text_color(on ? C.ink : C.dim).hover((s) => s.text_color(C.ink))
+    .on_click((_e, cx) => view.setHireTab(id, cx))
+    .child(label));
+  return h_flex().gap(4).border_b(1).border_color(C.line)
+    .child(tab("new", "New", view.hireTab !== "closed"))
+    .child(tab("closed", n ? `Closed · ${n}` : "Closed", view.hireTab === "closed"));
+}
+
+// The Closed tab: this space's closed agents, newest first (or every space's,
+// grouped, with their machine), each with what can be done about it.
+function drawClosed(view, space) {
+  const data = shared("office.closed") || {};
+  const store = { machines: { all: Array.isArray(data.list) ? data.list : [] } };
+  const here = space?.id || null;
+  const rows = entriesFor(store, { space: here, all: !!view.closedAll });
+  const total = store.machines.all.length;
+  const ready = new Set((machinesNow() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+  const offline = new Set(store.machines.all.map((e) => e.machine).filter((m) => m && !ready.has(m)));
+  const ctx = { now: Date.now(), live: liveSessions(terminals()), offline, busy: new Set(Array.isArray(data.busy) ? data.busy : []), folders: new Map(store.machines.all.filter((e) => e.folderGone).map((e) => [`${e.machine || ""}\n${e.cwd}`, "missing"])) };
+  const toggle = (id, label, on, action) => stop(div().id(id).px(8).h(22).flex().items_center().cursor_pointer()
+    .bg(on ? C.chip : "#00000000").text_size(ts("xs")).font_weight(600).text_color(on ? C.ink : C.dim)
+    .on_click((_e, cx) => action(cx)).child(label));
+  const bar = h_flex().items_center().gap(10).pt(4)
+    .child(h_flex().rounded(6).border(1).border_color(C.line).overflow_hidden()
+      .child(toggle("closed-here", truncate(space?.name || "this space", 18), !view.closedAll, (cx) => { if (view.closedAll) view.toggleClosedAll(cx); }))
+      .child(toggle("closed-all", `All spaces · ${total}`, !!view.closedAll, (cx) => { if (!view.closedAll) view.toggleClosedAll(cx); })))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("Kept 30 days"));
+  const list = v_flex().gap(2);
+  let group = null;
+  for (const e of rows) {
+    const g = view.closedAll ? `${e.spaceName || "no space"}${e.machine ? ` · on ${e.machine}` : ""}` : null;
+    if (g && g !== group) {
+      group = g;
+      list.child(div().pt(8).pb(2).px(4).text_size(ts("xs")).font_weight(700).text_color(C.faint).child(g.toUpperCase()));
+    }
+    list.child(closedRow(view, e, rowState(e, ctx)));
+  }
+  const empty = div().pt(16).text_size(ts("sm")).text_color(C.dim)
+    .child(total ? `Nothing closed in ${space?.name || "this space"}. All spaces shows the other ${total}.` : "No closed agents. An agent whose tab is closed, that quits or that Herdr stops shows here for 30 days.");
+  return v_flex().flex_1().min_h(0).gap(4)
+    .child(bar)
+    .when(!!data.note, (el) => el.child(div().px(10).py(6).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(String(data.note))))
+    .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(rows.length ? list : empty))
+    .child(div().pt(6).border_t(1).border_color(C.line).text_size(ts("xs")).text_color(C.dim)
+      .child("Agents closed outside the office: a tab closed, a quit, a crash, Herdr stopped. Helpers the office ended are not kept."));
+}
+
+const homeHere = () => {
+  try {
+    return home();
+  } catch {
+    return null;
+  }
+};
+
+function closedRow(view, e, st) {
+  const cast = castByIndex(Number.isInteger(e.cast) ? e.cast : castIndex(e.address));
+  const faded = st.action === "fresh" || st.action === "offline";
+  const can = resumableHelpers(e);
+  const skip = (view.closedSkip && view.closedSkip.get(e.id)) || new Set();
+  const picked = can.filter((h) => !skip.has(h.address)).length;
+  const key = (bid, text, go, action, off = false) => skinKey(div().id(bid).on_click((_e, cx) => { if (!off) action(cx); }), { go: go && !off, under: C.card, h: 26, px: 10 },
+    (sk) => [skinText(sk, text, "xs", 700)],
+    (el) => el.px(10).h(26).flex().items_center().rounded(6).bg(go && !off ? C.accent : C.chip).text_size(ts("xs")).font_weight(700)
+      .text_color(go && !off ? C.accentInk : off ? C.faint : C.ink).when(!off, (x) => x.cursor_pointer()).child(text));
+  const link = (bid, text, action) => stop(div().id(bid).text_size(ts("xs")).text_color(C.dim).cursor_pointer().hover((s) => s.text_color(C.ink))
+    .on_click((_e, cx) => action(cx)).child(text));
+  const acts = v_flex().flex_none().items_end().gap(4);
+  const sid = safeId(e.id);
+  if (st.action === "rehire") {
+    if (can.length) acts.child(key(`closed-go-${sid}`, picked ? `Re-hire with ${picked} helper${picked === 1 ? "" : "s"}` : "Re-hire alone", true, () => view.rehireClosed(e.id, !picked)));
+    else acts.child(key(`closed-go-${sid}`, st.moved ? "Re-hire in another folder" : "Re-hire", true, () => view.rehireClosed(e.id, true)));
+    if (can.length && picked) acts.child(key(`closed-alone-${sid}`, "Re-hire alone", false, () => view.rehireClosed(e.id, true)));
+  } else if (st.action === "goto") acts.child(key(`closed-goto-${sid}`, "Go to it", false, () => view.gotoClosed(st.address)));
+  else if (st.action === "fresh") acts.child(key(`closed-fresh-${sid}`, "Hire fresh in the same folder", false, () => view.freshClosed(e.id)));
+  else if (st.action === "offline") acts.child(key(`closed-off-${sid}`, "Re-hire", false, () => {}, true));
+  else acts.child(div().text_size(ts("xs")).text_color(C.dim).child("Re-hiring…"));
+  if (st.action !== "busy") acts.child(link(`closed-forget-${sid}`, "Forget", (cx) => view.forgetClosed(e.id, cx)));
+  const where = [e.spaceName, e.parent ? `helper of ${e.parentName || e.parent}` : e.tab ? e.tabName : null].filter(Boolean).join(" › ");
+  const helperChip = (h) => {
+    const ok = can.includes(h);
+    const on = ok && !skip.has(h.address);
+    return stop(h_flex().id(`closed-h-${sid}-${safeId(h.address)}`).gap(4).items_center().px(6).h(20).rounded(10).bg(C.chip).border(1).border_color(C.line)
+      .when(ok, (el) => el.cursor_pointer().on_click((_ev, cx) => view.toggleClosedHelper(e.id, h.address, cx)))
+      .child(div().text_size(ts("xs")).text_color(on ? C.good : C.faint).child(ok ? (on ? "☑" : "☐") : "–"))
+      .child(div().text_size(ts("xs")).text_color(ok ? C.soft : C.faint).child(truncate(h.name || h.address, 18)))
+      .when(!ok, (el) => el.tooltip("No session was recorded for it: hire it fresh")));
+  };
+  const main = v_flex().flex_1().min_w(0).gap(2)
+    .child(h_flex().gap(8).items_center().min_w(0)
+      .child(div().flex_none().text_size(ts("sm")).font_weight(700).child(truncate(e.name || cast.name, 24)))
+      .child(div().flex_none().px(6).rounded(5).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(truncate(e.agentName || e.agent || "agent", 16)))
+      .when(!!where, (el) => el.child(div().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(where))))
+    .child(div().text_size(ts("xs")).text_color(C.dim)
+      .child(`${agoText(e.finished, Date.now())} · ${e.why}${e.helpers && e.helpers.length ? ` · ${e.helpers.length} helper${e.helpers.length === 1 ? "" : "s"}` : ""}${e.cwd ? ` · ${truncate(tildePath(e.cwd, homeHere()), 40)}` : ""}`))
+    .when(!!st.why, (el) => el.child(div().text_size(ts("xs")).text_color(st.action === "fresh" && e.failed ? C.bad : statusOf("blocked").fg).child(st.why)))
+    .when(!!(e.helpers && e.helpers.length), (el) => el.child(h_flex().flex_wrap().gap(4).pt(4).children(e.helpers.map(helperChip))));
+  return h_flex().id(`closed-row-${sid}`).gap(10).items_start().px(8).py(8).rounded(8)
+    .hover((s) => s.bg(C.input))
+    .child(div().flex_none().w(36).h(42).when(faded, (el) => el.opacity(0.45)).child(image(art(`${cast.id}-sit`)).w(36).h(42)))
+    .child(main)
+    .child(acts);
 }
 
 // What a hire can start, as one row of choices (it wraps when there are many):

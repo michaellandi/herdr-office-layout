@@ -153,4 +153,16 @@ case $1 in
   *) if [ "${3:-}" = "--fork-session" ]; then report 5 "$@"; else report 2 "$@"; fi ;;
 esac
 
+# The office's record of the session (label office.session), so the agent
+# can be re-hired from Team > Re-hire after its tab is closed: Herdr keeps the
+# report above only while Claude runs. In the background, so Claude never
+# waits for it; nothing happens outside a Herdr terminal or without hc.
+if [ -n "${HC_TERMINAL_ID:-}" ]; then
+  hcbin=$(command -v hc 2>/dev/null || true)
+  [ -n "$hcbin" ] || { [ -x "$HOME/.local/bin/hc" ] && hcbin=$HOME/.local/bin/hc; }
+  if [ -n "$hcbin" ]; then
+    ("$hcbin" label "$HC_TERMINAL_ID" "office.session=claude:$id" >/dev/null 2>&1 &)
+  fi
+fi
+
 exec "$prog" "$@"

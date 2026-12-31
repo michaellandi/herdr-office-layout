@@ -169,6 +169,25 @@ test("no report goes to a pipe, even with a good token", () => {
   assert.equal(r.stdout, "");
 });
 
+test("in a Herdr terminal it labels the session for Re-hire (office.session), in the background", async () => {
+  const bin = `${box.dir}/hcbin`;
+  mkdirSync(bin, { recursive: true });
+  script(`${bin}/hc`, `printf '%s\\n' "$@" > "${box.dir}/hc-args.txt"`);
+  const r = run([stand], { env: { HC_TERMINAL_ID: "t7", PATH: `${bin}:${process.env.PATH}` } });
+  assert.equal(r.status, 0);
+  const id = seen()[1];
+  for (let i = 0; i < 50 && !existsSync(`${box.dir}/hc-args.txt`); i += 1) await new Promise((res) => setTimeout(res, 20));
+  assert.deepEqual(readFileSync(`${box.dir}/hc-args.txt`, "utf8").trim().split("\n"), ["label", "t7", `office.session=claude:${id}`]);
+  // Not in a Herdr terminal (no HC_TERMINAL_ID): nothing is labelled.
+  spawnSync("rm", ["-f", `${box.dir}/hc-args.txt`]);
+  run([stand], { env: { PATH: `${bin}:${process.env.PATH}` } });
+  await new Promise((res) => setTimeout(res, 150));
+  assert.equal(existsSync(`${box.dir}/hc-args.txt`), false);
+  // No hc anywhere: Claude still starts.
+  const r2 = run([stand], { env: { HC_TERMINAL_ID: "t7", PATH: "/usr/bin:/bin" } });
+  assert.equal(r2.status, 0);
+});
+
 test("a program that does not exist fails the way exec does", () => {
   const r = run(["/nonexistent/claude-for-tests"]);
   assert.notEqual(r.status, 0);

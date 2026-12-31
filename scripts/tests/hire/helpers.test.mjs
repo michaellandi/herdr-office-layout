@@ -1116,3 +1116,38 @@ test("helper_hire and helper_list at the threshold: an idle direct helper is nam
   assert.equal(H.helperHire("t1", { name: "sixth", task: "x" }).note, wideNote(6));
   await w2.typed(1); await w2.done();
 });
+
+// ---------- Re-hire: what helper_hire and helper_done record ----------
+
+test("helper_hire: a Kiro helper gets its session recorded (office.session), so it can be re-hired", async () => {
+  const folder = scratch("hol-kiro-folder-");
+  const tree = baseTree();
+  tree.t2.cwd = folder.dir;
+  const w = world({ tree });
+  const home = `${w.dir}/apphome`;
+  process.env.HERDR_APP_HOME = home;
+  // A kiro-cli that lists the sessions fake-hc's Kiro terminals made.
+  writeFileSync(`${w.dir}/list.cjs`, `const fs = require("fs"); const f = process.env.FAKE_KIRO_SESSIONS;
+const s = fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+console.log(JSON.stringify([{ cwd: process.cwd(), sessions: s }]));`);
+  script(`${w.bin}/kiro-cli`, `exec "${process.execPath}" "${w.dir}/list.cjs"`);
+  Object.assign(process.env, { FAKE_KIRO_SESSIONS: `${w.dir}/sessions.jsonl`, FAKE_KIRO_DELAY_MS: "100", OFFICE_KIRO_POLL_MS: "50" });
+  delete process.env.OFFICE_KIRO_BIN;
+  const r = H.helperHire("t2", { name: "kiro-a", task: "x", agent: "kiro" });
+  const truth = readFileSync(`${w.dir}/sessions.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(truth.length, 1);
+  assert.equal(w.labels()[r.address]["office.session"], `kiro:${truth[0].sessionId}`);
+  assert.equal(existsSync(`${home}/data/office-kiro-locks`), true, "the folder lock lives in the app home");
+  delete process.env.FAKE_KIRO_SESSIONS;
+  process.env.HERDR_APP_HOME = "/home/you/herdr-app";
+  await w.typed(1);
+  await w.done();
+  folder.cleanup();
+});
+
+test("helper_done: what the office ends is labelled office.ended, so it is never listed for Re-hire", async () => {
+  const w = world();
+  H.helperDone("t1", { address: "cass" });
+  assert.equal(w.labels().t3["office.ended"], "1");
+  await w.done();
+});

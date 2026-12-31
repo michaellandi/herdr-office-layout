@@ -21,6 +21,10 @@
       "lines": 93,
       "branches": 33.3
     },
+    "mods/office/mcp/kiro-session.mjs": {
+      "lines": 99,
+      "branches": 85.9
+    },
     "mods/office/mcp/office-core.mjs": {
       "lines": 99.1,
       "branches": 96.1
@@ -208,6 +212,10 @@
     "mods/office/src/punch.js": {
       "lines": 62.1,
       "branches": 52.1
+    },
+    "mods/office/src/rehire.js": {
+      "lines": 100,
+      "branches": 96.5
     },
     "mods/office/src/remote.js": {
       "lines": 99.1,

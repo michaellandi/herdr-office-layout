@@ -33,8 +33,8 @@ export const RETRY_MS = 2 * 60 * 1000;
 // step with their imports by check-logic; pi-office.js is not imported, it
 // is started by the hire's argv.
 export const REMOTE_FILES = [
-  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs",
-  "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js",
+  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs", "mcp/kiro-session.mjs",
+  "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js", "src/rehire.js",
   "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "node-path", "pi-office.js", "mod.json", "package.json",
 ];
 

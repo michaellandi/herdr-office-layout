@@ -1,0 +1,219 @@
+// kiro-session.mjs: which Kiro session each terminal runs, against fake-hc and a
+// stand-in kiro-cli that lists the sessions fake-hc's Kiro terminals made
+// (FAKE_KIRO_SESSIONS: one line each, with the terminal that truly made it).
+// The hard case: five Kiro agents started in one folder at the same moment, by
+// five processes, must each get their own session, never a neighbour's.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { scratch, script, FAKE_HC, OFFICE } from "./fixtures.mjs";
+
+const top = scratch("hol-kiro-top-");
+const wrapper = `${top.dir}/hc`;
+script(wrapper, `exec "${process.execPath}" "${FAKE_HC}" "$@"`);
+process.env.HC_BIN = wrapper;
+const K = await import("../../../mods/office/mcp/kiro-session.mjs");
+after(() => top.cleanup());
+
+const KIRO = `${top.dir}/kiro-cli`;
+// Lists FAKE_KIRO_SESSIONS for the folder it runs in (as kiro-cli: one envelope
+// for the folder, one for cloud sessions); exits 1 with FAKE_KIRO_FAIL.
+writeFileSync(`${top.dir}/kiro-list.cjs`, `
+const fs = require("fs");
+if (process.env.FAKE_KIRO_FAIL) process.exit(1);
+if (process.env.FAKE_KIRO_GARBAGE) { console.log("not json"); process.exit(0); }
+const here = fs.realpathSync(process.cwd());
+const file = process.env.FAKE_KIRO_SESSIONS;
+const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const mine = lines.filter((s) => { try { return fs.realpathSync(s.cwd) === here; } catch { return false; } });
+const cloud = [{ sessionId: "c43ed1cf-f9f3-4f75-abab-89327df0a453", title: "cloud one" }];
+console.log(JSON.stringify(process.env.FAKE_KIRO_NOFOLDER ? [{ cwd: "", sessions: cloud }] : [{ cwd: here, sessions: mine, complete: true }, { cwd: "", sessions: cloud }]));
+`);
+script(KIRO, `exec "${process.execPath}" "${top.dir}/kiro-list.cjs" "$@"`);
+process.env.OFFICE_KIRO_BIN = KIRO;
+process.env.OFFICE_KIRO_POLL_MS = "100";
+
+function world(terminals = {}) {
+  const box = scratch("hol-kiro-");
+  const folder = `${box.dir}/lantern`;
+  mkdirSync(folder);
+  writeFileSync(`${box.dir}/docs.json`, "{}");
+  Object.assign(process.env, { FAKE_HC_DIR: box.dir, FAKE_HC_TERMINALS: JSON.stringify(terminals), FAKE_KIRO_SESSIONS: `${box.dir}/sessions.jsonl`, FAKE_KIRO_DELAY_MS: "300" });
+  delete process.env.FAKE_KIRO_FAIL;
+  delete process.env.FAKE_KIRO_GARBAGE;
+  delete process.env.FAKE_KIRO_NOFOLDER;
+  const sessions = () => (existsSync(`${box.dir}/sessions.jsonl`) ? readFileSync(`${box.dir}/sessions.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const labels = () => (existsSync(`${box.dir}/labels.json`) ? JSON.parse(readFileSync(`${box.dir}/labels.json`, "utf8")) : {});
+  return { box, folder, root: `${box.dir}/home/data/office-kiro-locks`, sessions, labels, done: () => box.cleanup() };
+}
+
+const addSession = (w, s) => writeFileSync(w.box.dir + "/sessions.jsonl", (existsSync(w.box.dir + "/sessions.jsonl") ? readFileSync(w.box.dir + "/sessions.jsonl", "utf8") : "") + JSON.stringify(s) + "\n");
+
+test("kiroSessions lists the folder's sessions, not cloud ones; null when kiro-cli can't say", () => {
+  const w = world();
+  addSession(w, { sessionId: "sess_aaaaaaaa-0000-4000-8000-000000000001", cwd: w.folder, title: "Fix login", updatedAt: "2026-12-30T10:00:00.000Z" });
+  addSession(w, { sessionId: "sess_aaaaaaaa-0000-4000-8000-000000000002", cwd: "/elsewhere", title: "Other" });
+  const got = K.kiroSessions(w.folder);
+  assert.deepEqual(got.map((s) => s.id), ["sess_aaaaaaaa-0000-4000-8000-000000000001"]);
+  assert.equal(got[0].title, "Fix login");
+  assert.equal(got[0].updated, Date.parse("2026-12-30T10:00:00.000Z"));
+  process.env.FAKE_KIRO_NOFOLDER = "1";
+  assert.deepEqual(K.kiroSessions(w.folder), []);
+  delete process.env.FAKE_KIRO_NOFOLDER;
+  process.env.FAKE_KIRO_FAIL = "1";
+  assert.equal(K.kiroSessions(w.folder), null);
+  delete process.env.FAKE_KIRO_FAIL;
+  process.env.FAKE_KIRO_GARBAGE = "1";
+  assert.equal(K.kiroSessions(w.folder), null);
+  w.done();
+});
+
+test("the folder lock: one holder at a time, a stale one is taken over", () => {
+  const w = world();
+  const dir = K.lockDir(w.root, w.folder);
+  assert.equal(K.lockDir(w.root, w.folder), dir);
+  assert.notEqual(K.lockDir(w.root, `${w.folder}/x`), dir);
+  assert.equal(K.takeLock(dir), true);
+  assert.equal(K.takeLock(dir, 200), false);
+  const old = (Date.now() - K.LOCK_STALE_MS - 5000) / 1000;
+  utimesSync(dir, old, old);
+  assert.equal(K.takeLock(dir, 2000), true);
+  K.dropLock(dir);
+  K.dropLock(dir);
+  assert.equal(K.takeLock(dir, 200), true);
+  const st = { dir };
+  K.releaseCapture(st);
+  K.releaseCapture(st);
+  K.releaseCapture(null);
+  assert.equal(K.takeLock("/dev/null/x", 100), false);
+  w.done();
+});
+
+test("a capture labels the one new session; none and two are not guessed", () => {
+  const w = world();
+  const st = K.beginCapture(w.folder, w.root);
+  assert.ok(st && st.before.size === 0);
+  const r = JSON.parse(spawnSync(wrapper, ["run", "--bg", "--cwd", w.folder, "--", "/opt/kiro-cli", "chat"], { encoding: "utf8" }).stdout);
+  const got = K.finishCapture(st, r.address, 5000);
+  const truth = w.sessions().find((s) => s.truth === r.address);
+  assert.equal(got.id, truth.sessionId);
+  assert.equal(w.labels()[r.address]["office.session"], `kiro:${truth.sessionId}`);
+  // Lock let go: the next capture can start at once.
+  assert.equal(K.takeLock(K.lockDir(w.root, w.folder), 200), true);
+  K.dropLock(K.lockDir(w.root, w.folder));
+  // Nothing new: none, after the wait.
+  const st2 = K.beginCapture(w.folder, w.root);
+  assert.deepEqual(K.finishCapture(st2, "t999", 300), { none: true });
+  // Two new ones (a Kiro started by hand meanwhile): ambiguous, no label.
+  const st3 = K.beginCapture(w.folder, w.root);
+  addSession(w, { sessionId: "sess_bbbbbbbb-0000-4000-8000-000000000001", cwd: w.folder });
+  addSession(w, { sessionId: "sess_bbbbbbbb-0000-4000-8000-000000000002", cwd: w.folder });
+  assert.equal(K.finishCapture(st3, "t998", 1000).ambiguous.length, 2);
+  assert.equal(w.labels().t998, undefined);
+  assert.deepEqual(K.finishCapture(null, "t1"), { none: true });
+  assert.equal(K.beginCapture("", w.root), null);
+  // kiro-cli failing: no capture (and no lock left behind).
+  process.env.FAKE_KIRO_FAIL = "1";
+  assert.equal(K.beginCapture(w.folder, w.root), null);
+  delete process.env.FAKE_KIRO_FAIL;
+  assert.equal(K.takeLock(K.lockDir(w.root, w.folder), 200), true);
+  K.dropLock(K.lockDir(w.root, w.folder));
+  w.done();
+});
+
+test("five Kiro hires in one folder at once: every id lands on its own terminal", async () => {
+  const w = world();
+  const driver = `${w.box.dir}/hire-one.mjs`;
+  writeFileSync(driver, `
+process.env.HC_BIN = ${JSON.stringify(wrapper)};
+const K = await import(${JSON.stringify(`${OFFICE}mcp/kiro-session.mjs`)});
+const { spawnSync } = await import("node:child_process");
+const st = K.beginCapture(process.argv[2], process.argv[3]);
+const r = JSON.parse(spawnSync(${JSON.stringify(wrapper)}, ["run", "--bg", "--cwd", process.argv[2], "--", "kiro-cli", "chat", "--trust-workspace"], { encoding: "utf8" }).stdout);
+const got = K.finishCapture(st, r.address, 8000);
+console.log(JSON.stringify({ address: r.address, ...got }));
+`);
+  const runs = Array.from({ length: 5 }, () => new Promise((resolve) => {
+    const p = spawn(process.execPath, [driver, w.folder, w.root], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
+    let out = "";
+    p.stdout.on("data", (d) => { out += d; });
+    p.on("close", () => resolve(JSON.parse(out.trim())));
+  }));
+  const results = await Promise.all(runs);
+  const truth = new Map(w.sessions().map((s) => [s.truth, s.sessionId]));
+  assert.equal(new Set(results.map((r) => r.address)).size, 5, "five terminals");
+  assert.equal(truth.size, 5, "five sessions");
+  const labels = w.labels();
+  for (const r of results) {
+    assert.equal(r.id, truth.get(r.address), `${r.address} got its own session`);
+    assert.equal(labels[r.address]["office.session"], `kiro:${truth.get(r.address)}`);
+  }
+  w.done();
+});
+
+test("pickClaim: only when nothing else could be it", () => {
+  const s = (id, title, updated = 5000) => ({ id, title, updated });
+  const target = { address: "t5", created: 4000, title: "New Session" };
+  // One Kiro without a session, one new session, same title.
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session")] }), "a");
+  // No title known: time alone.
+  assert.equal(K.pickClaim({ target: { ...target, title: null }, sessions: [s("a", "x")] }), "a");
+  // An old session (before it started) is not it.
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session", 1000)] }), null);
+  // Claimed by another terminal.
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session")], claimed: new Set(["a"]) }), null);
+  // Two new Kiro terminals, two sessions with the same title: can't tell.
+  assert.equal(K.pickClaim({ target, others: [{ address: "t6", title: "New Session" }], sessions: [s("a", "New Session"), s("b", "New Session")] }), null);
+  // Their titles differ after a turn: the title settles it.
+  assert.equal(K.pickClaim({ target: { ...target, title: "Fix login" }, others: [{ address: "t6", title: "Write docs" }], sessions: [s("a", "Write docs"), s("b", "Fix login")] }), "b");
+  // No title and someone else: no.
+  assert.equal(K.pickClaim({ target: { ...target, title: null }, others: [{ address: "t6", title: "x" }], sessions: [s("a", "x")] }), null);
+  // Title does not match the one candidate.
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "Other")] }), null);
+});
+
+test("claimSession labels a hand-started Kiro when it is the only one", () => {
+  const w = world();
+  const now = Date.now();
+  const terms = {
+    t5: { name: "solo", agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli", "chat"], created: now - 5000, title: "kiro: New Session" },
+    t6: { name: "older", agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli", "chat", "--resume-id", "sess_cccccccc-0000-4000-8000-000000000001"], created: now - 9000 },
+    t7: { name: "done", agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli", "chat"], state: "finished", labels: { "office.session": "kiro:sess_cccccccc-0000-4000-8000-000000000002" } },
+    t8: { name: "else", agent: "kiro-cli", cwd: "/elsewhere", argv: ["kiro-cli", "chat"] },
+    t9: { name: "shell", agent: "zsh", cwd: w.folder, argv: ["zsh"] },
+    "studio/t3": { name: "far", agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli"] },
+  };
+  process.env.FAKE_HC_TERMINALS = JSON.stringify(terms);
+  addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000001", cwd: w.folder, title: "Resumed", updatedAt: new Date(now).toISOString() });
+  addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000002", cwd: w.folder, title: "Done", updatedAt: new Date(now).toISOString() });
+  addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000003", cwd: w.folder, title: "New Session", updatedAt: new Date(now - 3000).toISOString() });
+  assert.deepEqual(K.claimSession("t5", w.root), { id: "sess_cccccccc-0000-4000-8000-000000000003" });
+  assert.equal(w.labels().t5["office.session"], "kiro:sess_cccccccc-0000-4000-8000-000000000003");
+  // Again: it has one.
+  assert.equal(K.claimSession("t5", w.root).already, true);
+  assert.equal(K.claimSession("t6", w.root).already, true);
+  // Not a live Kiro.
+  assert.equal(K.claimSession("t9", w.root).none, true);
+  assert.equal(K.claimSession("t7", w.root).none, true);
+  assert.equal(K.claimSession("nope", w.root).none, true);
+  w.done();
+});
+
+test("claimSession leaves two look-alike Kiro terminals alone", () => {
+  const w = world();
+  const now = Date.now();
+  process.env.FAKE_HC_TERMINALS = JSON.stringify({
+    t5: { agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli", "chat"], created: now - 5000, title: "kiro: New Session" },
+    t6: { agent: "kiro-cli", cwd: w.folder, argv: ["kiro-cli", "chat"], created: now - 5000, title: "kiro: New Session" },
+  });
+  addSession(w, { sessionId: "sess_dddddddd-0000-4000-8000-000000000001", cwd: w.folder, title: "New Session", updatedAt: new Date(now).toISOString() });
+  addSession(w, { sessionId: "sess_dddddddd-0000-4000-8000-000000000002", cwd: w.folder, title: "New Session", updatedAt: new Date(now).toISOString() });
+  assert.deepEqual(K.claimSession("t5", w.root), { none: true, why: "ambiguous" });
+  assert.equal(w.labels().t5, undefined);
+  // kiro-cli can't list: nothing claimed.
+  process.env.FAKE_KIRO_FAIL = "1";
+  assert.equal(K.claimSession("t5", w.root).none, true);
+  delete process.env.FAKE_KIRO_FAIL;
+  w.done();
+});

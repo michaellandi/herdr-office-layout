@@ -14,6 +14,10 @@
 //                                                           member if needed); everyone gets a note saying so
 //   office-say show [<id>]                                  print one, or the list
 //   office-say rm <id>                                      delete one (a later say brings it back)
+//   office-say rejoin OLD=NEW[:NAME] ... [--why TEXT]       re-hired agents (Team, Re-hire) take their old
+//                                                           places in every thread here; one note in each
+//   office-say kiro-claim <terminal>                        record which Kiro session a terminal runs
+//                                                           (label office.session), when only one can be it
 //   office-say demo | demo-clear                            a made-up floor's worth
 //   office-say check                                        can this shell reach Threads? marks the card
 //   office-say help                                         how Threads work (the steering agents get)
@@ -73,8 +77,9 @@ import {
   KINDS, RESULT_STATES, validId, makeMessage, makeThread, threadState,
 } from "../src/threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "../src/steering.js";
+import { rejoinNote } from "../src/rehire.js";
 import {
-  HC, hcRun, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+  HC, hcRun, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver, rejoinThreads,
 } from "./office-core.mjs";
 
 // The rpc, the reads and writes, names, Talk, mentions and delivery are in
@@ -100,6 +105,7 @@ function args(argv) {
     else if (a === "--remove") out.remove.push(argv[++i]);
     else if (a === "--mine") out.mine = true;
     else if (a === "--json") out.json = true;
+    else if (a === "--why") out.why = argv[++i];
     else if (["--title", "--kind", "--lang", "--note", "--ttl", "--id", "--base", "--thread", "--text", "--url", "--version", "--limit", "--older-than"].includes(a)) out[a.slice(2).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = argv[++i];
     else out._.push(a);
   }
@@ -163,6 +169,26 @@ function cmdOwner(o) {
   const { thread, msg, owner } = changeOwner({ id, owner: who, by: me(o) });
   console.log(`${id} is now owned by ${owner}`);
   for (const line of deliver(thread, msg, { ...o, all: true }, [])) console.log(line);
+}
+
+// rejoin t31=t52:Bo t32=t53:docs:helper --why "its tab was closed"
+function cmdRejoin(o) {
+  const pairs = o._.slice(1).map((w) => {
+    const m = String(w).match(/^([A-Za-z0-9/_-]+)=([A-Za-z0-9/_-]+)(?::([^:]*))?(?::(helper))?$/);
+    return m ? { old: m[1], address: m[2], name: m[3] || "", helper: m[4] === "helper" } : null;
+  });
+  if (!pairs.length || pairs.some((p) => !p)) throw new Error("usage: office-say rejoin OLD=NEW[:NAME[:helper]] ... [--why TEXT]");
+  const changed = rejoinThreads({ pairs, text: (back) => rejoinNote(back, o.why) });
+  console.log(o.json ? JSON.stringify({ threads: changed }) : changed.length ? `rejoined ${changed.join(", ")}` : "no thread names them");
+}
+
+// kiro-claim t7: { id } when one session can only be its own (kiro-session.mjs).
+async function cmdKiroClaim(o) {
+  const address = o._[1];
+  if (!address) throw new Error("usage: office-say kiro-claim <terminal>");
+  const { claimSession, lockRoot } = await import("./kiro-session.mjs");
+  const { appHomeHere } = await import("./office-helpers.mjs");
+  console.log(JSON.stringify(claimSession(address, lockRoot(appHomeHere()))));
 }
 
 function cmdRm(o) {
@@ -386,13 +412,14 @@ async function cmdMcp() {
 const o = args(process.argv.slice(2));
 const commands = {
   new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear,
+  rejoin: cmdRejoin, "kiro-claim": cmdKiroClaim,
   check: cmdCheck, help: cmdHelp, skill: cmdSkill, "install-skill": cmdInstallSkill, "uninstall-skill": cmdUninstallSkill,
   mcp: cmdMcp, artifact: cmdArtifact,
 };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|owner|show|rm|check|help|skill|install-skill|uninstall-skill|mcp|artifact|demo|demo-clear (see the top of office-say.mjs)");
+    console.log("usage: office-say new|say|rename|owner|show|rm|rejoin|kiro-claim|check|help|skill|install-skill|uninstall-skill|mcp|artifact|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
   // A thread kept on another machine: --on names it (the Threads view does), else

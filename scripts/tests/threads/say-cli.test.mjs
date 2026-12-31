@@ -19,7 +19,7 @@ describe("commands and help", () => {
   test("no command prints the usage and exits 0; an unknown one exits 2", () => {
     const c = core();
     const r = ok(say(c, "t1", []));
-    assert.match(r.stdout, /^usage: office-say new\|say\|rename\|owner\|show\|rm\|check\|help/);
+    assert.match(r.stdout, /^usage: office-say new\|say\|rename\|owner\|show\|rm\|rejoin\|kiro-claim\|check\|help/);
     const u = say(c, "t1", ["shout"]);
     assert.equal(u.status, 2);
     assert.match(u.stdout, /^usage:/);

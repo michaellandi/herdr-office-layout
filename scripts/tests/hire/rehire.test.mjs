@@ -221,7 +221,7 @@ test("liveSessions maps each live session to its terminal", () => {
 test("rowState: every hazard the spike measured", () => {
   const now = 10 * DAY;
   const kiro = R.closedEntry(rec("t1"), fin(now - 60000), { code: "tab", text: "its tab was closed" });
-  assert.deepEqual(R.rowState(kiro, { now }), { action: "rehire", why: null, wait: false });
+  assert.deepEqual(R.rowState(kiro, { now }), { action: "rehire", why: null, wait: false, here: false });
   // Just closed: Kiro still holds the lock.
   const fresh = { ...kiro, finished: now - 2000 };
   assert.equal(R.rowState(fresh, { now }).wait, true);
@@ -304,4 +304,48 @@ test("the list knows when it began, and the empty tab says so", () => {
   assert.match(text, /Helpers the office ended itself are not kept/);
   assert.match(text, /starts from when this version began running \(today at 18:42\)/);
   assert.doesNotMatch(R.emptyClosedText(null, t0), /began running/);
+});
+
+test("a Kiro typed at a prompt, behind a wrapper: its own argv from the foreground", () => {
+  const term = { argv: ["/bin/zsh", "-l"], foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat", "--trust-workspace"] } };
+  assert.deepEqual(R.fromKiro(term.foreground.argv), ["kiro-cli", "chat", "--trust-workspace"]);
+  assert.deepEqual(R.fromKiro(["kiro-cli"]), ["kiro-cli"]);
+  assert.deepEqual(R.fromKiro(null), []);
+  assert.deepEqual(R.agentArgv(term), ["kiro-cli", "chat", "--trust-workspace"]);
+  // Back at the prompt (no foreground agent): what the office saw before, else the shell.
+  assert.deepEqual(R.agentArgv({ argv: ["/bin/zsh", "-l"], foreground: { argv: ["zsh"] } }, ["kiro-cli", "chat"]), ["kiro-cli", "chat"]);
+  assert.deepEqual(R.agentArgv({ argv: ["/bin/zsh", "-l"] }), ["/bin/zsh", "-l"]);
+  assert.deepEqual(R.agentArgv({ argv: ["kiro-cli", "chat"] }, ["x"]), ["kiro-cli", "chat"]);
+  assert.deepEqual(R.deskRecord(person, term).argv, ["kiro-cli", "chat", "--trust-workspace"]);
+  assert.deepEqual(R.helperRecord({ address: "t9", argv: ["zsh"] }, { known: ["kiro-cli"] }).argv, ["kiro-cli"]);
+});
+
+test("an agent that quit to its shell: a quit entry, resumable in that shell or a new tab", () => {
+  const now = 10 * DAY;
+  const rec = { ...R.deskRecord(person, { ...deskTerm, argv: ["/bin/zsh", "-l"] }, 1, ["kiro-cli", "chat", "--trust-workspace"]), session: { agent: "kiro", id: KS } };
+  const e = R.quitEntry(rec, now - 60000);
+  assert.deepEqual([e.reason, e.liveShell, e.finished], ["quit", true, now - 60000]);
+  assert.match(e.why, /shell is still open/);
+  const here = R.rowState(e, { now, shells: new Set(["t3"]) });
+  assert.deepEqual([here.action, here.here], ["rehire", true]);
+  assert.equal(R.rowState(e, { now, shells: new Set() }).here, false, "its shell is gone: a new tab only");
+  assert.equal(R.rowState(e, { now }).here, false);
+  assert.equal(R.resumeLine(R.resumeArgv(e.argv, e.session)), `kiro-cli chat --trust-workspace --resume-id ${KS}`);
+  assert.equal(R.resumeLine(["kiro-cli", "it's"]), "kiro-cli 'it'\\''s'");
+  assert.equal(R.resumeLine(null), "");
+  // No session captured: it still shows, and says why.
+  const bare = R.quitEntry({ ...rec, session: null }, now);
+  assert.equal(R.rowState(bare, { now }).action, "fresh");
+});
+
+test("the entry Mike had (argv a login shell, no session) is listed and offers Hire fresh", () => {
+  const now = 10 * DAY;
+  const e = { address: "t2v", name: "Ede", agent: "kiro", argv: ["/bin/zsh", "-l"], cwd: "/home/you/brain", space: "sp1", spaceName: "work", tab: "tb", tabName: "managed-crew", session: null, id: "|t2v|1", finished: now - 60000, reason: "quit", why: "quit", helpers: [] };
+  const s = R.addEntry({ machines: {} }, e, now);
+  assert.equal(R.entriesFor(s, { space: "sp1" }).length, 1);
+  assert.deepEqual(R.entriesFor(s, { space: "other", all: true }).map((x) => x.address), ["t2v"]);
+  assert.equal(R.teamCountText(R.closedCounts(s), "other"), "1 in other spaces");
+  const st = R.rowState(e, { now });
+  assert.equal(st.action, "fresh");
+  assert.match(st.why, /No Kiro session was recorded/);
 });

@@ -98,7 +98,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
         quit(0);
       }
       const set = existsSync(`${dir}/labels.json`) ? JSON.parse(readFileSync(`${dir}/labels.json`, "utf8"))[address] || {} : {};
-      stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", status: t.status, agent: t.agent, cwd: t.cwd, argv: t.argv, title: t.title, foreground: t.argv ? { argv: t.argv } : undefined, created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
+      stdoutLine(JSON.stringify({ address, name: t.name, parent: t.parent, state: "live", status: t.status, agent: t.agent, cwd: t.cwd, argv: t.argv, title: t.title, pid: t.pid, foreground: t.foreground || (t.argv ? { argv: t.argv } : undefined), created_ms: t.created ?? 0, labels: { "office.talk": t.talk, "herdr.space": t.space, ...(t.labels || {}), ...set } }));
     } else if (cmd === "ls") {
       const all = rest.includes("--all");
       stdoutLine(JSON.stringify({ terminals: Object.entries(terminals).filter(([, t]) => all || live(t)).map(([address, t]) => ({ address, name: t.name, parent: t.parent, state: t.state || "live", agent: t.agent, cwd: t.cwd, status: t.status, where: t.where || "space / tab" })) }));

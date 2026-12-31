@@ -25,7 +25,7 @@ import { mkdirSync, rmdirSync, statSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { hcRun } from "./office-core.mjs";
-import { SESSION_LABEL, parseSession, sessionValue, kiroResumeId, programArgv } from "../src/rehire.js";
+import { SESSION_LABEL, parseSession, sessionValue, kiroResumeId, programArgv, fromKiro } from "../src/rehire.js";
 
 export const LOCK_STALE_MS = 45000;
 export const LOCK_TIMEOUT_MS = 90000;
@@ -172,35 +172,63 @@ export function pickClaim({ target, others = [], sessions = [], claimed = new Se
 }
 
 // Claim a session for a live Kiro terminal the office did not start. { id } | { none }.
+// What Kiro a terminal runs now, or null: its own program (a tab Herdr started
+// with kiro-cli), else its foreground (kiro-cli typed into a shell). Its argv,
+// folder and pid, and when that process started (ps), which is what tells a
+// hand-started Kiro's session from the folder's older ones.
+export function kiroOf(t) {
+  if (!t || t.state !== "live") return null;
+  const own = fromKiro(programArgv(t.argv));
+  const fg = t.foreground && Array.isArray(t.foreground.argv) ? fromKiro(programArgv(t.foreground.argv)) : [];
+  if (isKiroArgv(own)) return { argv: own, cwd: t.cwd, pid: Number.isInteger(t.pid) ? t.pid : (t.foreground && t.foreground.pid) || null, byHand: false };
+  if (isKiroArgv(fg)) return { argv: fg, cwd: (t.foreground && t.foreground.cwd) || t.cwd, pid: t.foreground.pid || null, byHand: true };
+  return null;
+}
+
+// When a process started, in ms, from ps (null when it can't say).
+export function startedMs(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, env: { ...process.env, LC_ALL: "C" } });
+  const ms = r.status === 0 ? Date.parse(String(r.stdout || "").trim()) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Claim a session for a live Kiro terminal the office did not start. { id, argv } | { none }.
 export function claimSession(address, root) {
   const me = hcJson(["get", address, "--json"]);
-  if (!me || me.state !== "live" || !isKiroArgv(me.argv) || !me.cwd) return { none: true, why: "not a live Kiro" };
-  const have = parseSession(me.labels?.[SESSION_LABEL]) || (kiroResumeId(me.argv) ? { id: kiroResumeId(me.argv) } : null);
-  if (have) return { id: have.id, already: true };
-  const dir = lockDir(root, me.cwd);
-  if (!takeLock(dir, 20000)) return { none: true, why: "busy" };
+  const mine = kiroOf(me);
+  if (!mine || !mine.cwd) return { none: true, why: "not a live Kiro" };
+  const have = parseSession(me.labels?.[SESSION_LABEL]) || (kiroResumeId(mine.argv) ? { id: kiroResumeId(mine.argv) } : null);
+  if (have) return { id: have.id, already: true, argv: mine.argv };
+  const dir = lockDir(root, mine.cwd);
+  if (!takeLock(dir, 20000)) return { none: true, why: "busy", argv: mine.argv };
   try {
-    const sessions = kiroSessions(me.cwd);
-    if (!sessions) return { none: true, why: "kiro-cli could not list sessions" };
+    const sessions = kiroSessions(mine.cwd);
+    if (!sessions) return { none: true, why: "kiro-cli could not list sessions", argv: mine.argv };
     const list = hcJson(["ls", "--all", "--json"]);
-    const here = realDir(me.cwd);
+    const here = realDir(mine.cwd);
     const claimed = new Set();
     const others = [];
     for (const t of (list && list.terminals) || []) {
       if (!t || t.address === address || String(t.address).includes("/")) continue;
-      if (t.cwd && realDir(t.cwd) !== here) continue;
-      if (t.agent && !["kiro-cli", "kiro"].includes(String(t.agent))) continue;
       const full = hcJson(["get", t.address, "--json"]);
-      if (!full || !isKiroArgv(full.argv)) continue;
-      const s = parseSession(full.labels?.[SESSION_LABEL]);
-      const rid = kiroResumeId(full.argv);
-      if (s) claimed.add(s.id);
-      else if (rid) claimed.add(rid);
-      else if (full.state === "live") others.push({ address: t.address, title: titleOf(full) });
+      const s = parseSession(full && full.labels && full.labels[SESSION_LABEL]);
+      if (s && s.agent === "kiro") {
+        claimed.add(s.id);
+        continue;
+      }
+      const k = kiroOf(full);
+      if (!k) continue;
+      const rid = kiroResumeId(k.argv);
+      if (rid) claimed.add(rid);
+      else if (realDir(k.cwd) === here) others.push({ address: t.address, title: titleOf(full) });
     }
-    const id = pickClaim({ target: { address, created: Number(me.created_ms) || 0, title: titleOf(me) }, others, sessions, claimed });
-    if (!id) return { none: true, why: "ambiguous" };
-    return label(address, id) ? { id } : { none: true, why: "label failed" };
+    // Its own start: the Kiro process's, not the terminal's (a shell open for
+    // days); the terminal's when ps can't say.
+    const start = startedMs(mine.pid) ?? (Number(me.created_ms) || 0);
+    const id = pickClaim({ target: { address, created: start, title: titleOf(me) }, others, sessions, claimed });
+    if (!id) return { none: true, why: "ambiguous", argv: mine.argv };
+    return label(address, id) ? { id, argv: mine.argv } : { none: true, why: "label failed", argv: mine.argv };
   } finally {
     dropLock(dir);
   }

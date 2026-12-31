@@ -68,6 +68,16 @@ export function programArgv(argv) {
   return a;
 }
 
+// A Kiro started through a wrapper (a sandbox such as `aim sandbox --client
+// kiro-cli chat …`, or a shell function doing that): the argv from kiro-cli on,
+// which is what resumes it; anything else as given.
+const KIRO_WORDS = new Set(["kiro-cli", "kiro"]);
+export function fromKiro(argv) {
+  const a = Array.isArray(argv) ? argv.map(String) : [];
+  const i = a.findIndex((w) => KIRO_WORDS.has(base(w)));
+  return i > 0 ? a.slice(i) : a;
+}
+
 const isKiro = (argv) => ["kiro-cli", "kiro"].includes(base(argv[0]));
 const isClaudeResume = (argv) => argv[0] === "sh" && base(argv[1]) === "claude-resume";
 const isClaude = (argv) => base(argv[0]) === "claude";
@@ -154,8 +164,19 @@ export function officeLabels(labels) {
 }
 
 // What the floor remembers of a live desk: enough to bring it back where it was.
-export function deskRecord(person, term, castIndex = null) {
-  const argv = programArgv(term?.argv);
+// The agent's own argv for a terminal: its program, or, when that is a shell
+// (an agent typed in at a prompt), what runs in the foreground, or `known`
+// (what the office saw before).
+export function agentArgv(term, known = null) {
+  const own = fromKiro(programArgv(term?.argv));
+  if (own.length && !SHELLS.has(base(own[0]))) return own;
+  const fg = fromKiro(programArgv(term?.foreground?.argv));
+  if (fg.length && !SHELLS.has(base(fg[0]))) return fg;
+  return Array.isArray(known) && known.length ? known.map(String) : own;
+}
+
+export function deskRecord(person, term, castIndex = null, known = null) {
+  const argv = agentArgv(term, known);
   return {
     address: person.address,
     machine: person.machine || null,
@@ -178,8 +199,8 @@ export function deskRecord(person, term, castIndex = null) {
 }
 
 // And of a live helper (a terminal another one started; it has no tab).
-export function helperRecord(term, { machine = null, agentKey = "", agentName = "" } = {}) {
-  const argv = programArgv(term?.argv);
+export function helperRecord(term, { machine = null, agentKey = "", agentName = "", known = null } = {}) {
+  const argv = agentArgv(term, known);
   return {
     address: term.address,
     machine: machine || null,
@@ -207,6 +228,17 @@ export function closeWhy(fin, { paneGone = false, withLead = false } = {}) {
   if (["holder_lost", "signaled"].includes(reason)) return { code: "lost", text: "lost" };
   return { code: reason || "gone", text: reason ? reason.replace(/_/g, " ") : "closed" };
 }
+
+// An agent that quit while its terminal lives on as a shell (kiro-cli typed at
+// a prompt, then /quit): an entry at `now`, which can be resumed in that same
+// shell (rowState `here`) or in a new tab.
+export function quitEntry(rec, now) {
+  return { ...closedEntry(rec, { finished_ms: now, pid: null }, { code: "quit", text: "it quit; its shell is still open" }), liveShell: true };
+}
+
+// The line typed into that shell to resume it.
+const shWord = (w) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`);
+export const resumeLine = (argv) => (Array.isArray(argv) && argv.length ? argv.map(shWord).join(" ") : "");
 
 // The finished terminal decides: one still live is not closed, one the office
 // ended (office.ended) or that was removed (null) is not kept.
@@ -394,7 +426,9 @@ export function rowState(entry, ctx = {}) {
     return { action: "fresh", why: `Its folder ${entry.cwd} is gone, and Claude finds its sessions by folder.`, gone: true };
   }
   const closing = entry.agent === "kiro" && now - entry.finished < LOCK_WAIT_MS;
-  return { action: "rehire", why: closing ? "Still closing: Kiro holds the session for a moment. Re-hire waits for it." : null, wait: closing };
+  // Its shell is still there and idle: it can come back right there.
+  const here = !!entry.liveShell && !!ctx.shells && ctx.shells.has(entry.address);
+  return { action: "rehire", why: closing ? "Still closing: Kiro holds the session for a moment. Re-hire waits for it." : null, wait: closing, here };
 }
 
 // The helpers a lead's entry can bring back with it (the rest need hiring fresh).

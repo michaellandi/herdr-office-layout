@@ -188,7 +188,7 @@ test("claimSession labels a hand-started Kiro when it is the only one", () => {
   addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000001", cwd: w.folder, title: "Resumed", updatedAt: new Date(now).toISOString() });
   addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000002", cwd: w.folder, title: "Done", updatedAt: new Date(now).toISOString() });
   addSession(w, { sessionId: "sess_cccccccc-0000-4000-8000-000000000003", cwd: w.folder, title: "New Session", updatedAt: new Date(now - 3000).toISOString() });
-  assert.deepEqual(K.claimSession("t5", w.root), { id: "sess_cccccccc-0000-4000-8000-000000000003" });
+  assert.deepEqual(K.claimSession("t5", w.root), { id: "sess_cccccccc-0000-4000-8000-000000000003", argv: ["kiro-cli", "chat"] });
   assert.equal(w.labels().t5["office.session"], "kiro:sess_cccccccc-0000-4000-8000-000000000003");
   // Again: it has one.
   assert.equal(K.claimSession("t5", w.root).already, true);
@@ -209,11 +209,42 @@ test("claimSession leaves two look-alike Kiro terminals alone", () => {
   });
   addSession(w, { sessionId: "sess_dddddddd-0000-4000-8000-000000000001", cwd: w.folder, title: "New Session", updatedAt: new Date(now).toISOString() });
   addSession(w, { sessionId: "sess_dddddddd-0000-4000-8000-000000000002", cwd: w.folder, title: "New Session", updatedAt: new Date(now).toISOString() });
-  assert.deepEqual(K.claimSession("t5", w.root), { none: true, why: "ambiguous" });
+  assert.deepEqual(K.claimSession("t5", w.root), { none: true, why: "ambiguous", argv: ["kiro-cli", "chat"] });
   assert.equal(w.labels().t5, undefined);
   // kiro-cli can't list: nothing claimed.
   process.env.FAKE_KIRO_FAIL = "1";
   assert.equal(K.claimSession("t5", w.root).none, true);
   delete process.env.FAKE_KIRO_FAIL;
+  w.done();
+});
+
+test("kiroOf finds Kiro typed at a prompt behind a wrapper; startedMs reads ps", () => {
+  assert.equal(K.kiroOf(null), null);
+  assert.equal(K.kiroOf({ state: "finished", argv: ["kiro-cli"] }), null);
+  assert.equal(K.kiroOf({ state: "live", argv: ["zsh"], foreground: { argv: ["zsh"] } }), null);
+  assert.deepEqual(K.kiroOf({ state: "live", argv: ["kiro-cli", "chat"], cwd: "/a", pid: 5 }), { argv: ["kiro-cli", "chat"], cwd: "/a", pid: 5, byHand: false });
+  const byHand = K.kiroOf({ state: "live", argv: ["/bin/zsh", "-l"], cwd: "/a", foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: "/b", pid: 9 } });
+  assert.deepEqual(byHand, { argv: ["kiro-cli", "chat"], cwd: "/b", pid: 9, byHand: true });
+  const t = K.startedMs(process.pid);
+  assert.ok(t && Math.abs(t - (Date.now() - process.uptime() * 1000)) < 5000, "this process's start, near enough");
+  assert.equal(K.startedMs(0), null);
+  assert.equal(K.startedMs(999999999), null);
+});
+
+test("claimSession: a hand-started Kiro in a busy folder is told apart by its process start", () => {
+  const w = world();
+  const old = new Date(Date.now() - 600000).toISOString();
+  for (let i = 1; i <= 6; i += 1) addSession(w, { sessionId: `sess_eeeeeeee-0000-4000-8000-00000000000${i}`, cwd: w.folder, title: "New Session", updatedAt: old });
+  addSession(w, { sessionId: "sess_eeeeeeee-0000-4000-8000-000000000099", cwd: w.folder, title: "New Session", updatedAt: new Date(Date.now() + 2000).toISOString() });
+  // The shell has been open for days; the Kiro in it (this test's own process) just started.
+  process.env.FAKE_HC_TERMINALS = JSON.stringify({
+    t5: { agent: "toolbox-exec", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", pid: 1 },
+  });
+  const terms = JSON.parse(process.env.FAKE_HC_TERMINALS);
+  terms.t5.foreground = { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: process.pid };
+  process.env.FAKE_HC_TERMINALS = JSON.stringify(terms);
+  const got = K.claimSession("t5", w.root);
+  assert.equal(got.id, "sess_eeeeeeee-0000-4000-8000-000000000099");
+  assert.deepEqual(got.argv, ["kiro-cli", "chat"]);
   w.done();
 });

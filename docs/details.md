@@ -405,14 +405,14 @@ Each row shows the agent's look and name, its program, its space and tab, when a
 
 What is kept, and what isn't:
 
-- Kept: agents that ended outside the office. That covers a closed tab or pane, a quit or crash, Herdr stopping, and a lost connection.
+- Kept: agents that ended outside the office. That covers a closed tab or pane, a quit or crash, Herdr stopping, and a lost connection. An agent typed at a shell prompt that quits back to it (`/quit` in Kiro) is kept too, once, while its shell stays open: its row offers **Resume in its tab** (the resume command is typed into that shell) or **Re-hire in a new tab**. Exiting that shell afterwards adds nothing more. A shell that never ran an agent is not kept.
 - Not kept: agents the office ended itself, which are labelled `office.ended` before they are stopped and then removed. That covers **End helper**, `helper_done`, enforcement and the card's **Exit**.
 - Not kept: plain shells, plain commands, and anything removed with `hc rm`.
 
 How the session is known: herdr-core keeps a finished terminal until `hc rm`, but not the command that resumes it. It drops the OSC 7577 report when the program ends, and the API never shows it. So the office records each agent's session while it runs, as the label `office.session`:
 
 - **Kiro** (`kiro:sess_…`), recorded by `mods/office/mcp/kiro-session.mjs`. A Kiro hire from `helper_hire` takes a lock on its folder and lists `kiro-cli chat --list-sessions` there. It then starts the helper, waits for exactly one new session, labels it, and lets the next hire in that folder go ahead. That way helpers hired together in one folder never take each other's sessions.
-- A Kiro the office did not start (by hand, + Hire, `hc run`) is claimed later by the floor (`office-say kiro-claim`), only when nothing else could be it. It must be the one Kiro in that folder without a session, and exactly one unclaimed session there must be newer than it, with the title the terminal shows. Otherwise its row says it can't be resumed.
+- A Kiro the office did not start (by hand at a prompt, + Hire, `hc run`, also behind a wrapper such as a sandbox launcher) is claimed later by the floor (`office-say kiro-claim`), only when nothing else could be it. Only sessions updated after that Kiro process started count (its start time from `ps`, not the terminal's, so a busy folder's older sessions are left out), and the one that is left must be the only unclaimed one, or the only one with the title the terminal shows. Otherwise its row says it can't be resumed.
 - A Kiro started with `--resume-id` needs nothing. Re-hire keeps Kiro's own flags, `--trust-workspace` included; Kiro's own resume command drops that flag, and a resume without it stops at "Trust this workspace?".
 - **Claude Code** (`claude:UUID`): `claude-resume` labels its terminal with the id it picked. That covers office hires, and Claude started by hand with the shell function under [After a restart](#after-a-restart).
 - Other agents are not resumed yet.

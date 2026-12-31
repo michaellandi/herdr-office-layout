@@ -3155,7 +3155,9 @@ function drawClosed(view, space) {
   const rows = entriesFor(store, { space: here, all });
   const ready = new Set((machinesNow() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
   const offline = new Set(store.machines.all.map((e) => e.machine).filter((m) => m && !ready.has(m)));
-  const ctx = { now: Date.now(), live: liveSessions(terminals()), offline, busy: new Set(Array.isArray(data.busy) ? data.busy : []), folders: new Map(store.machines.all.filter((e) => e.folderGone).map((e) => [`${e.machine || ""}\n${e.cwd}`, "missing"])) };
+  // Desks that show a plain shell now (an agent that quit can come back there).
+  const shells = new Set((panes() || []).filter((p) => p && p.terminal && !agentOf(p.terminal)).map((p) => p.terminal));
+  const ctx = { now: Date.now(), live: liveSessions(terminals()), offline, shells, busy: new Set(Array.isArray(data.busy) ? data.busy : []), folders: new Map(store.machines.all.filter((e) => e.folderGone).map((e) => [`${e.machine || ""}\n${e.cwd}`, "missing"])) };
   const toggle = (id, label, on, action) => stop(div().id(id).px(8).h(22).flex().items_center().cursor_pointer()
     .bg(on ? C.chip : "#00000000").text_size(ts("xs")).font_weight(600).text_color(on ? C.ink : C.dim)
     .on_click((_e, cx) => action(cx)).child(label));
@@ -3206,7 +3208,10 @@ function closedRow(view, e, st) {
     .on_click((_e, cx) => action(cx)).child(text));
   const acts = v_flex().flex_none().items_end().gap(4);
   const sid = safeId(e.id);
-  if (st.action === "rehire") {
+  if (st.action === "rehire" && st.here) {
+    acts.child(key(`closed-here-${sid}`, "Resume in its tab", true, () => view.rehireClosed(e.id, true, true)));
+    acts.child(key(`closed-go-${sid}`, "Re-hire in a new tab", false, () => view.rehireClosed(e.id, true)));
+  } else if (st.action === "rehire") {
     if (can.length) acts.child(key(`closed-go-${sid}`, picked ? `Re-hire with ${picked} helper${picked === 1 ? "" : "s"}` : "Re-hire alone", true, () => view.rehireClosed(e.id, !picked)));
     else acts.child(key(`closed-go-${sid}`, st.moved ? "Re-hire in another folder" : "Re-hire", true, () => view.rehireClosed(e.id, true)));
     if (can.length && picked) acts.child(key(`closed-alone-${sid}`, "Re-hire alone", false, () => view.rehireClosed(e.id, true)));
@@ -3231,7 +3236,7 @@ function closedRow(view, e, st) {
       .child(div().flex_none().px(6).rounded(5).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(truncate(e.agentName || e.agent || "agent", 16)))
       .when(!!where, (el) => el.child(div().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(where))))
     .child(div().text_size(ts("xs")).text_color(C.dim)
-      .child(`${agoText(e.finished, Date.now())} · ${e.why}${e.helpers && e.helpers.length ? ` · ${e.helpers.length} helper${e.helpers.length === 1 ? "" : "s"}` : ""}${e.cwd ? ` · ${truncate(tildePath(e.cwd, homeHere()), 40)}` : ""}`))
+      .child(`${agoText(e.finished, Date.now())} · ${e.liveShell && !st.here ? "quit" : e.why}${e.helpers && e.helpers.length ? ` · ${e.helpers.length} helper${e.helpers.length === 1 ? "" : "s"}` : ""}${e.cwd ? ` · ${truncate(tildePath(e.cwd, homeHere()), 40)}` : ""}`))
     .when(!!st.why, (el) => el.child(div().text_size(ts("xs")).text_color(st.action === "fresh" && e.failed ? C.bad : statusOf("blocked").fg).child(st.why)))
     .when(!!(e.helpers && e.helpers.length), (el) => el.child(h_flex().flex_wrap().gap(4).pt(4).children(e.helpers.map(helperChip))));
   return h_flex().id(`closed-row-${sid}`).gap(10).items_start().px(8).py(8).rounded(8)

@@ -34,7 +34,7 @@ import { briefText, briefAction } from "./src/brief.js";
 import { MCP_DOC, mcpOn } from "./src/mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./src/update.js";
 import { hirePlan, agentFor, launchable } from "./src/hire.js";
-import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv } from "./src/rehire.js";
+import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv, quitEntry, resumeLine, SESSION_LABEL } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./src/steering.js";
@@ -1590,8 +1590,8 @@ export default class Office extends View {
     setShared(REHIRE_DOC, [...(Array.isArray(shared(REHIRE_DOC)) ? shared(REHIRE_DOC) : []), { ...req, at: Date.now() }]);
   }
 
-  rehireClosed(id, alone) {
-    this.askFloor({ op: "rehire", id, alone: !!alone, skip: [...((this.closedSkip && this.closedSkip.get(id)) || [])] });
+  rehireClosed(id, alone, here = false) {
+    this.askFloor({ op: "rehire", id, alone: !!alone, here: !!here, skip: [...((this.closedSkip && this.closedSkip.get(id)) || [])] });
     this.closeHire();
   }
 
@@ -2896,7 +2896,7 @@ export default class Office extends View {
       const term = termOf(person.address);
       if (!term || (term.state && term.state !== "live")) continue;
       live.add(person.address);
-      this.seenAgents.set(person.address, { rec: deskRecord(person, term, (this.casts || {})[person.address]), pane: true });
+      this.seenAgents.set(person.address, { rec: deskRecord(person, term, (this.casts || {})[person.address], this.claimArgv && this.claimArgv.get(person.address)), pane: true });
     }
     for (const t of terminals()) {
       if (!t || !t.parent || onPane.has(t.address) || (t.state && t.state !== "live")) continue;
@@ -2904,7 +2904,7 @@ export default class Office extends View {
       if (!agent) continue;
       live.add(t.address);
       const i = String(t.address).lastIndexOf("/");
-      this.seenAgents.set(t.address, { rec: helperRecord(t, { machine: i > 0 ? t.address.slice(0, i) : null, agentKey: agent.key, agentName: agent.name }) });
+      this.seenAgents.set(t.address, { rec: helperRecord(t, { machine: i > 0 ? t.address.slice(0, i) : null, agentKey: agent.key, agentName: agent.name, known: this.claimArgv && this.claimArgv.get(t.address) }) });
     }
     for (const [address, seen] of this.seenAgents) {
       if (live.has(address)) this.goneAgents.delete(address);
@@ -2943,6 +2943,18 @@ export default class Office extends View {
           }
           if (fin && fin.state === "live") {
             this.goneAgents.delete(address);
+            // Its agent quit and the terminal lives on as a shell (kiro-cli
+            // typed at a prompt, then /quit): listed as quit, once. Its session
+            // label goes, so a Kiro started there next is told apart.
+            if (g.seen.pane && this.isShellDesk(address)) {
+              this.forgetSeen(address);
+              const rec = { ...g.seen.rec, session: sessionOf({ labels: fin.labels, argv: g.seen.rec.argv }) || g.seen.rec.session };
+              store = addEntry(store, quitEntry(rec, Date.now()), Date.now());
+              changed = true;
+              if (fin.labels && fin.labels[SESSION_LABEL]) hc(["label", address, `${SESSION_LABEL}=`]).catch(() => {});
+              if (this.claimArgv) this.claimArgv.delete(address);
+              if (this.claimTries) this.claimTries.delete(address);
+            }
             continue;
           }
           this.forgetSeen(address);
@@ -2971,6 +2983,12 @@ export default class Office extends View {
     });
   }
 
+  // A desk whose pane shows a plain shell now (its agent quit).
+  isShellDesk(address) {
+    const p = this.peopleNow().find((x) => x.address === address);
+    return !!p && (p.programKey === "shell" || p.status === "shell" || !p.programKey);
+  }
+
   forgetSeen(address) {
     this.goneAgents.delete(address);
     this.seenAgents.delete(address);
@@ -2989,7 +3007,7 @@ export default class Office extends View {
       const rec = seen.rec;
       if (rec.agent !== "kiro" || rec.session || (this.goneAgents && this.goneAgents.has(address))) continue;
       const tries = this.claimTries.get(address) || { n: 0, next: 0 };
-      if (tries.n >= 20 || now < tries.next || (rec.created && now - rec.created < 8000)) continue;
+      if (tries.n >= 26 || now < tries.next) continue;
       want.push(address);
     }
     if (!want.length) return;
@@ -3001,11 +3019,16 @@ export default class Office extends View {
           const machine = i > 0 ? address.slice(0, i) : null;
           const install = machine ? this.remoteInstall(machine) : null;
           const tries = this.claimTries.get(address) || { n: 0 };
-          this.claimTries.set(address, { n: tries.n + 1, next: Date.now() + 30000 });
+          // Soon at first (its session shows a few seconds after Kiro starts), then every 30 seconds.
+          this.claimTries.set(address, { n: tries.n + 1, next: Date.now() + (tries.n < 6 ? 8000 : 30000) });
           if (machine && !install) continue;
           try {
             const r = await exec("sh", [sayPath(machine ? install.home : appHome()), "kiro-claim", machine ? address.slice(i + 1) : address], { on: machine || undefined, timeout: 60000 });
             const got = JSON.parse(String((r && r.stdout) || "").trim().split("\n").pop() || "null");
+            if (got && Array.isArray(got.argv)) {
+              if (!this.claimArgv) this.claimArgv = new Map();
+              this.claimArgv.set(address, got.argv.map(String));
+            }
             if (got && got.id) this.claimTries.set(address, { n: 99, next: Infinity });
           } catch {
             /* tried again later */
@@ -3079,7 +3102,12 @@ export default class Office extends View {
   rehireState(entry) {
     const folders = new Map();
     if (entry.folderGone) folders.set(`${entry.machine || ""}\n${entry.cwd}`, "missing");
-    return rowState(entry, { now: Date.now(), live: liveSessions(terminals()), offline: this.offlineMachines(), folders, busy: new Set((this.rehiring || []).map((j) => j.id)) });
+    return rowState(entry, { now: Date.now(), live: liveSessions(terminals()), offline: this.offlineMachines(), folders, busy: new Set((this.rehiring || []).map((j) => j.id)), shells: this.shellDesks() });
+  }
+
+  // Desks that show a plain shell now.
+  shellDesks() {
+    return new Set(this.peopleNow().filter((p) => p.programKey === "shell" || p.status === "shell" || !p.programKey).map((p) => p.address));
   }
 
   startRehire(entry, req, cx) {
@@ -3091,6 +3119,15 @@ export default class Office extends View {
     if (state.action !== "rehire") {
       this.rehireNote = state.why;
       this.publishClosed();
+      return;
+    }
+    // Back in the shell it quit to: the resume command is typed there.
+    if (req.here && state.here) {
+      const line = resumeLine(resumeArgv(entry.argv, entry.session));
+      hc(["send", entry.address, line]).catch(() => {});
+      this.focusAgent(entry.address, cx);
+      this.rehireNote = `${entry.name} is resuming in its tab.`;
+      this.saveClosed(forgetEntry(this.closedStore(), entry.id));
       return;
     }
     const skip = new Set(Array.isArray(req.skip) ? req.skip : []);

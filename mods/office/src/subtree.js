@@ -51,19 +51,27 @@ export function childrenOf(terminals, panes) {
 
 // Everything below `root`, depth first, in the order `children` lists them:
 // [{ node, depth }] with depth 1 for a direct child. Each address once.
+// A loop over an explicit stack, not a recursive inner function: Herdr's
+// script engine never frees reference cycles, and an inner function that calls
+// itself is one (it holds its own binding), so each call leaked the function
+// and everything it captured. Called many times a tick, that filled the mod's
+// memory in a few hours and every view then failed with `Null"null"`.
 export function descendants(children, root, cap = DEPTH_CAP) {
   const out = [];
   const seen = new Set([root]);
-  const visit = (address, depth) => {
-    if (depth > cap) return;
-    for (const node of children.get(address) || []) {
-      if (seen.has(node.address)) continue;
-      seen.add(node.address);
-      out.push({ node, depth });
-      visit(node.address, depth + 1);
+  const stack = [{ list: children.get(root) || [], i: 0, depth: 1 }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.depth > cap || top.i >= top.list.length) {
+      stack.pop();
+      continue;
     }
-  };
-  visit(root, 1);
+    const node = top.list[top.i++];
+    if (seen.has(node.address)) continue;
+    seen.add(node.address);
+    out.push({ node, depth: top.depth });
+    stack.push({ list: children.get(node.address) || [], i: 0, depth: top.depth + 1 });
+  }
   return out;
 }
 

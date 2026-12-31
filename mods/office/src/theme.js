@@ -46,6 +46,20 @@ const DARK = {
   aft: "#1a1640",
   aftTrim: "#6a5ad0",
   aftGlow: "#7be0c0",
+  // Name pills under the people (tag, and tagFocus for the focused pane's), the
+  // label under each helper, the pane's title bar, warning text on a card, and
+  // the pane bar's dirty-files and context tints. Dark values are the colours
+  // these were fixed at; a light look sets readable ones.
+  tag: "#141a24",
+  tagFocus: "#3a2c18",
+  label: "#10141bcc",
+  paneBar: "#141a22",
+  alertInk: "#ffb4b4",
+  conflict: "#ef6b43",
+  headCalm: "#4a5566",
+  headFilling: "#a89060",
+  headHot: "#d1934f",
+  headBrim: "#ef6b43",
 };
 
 const DARK_STATUS = {
@@ -105,6 +119,9 @@ export function cleanTheme(raw, id, dir) {
   const arcDepth = Number.isFinite(depth) && depth >= 0 && depth <= 120 ? depth : 26;
   const mix = raw.scene && raw.scene.roomMix;
   const roomMix = mix && typeof mix.to === "string" && /^#[0-9a-f]{6}$/i.test(mix.to) && Number(mix.amount) > 0 && Number(mix.amount) <= 1 ? { to: mix.to, amount: Number(mix.amount) } : null;
+  // "edge": how far the rooms' outlines are washed, apart from their fill (a light look keeps
+  // the fill pale but the outline dark enough to see). Without it the edge uses "amount".
+  if (roomMix && Number(mix.edge) > 0 && Number(mix.edge) <= 1) roomMix.edge = Number(mix.edge);
   const props = !(raw.scene && raw.scene.props === false);
   const aft = !!(raw.scene && raw.scene.aft === true);
   // What the lounge's machine serves, and so what a lounger holds after a trip
@@ -214,22 +231,49 @@ export function fromApp(t) {
 
 // The office palette Match Herdr starts from: Light when the host is light
 // and that theme is registered, else Dark. Mapped host colours then overlay it,
-// so keys the host does not name (desk, bubble, couch) stay readable.
-function autoBase(appTheme) {
+// so keys the host does not name (desk, bubble, couch) stay readable. Herdr's
+// Appearance (settings.dark, a boolean) decides when it is set; otherwise the
+// host's colours are read.
+export function autoBase(appTheme, settings) {
+  const appearance = settings && typeof settings.dark === "boolean" ? !settings.dark : null;
   const mapped = fromApp(appTheme);
-  const light = hostIsLight(appTheme) || (mapped && luminance(mapped.c.bg || mapped.c.floor) > 0.45);
+  const light = appearance !== null ? appearance : hostIsLight(appTheme) || (mapped && luminance(mapped.c.bg || mapped.c.floor) > 0.45);
   if (light && STORE.list.light) return STORE.list.light;
   return STORE.list.dark;
 }
 
+// The keys added for light looks (tag, label, paneBar...), for a look marked
+// "light": true that does not set them: each from the look's own colours, so a
+// person's light look gets light pills and bars rather than Dark's fixed fills.
+// A dark look keeps Dark's values. Pure: c is the look's colours over DARK.
+const FOCUS_TINT = "#e0a15a";
+export function lightDerived(c, status) {
+  const mix = (a, b, t) => `#${[1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("")}`;
+  const solid = (h) => (typeof h === "string" && HEX.test(h) ? h.slice(0, 7) : null);
+  const card = solid(c.card) || "#ffffff";
+  return {
+    tag: card,
+    tagFocus: mix(card, FOCUS_TINT, 0.25),
+    label: `${card}eb`,
+    paneBar: solid(c.header) || card,
+    alertInk: solid(c.bad) || DARK.alertInk,
+    conflict: solid(c.bad) || DARK.conflict,
+    headCalm: solid(c.dim) || DARK.headCalm,
+    headFilling: solid(status.blocked) || DARK.headFilling,
+    headHot: solid(status.blocked) || DARK.headHot,
+    headBrim: solid(c.bad) || DARK.headBrim,
+  };
+}
+const LIGHT_KEYS = ["tag", "tagFocus", "label", "paneBar", "alertInk", "conflict", "headCalm", "headFilling", "headHot", "headBrim"];
+
 // Put a theme's colors into C and STATUS, and point the art at its folder.
 // Returns the id actually used.
-export function applyTheme(id, appTheme) {
+export function applyTheme(id, appTheme, settings) {
   let spec = STORE.list[id];
   let used = spec ? id : "dark";
   if (id === "auto") {
     const mapped = fromApp(appTheme);
-    const base = autoBase(appTheme);
+    const base = autoBase(appTheme, settings);
     if (mapped) {
       spec = { ...base, c: { ...base.c, ...mapped.c }, s: { ...base.s, ...mapped.s } };
       used = "auto";
@@ -241,6 +285,10 @@ export function applyTheme(id, appTheme) {
   spec = spec || STORE.list.dark;
   Object.assign(C, DARK, spec.c);
   for (const key of STATUS_KEYS) STATUS[key].fg = (spec.s && spec.s[key]) || DARK_STATUS[key];
+  if (spec.light === true) {
+    const derived = lightDerived(C, Object.fromEntries(STATUS_KEYS.map((k) => [k, STATUS[k].fg])));
+    for (const key of LIGHT_KEYS) if (!(key in spec.c)) C[key] = derived[key];
+  }
   STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: SERVES.includes(spec.serves) ? spec.serves : "coffee", labels: spec.labels || {}, threads: spec.threads && ["console", "neon", "crt"].includes(spec.threads.frame) ? spec.threads : null };
   return used;
 }
@@ -280,9 +328,20 @@ export function hasArt(name) {
 // "amount": 0.8 } keeps each room's hue but washes it most of the way to that.
 export function roomColor(hex) {
   const mix = STORE.art.roomMix;
-  if (!mix || typeof hex !== "string" || !/^#[0-9a-f]{6}/i.test(hex)) return hex;
-  const to = [1, 3, 5].map((i) => parseInt(mix.to.slice(i, i + 2), 16));
-  const mixed = [1, 3, 5].map((i, k) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - mix.amount) + to[k] * mix.amount));
+  return mix ? washed(hex, mix.to, mix.amount) : hex;
+}
+
+// A room's outline: as roomColor, washed by the theme's roomMix.edge when it sets one.
+export function roomEdge(hex) {
+  const mix = STORE.art.roomMix;
+  return mix ? washed(hex, mix.to, mix.edge > 0 ? mix.edge : mix.amount) : hex;
+}
+
+// `hex` moved `amount` of the way to `to`, keeping any alpha. Pure.
+function washed(hex, to, amount) {
+  if (typeof hex !== "string" || !/^#[0-9a-f]{6}/i.test(hex)) return hex;
+  const t = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  const mixed = [1, 3, 5].map((i, k) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount) + t[k] * amount));
   return `#${mixed.map((v) => v.toString(16).padStart(2, "0")).join("")}${hex.slice(7)}`;
 }
 

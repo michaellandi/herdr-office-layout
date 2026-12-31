@@ -452,7 +452,7 @@ claude() {
 
 ## Themes
 
-Pick a look from the **◐** menu in the header: Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, or **Match Herdr**, which follows the app's own theme. The menu has the looks only; the switches are in [Settings](#settings). The choice is the shared document `office.theme`, and the command palette has **Next office look** (`office.theme-next`).
+Pick a look from the **◐** menu in the header: Dark, Light, Night office, Retro terminal, Cyberpunk, Starship and Holiday, or **Match Herdr**, which follows the app's own theme. Until a look is saved, the office uses Light when Herdr's appearance is light and Dark when it is dark. The layout follows that appearance as well: Paper in light, Ink in dark, with pane and panel colours named from the theme so they switch with it. The menu has the looks only; the switches are in [Settings](#settings). The choice is the shared document `office.theme`, and the command palette has **Next office look** (`office.theme-next`).
 
 A theme can change colours, backgrounds, desks, monitors, people, furniture and room names, and even how the desks are laid out: Starship is a full bridge with a viewscreen, a command chair, a tactical station and a Ready Room, and Holiday has Santa hats, a tree and hot cocoa at the North Pole. Dark has a quiet woven texture behind the rooms. Your own go in `<app home>/office-themes/<id>/theme.json` with a few SVGs; see the [theme guide](https://github.com/michaellandi/herdr-office-layout/blob/main/mods/office/themes/README.md). The office reads the theme folders at start, when the menu opens and every few seconds, so an edited `theme.json` shows up on its own, and a theme of yours with a shipped theme's id replaces it.
 

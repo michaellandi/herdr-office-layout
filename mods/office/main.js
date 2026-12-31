@@ -739,8 +739,8 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-    // The selected space alone, or every space ("All spaces" in the space
-    // menu, spaceview.js). Rooms keep the tint they have with all shown.
+    // Every space ("All spaces", the default), or the selected space alone
+    // once one is picked in the space menu (spaceview.js). Rooms keep the tint they have with all shown.
     const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
     // Labels being saved count already, so a label just added shows under its #filter.
     const visible = all.filter((person) => inView(shown, person.space) && matches({ ...person, labels: this.labelsOf(person) }, query, ""));

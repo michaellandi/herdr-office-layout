@@ -5,15 +5,26 @@ import * as V from "../../../mods/office/src/spaceview.js";
 
 const SP = [{ id: "a", name: "harbor" }, { id: "b", name: "reef", active: true }, { id: "c", name: "studio-lab", machine: "studio" }];
 
-test("the choice: only 'all' is all; anything else is the selected space", () => {
+test("the choice: All spaces is the default; only 'one' is one space", () => {
   assert.equal(V.SPACE_VIEW_DOC, "office.spaceView");
-  assert.equal(V.cleanSpaceView("all"), "all");
-  for (const v of [undefined, null, "one", "ALL", 1, {}, ""]) assert.equal(V.cleanSpaceView(v), "one", JSON.stringify(v));
+  assert.equal(V.cleanSpaceView("one"), "one");
+  for (const v of [undefined, null, "all", "ONE", 1, {}, ""]) assert.equal(V.cleanSpaceView(v), "all", JSON.stringify(v));
+});
+
+test("an office from before this choice (no setting) draws every room, whatever Herdr has selected", () => {
+  assert.equal(V.shownSpace(SP, undefined), null, "unset: all spaces");
+  assert.equal(V.spaceButtonText(undefined, SP[1]), "All spaces");
+  assert.deepEqual(V.needsElsewhere([{ space: "a" }, { space: "c" }], V.shownSpace(SP, undefined), SP), { count: 0, spaces: [] }, "no 'need you elsewhere' in All mode");
+  // In All mode a pick in Herdr's own tab bar changes the active space, and every room is still drawn.
+  assert.equal(V.shownSpace(SP.map((s) => ({ ...s, active: s.id === "a" })), undefined), null);
+  assert.equal(V.shownSpace(SP.map((s) => ({ ...s, active: s.id === "a" })), "all"), null);
+  // A space picked in the menu: one mode, and from then on Herdr's selection is followed.
+  assert.equal(V.shownSpace(SP, "one"), "b");
+  assert.equal(V.shownSpace(SP.map((s) => ({ ...s, active: s.id === "a" })), "one"), "a");
 });
 
 test("shownSpace: Herdr's active space, else the first not archived; null for all", () => {
   assert.equal(V.shownSpace(SP, "one"), "b", "the active space");
-  assert.equal(V.shownSpace(SP, undefined), "b", "unset is one space");
   assert.equal(V.shownSpace(SP, "all"), null);
   assert.equal(V.shownSpace(SP, "one", new Set(["b"])), "a", "an archived active space is never the one shown");
   assert.equal(V.shownSpace(SP.map((s) => ({ ...s, active: false })), "one"), "a", "no active space: the first");
@@ -65,7 +76,8 @@ test("needsElsewhere: counted outside the shown space, by space in Herdr's order
 test("the button's words", () => {
   assert.equal(V.spaceButtonText("all", SP[1]), "All spaces");
   assert.equal(V.spaceButtonText("one", SP[1]), "reef");
-  assert.equal(V.spaceButtonText(undefined, null), "space");
+  assert.equal(V.spaceButtonText("one", null), "space");
+  assert.equal(V.spaceButtonText(undefined, null), "All spaces", "unset is All");
   assert.equal(V.elsewhereText(0), "");
   assert.equal(V.elsewhereText(1), "1 needs you elsewhere");
   assert.equal(V.elsewhereText(2), "2 need you elsewhere");

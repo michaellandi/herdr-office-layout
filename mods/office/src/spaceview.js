@@ -1,6 +1,8 @@
-// Which spaces the floor and the Agent Graph draw: the selected one (Herdr's
-// active space, so a pick in Herdr's own tab bar or a new tab is followed), or
-// every space ("All spaces" in the header's space menu). Kept in the shared
+// Which spaces the floor and the Agent Graph draw: every space ("All spaces",
+// the default, so an office from before this choice draws as it always did),
+// or the selected one alone after a space is picked in the header's space menu
+// (Herdr's active space, so in that mode a pick in Herdr's own tab bar or a new
+// tab is followed; in All mode such a pick only changes which space is active). Kept in the shared
 // document SPACE_VIEW_DOC, so the header, the floor, the graph window and a
 // reload all agree. Pure: the callers pass shared values and Herdr's lists.
 //
@@ -14,8 +16,9 @@ export const SPACE_VIEW_DOC = "office.spaceView";
 export const ALL = "all";
 export const ONE = "one";
 
-// Only "all" is all; anything else (unset, older values) is the selected space.
-export const cleanSpaceView = (v) => (v === ALL ? ALL : ONE);
+// Only "one" is one space; anything else (unset, an office from before this
+// choice, odd values) is all of them.
+export const cleanSpaceView = (v) => (v === ONE ? ONE : ALL);
 
 // The space drawn alone, or null for all of them. `hidden` holds archived
 // ids: an archived space is never the one shown, so with Herdr still on it the

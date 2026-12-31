@@ -84,7 +84,7 @@ function pills(view, entries) {
   const authors = authorsOf(entries);
   const machines = machinesOf(entries);
   const row = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap()
-    .children(FILTERS.map((f) => button(`art-filter-${f.id}`, f.label, () => view.artSet({ filter: f.id, pages: 1 }), { on: st.filter === f.id })));
+    .children(FILTERS.map((f) => button(`art-filter-${f.id}`, f.label, (cx) => view.artSet({ filter: f.id, pages: 1 }, cx), { on: st.filter === f.id })));
   const extra = h_flex().flex_none().px(10).pb(6).gap(4).items_center().flex_wrap();
   const cycle = (list, cur, key) => {
     const at = list.indexOf(cur);
@@ -94,13 +94,13 @@ function pills(view, entries) {
     const by = authors.map((a) => a.by);
     const picked = authors.find((a) => a.by === st.author);
     const name = picked ? whoOf({ by: picked.by, name: picked.name }) : null;
-    extra.child(button("art-author", name ? `From ${truncate(name, 14)}` : "From anyone", () => view.artSet({ author: st.author === null ? by[0] : cycle(by, st.author), pages: 1 }), { on: !!st.author, tip: "Press to go through the authors" }));
+    extra.child(button("art-author", name ? `From ${truncate(name, 14)}` : "From anyone", (cx) => view.artSet({ author: st.author === null ? by[0] : cycle(by, st.author), pages: 1 }, cx), { on: !!st.author, tip: "Press to go through the authors" }));
   }
   if (machines.length > 1) {
     const label = st.machine === null ? "Any computer" : st.machine === "" ? "This computer" : st.machine;
-    extra.child(button("art-machine", label, () => view.artSet({ machine: st.machine === null ? machines[0] : cycle(machines, st.machine), pages: 1 }), { on: st.machine !== null, tip: "Press to go through the computers" }));
+    extra.child(button("art-machine", label, (cx) => view.artSet({ machine: st.machine === null ? machines[0] : cycle(machines, st.machine), pages: 1 }, cx), { on: st.machine !== null, tip: "Press to go through the computers" }));
   }
-  if (st.thread) extra.child(button("art-thread", `Thread ${truncate(st.thread, 16)}  ×`, () => view.artSet({ thread: null, pages: 1 }), { on: true, tip: "Show every thread again" }));
+  if (st.thread) extra.child(button("art-thread", `Thread ${truncate(st.thread, 16)}  ×`, (cx) => view.artSet({ thread: null, pages: 1 }, cx), { on: true, tip: "Show every thread again" }));
   return v_flex().flex_none().child(row).when(authors.length > 1 || machines.length > 1 || !!st.thread, (el) => el.child(extra));
 }
 
@@ -124,7 +124,8 @@ function listRow(view, e, fresh) {
 function drawList(view) {
   const st = view.art;
   const all = entriesShared();
-  const rows = listRows(all, st);
+  // The pick is kept as `filter` (the pill's id); listRows takes it as `kind`.
+  const rows = listRows(all, { ...st, kind: st.filter });
   const { shown, hidden } = pageRows(rows, st.pages);
   const was = shared("office.artifacts.seen")?.was;
   const live = liveEntries(all).length;
@@ -135,11 +136,11 @@ function drawList(view) {
     : !rows.length
       ? v_flex().flex_1().items_center().justify_center().gap(6).px(20)
         .child(div().text_size(ts("sm")).text_color(C.dim).child("Nothing matches these filters."))
-        .child(button("art-clear", "Clear filters", () => view.artSet({ filter: "all", author: null, machine: null, thread: null, pages: 1 })))
+        .child(button("art-clear", "Clear filters", (cx) => view.artSet({ filter: "all", author: null, machine: null, thread: null, pages: 1 }, cx)))
       : div().id("art-list").flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().p(8).gap(2)
           .children(shown.map((e) => listRow(view, e, Number.isFinite(was) && e.updated > was)))
-          .when(hidden > 0, (el) => el.child(h_flex().justify_center().pt(6).child(button("art-more", `Show ${Math.min(hidden, 20)} more (${hidden} left)`, () => view.artSet({ pages: st.pages + 1 }))))));
+          .when(hidden > 0, (el) => el.child(h_flex().justify_center().pt(6).child(button("art-more", `Show ${Math.min(hidden, 20)} more (${hidden} left)`, (cx) => view.artSet({ pages: st.pages + 1 }, cx))))));
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
     .child(head(view, `Artifacts${live ? `  ${live}` : ""}`))
     .child(pills(view, all))

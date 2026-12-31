@@ -4347,8 +4347,11 @@ export default class Office extends View {
     });
   }
 
-  artSet(patch) {
+  // A filter or page change from a click: redrawn at once with that click's
+  // cx (the 250 ms timer would also catch it, a beat later).
+  artSet(patch, cx = null) {
     this.art = { ...this.art, ...patch };
+    if (cx && typeof cx.notify === "function") cx.notify();
   }
 
   // Opens an artifact in the viewer (`v` null: its latest). One on another

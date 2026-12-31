@@ -11,10 +11,10 @@ import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
 import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
-import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomColor, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
+import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomEdge, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
 import { truncate, width as textWidth, formatDuration, safeId, dirBase, fnv, keepDashSpaces, foldLines, CHARS_SHOWN } from "./text.js";
 import { dirtWords, dirtBadge } from "./dirt.js";
-import { headWords, headBadge, pressure, HEAD_TINT } from "./head.js";
+import { headWords, headBadge, pressure } from "./head.js";
 import { layoutFloor, wallDrop, COUCH_BOTTOM } from "./place.js";
 import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./screens.js";
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
@@ -1783,13 +1783,17 @@ function floorToggle(view) {
     .child(arrow("rail-down", "▼", "More office", 1, pos < 2));
 }
 
+// The context badge's tint for a pressure band (head.js), from the palette.
+const HEAD_KEY = { calm: "headCalm", filling: "headFilling", hot: "headHot", brimming: "headBrim" };
+const headTint = (band) => (HEAD_KEY[band] ? C[HEAD_KEY[band]] : C.dim);
+
 export function drawPane(view) {
   const pane = paneById(view.paneId);
   if (!pane) return div().id("office-pane-empty");
   const meta = (shared("office.meta") || {})[pane.terminal] || {};
   const st = pane.status ? statusOf(pane.status === "working" || pane.status === "blocked" || pane.status === "done" || pane.status === "idle" ? pane.status : "unsure") : null;
   const name = pane.name || pane.program?.name || "Terminal";
-  return h_flex().id(`office-pane-${safeId(pane.pane)}`).size_full().px(10).gap(8).items_center().bg("#141a22")
+  return h_flex().id(`office-pane-${safeId(pane.pane)}`).size_full().px(10).gap(8).items_center().bg(C.paneBar)
     .on_hover((on, cx) => { view.hovered = on; cx.notify(); })
     .on_click(() => run("pane.focus", { pane: pane.pane }))
     .when(!!pane.program, (el) => el.child(iconOf(pane.program, 14)))
@@ -1797,8 +1801,8 @@ export function drawPane(view) {
     .child(div().flex_1())
     .when(!!meta.branch, (el) => el.child(div().text_size(ts("xs")).text_color(C.soft).child(truncate(meta.branch, 24))))
     .when(!!meta.dir, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child(meta.dir)))
-    .when(meta.files > 0, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(meta.conflicts > 0 ? "#ef6b43" : C.soft).child(dirtBadge(meta.files))))
-    .when(meta.used != null, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(HEAD_TINT[pressure(meta.used)] || C.dim).child(headBadge(meta.used))))
+    .when(meta.files > 0, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(meta.conflicts > 0 ? C.conflict : C.soft).child(dirtBadge(meta.files))))
+    .when(meta.used != null, (el) => el.child(div().text_size(ts("xs")).font_weight(700).text_color(headTint(pressure(meta.used))).child(headBadge(meta.used))))
     .when(!!st, (el) => el.child(div().px(6).h(18).flex().items_center().rounded(5).text_size(ts("xs")).font_weight(700).text_color(st.fg).child(st.label)))
     .when(view.hovered, (el) => el
       .child(paneButton(`split-${safeId(pane.pane)}`, "split", () => run("pane.split", { pane: pane.pane, direction: "right" })))
@@ -1845,7 +1849,7 @@ function nameTag(person, selected, view, room = null) {
   // About 5.4px a character at 9px bold, after the padding and border.
   const chars = small ? Math.max(4, Math.floor((room - 12) / 5.4) - marks.length) : 16;
   const text = truncate(person.name, Math.min(16, chars));
-  return div().px(small ? 5 : 8).h(small ? 15 : 18).flex().items_center().rounded(small ? 8 : 9).bg(person.focused ? "#3a2c18" : selected ? C.chip : "#141a24")
+  return div().px(small ? 5 : 8).h(small ? 15 : 18).flex().items_center().rounded(small ? 8 : 9).bg(person.focused ? C.tagFocus : selected ? C.chip : C.tag)
     .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : st.fg)
     .text_size(small ? 9 : 11).font_weight(700).text_color(selected ? C.ink : C.soft)
     .when(small, (el) => el.max_w(room).overflow_hidden())
@@ -2067,7 +2071,7 @@ function helperBlob(helper, i, view, more = 0) {
     // A one-liner under each: what it runs, else its name.
     // Both labels stay inside the card's frame (desk-local -14..178).
     .when(!!label, (el) => el.child(div().absolute().top(33).left(-15).w(60).flex().justify_center()
-      .child(div().px(3).rounded(4).bg("#10141bcc").font_family("Geist Mono").text_size(8).font_weight(700)
+      .child(div().px(3).rounded(4).bg(C.label).font_family("Geist Mono").text_size(8).font_weight(700)
         .text_color(busy ? statusOf("working").fg : st === "blocked" ? statusOf("blocked").fg : C.dim).whitespace_nowrap()
         .child(keepDashSpaces(truncate(label, more > 0 ? 6 : 10)) + (more > 0 ? ` +${more}` : "")))))
     .when(helper.below > 0, (el) => el.child(belowBadge(helper.below)))
@@ -2651,7 +2655,7 @@ function exitRow(person, helpers, view, id) {
   const plan = view.exitShown;
   if (plan?.kind === "space") warn.unshift(`It is the last pane in ${truncate(plan.name || "its space", 18)}: the space closes too.`);
   return base
-    .child(div().text_size(ts("xs")).text_color("#ffb4b4").child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))
+    .child(div().text_size(ts("xs")).text_color(C.alertInk).child(`Close ${truncate(person.name, 16)}'s pane and end ${person.programName || "its program"}?`))
     .children(warn.map((w) => div().text_size(ts("xs")).text_color(C.soft).child(w)))
     .child(h_flex().gap(6).items_center()
       .child(wideKey(`exit-ok-${id}`, plan?.kind === "space" ? "Exit and close the space" : "Exit (ends its terminal)", C.bad, (cx) => view.exitAgent(person, cx)))
@@ -2997,7 +3001,7 @@ export function drawFloor(model, view) {
     }
     world.child(div().absolute().left(rug.x).top(rug.y)
       .when(rug.last, (el) => el.right(12)).when(!rug.last, (el) => el.w(rug.w))
-      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomColor(tint.edge))
+      .when(rug.bottomRow && scene.fits, (el) => el.bottom(12)).when(!(rug.bottomRow && scene.fits), (el) => el.h(rug.h)).rounded(16).bg(rugFill(tint.fill)).border(1).border_color(roomEdge(tint.edge))
       .when(!!frameOf(), (el) => frameBox(el, (scene.rugs.indexOf(rug) + 1), C.floor)));
     // The back wall: one long panel across the room behind the back row, its ends
     // curving forward, built from thin slices along its outline. An odd number of

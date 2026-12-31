@@ -46,6 +46,20 @@ const DARK = {
   aft: "#1a1640",
   aftTrim: "#6a5ad0",
   aftGlow: "#7be0c0",
+  // Name pills under the people (tag, and tagFocus for the focused pane's), the
+  // label under each helper, the pane's title bar, warning text on a card, and
+  // the pane bar's dirty-files and context tints. Dark values are the colours
+  // these were fixed at; a light look sets readable ones.
+  tag: "#141a24",
+  tagFocus: "#3a2c18",
+  label: "#10141bcc",
+  paneBar: "#141a22",
+  alertInk: "#ffb4b4",
+  conflict: "#ef6b43",
+  headCalm: "#4a5566",
+  headFilling: "#a89060",
+  headHot: "#d1934f",
+  headBrim: "#ef6b43",
 };
 
 const DARK_STATUS = {
@@ -105,6 +119,9 @@ export function cleanTheme(raw, id, dir) {
   const arcDepth = Number.isFinite(depth) && depth >= 0 && depth <= 120 ? depth : 26;
   const mix = raw.scene && raw.scene.roomMix;
   const roomMix = mix && typeof mix.to === "string" && /^#[0-9a-f]{6}$/i.test(mix.to) && Number(mix.amount) > 0 && Number(mix.amount) <= 1 ? { to: mix.to, amount: Number(mix.amount) } : null;
+  // "edge": how far the rooms' outlines are washed, apart from their fill (a light look keeps
+  // the fill pale but the outline dark enough to see). Without it the edge uses "amount".
+  if (roomMix && Number(mix.edge) > 0 && Number(mix.edge) <= 1) roomMix.edge = Number(mix.edge);
   const props = !(raw.scene && raw.scene.props === false);
   const aft = !!(raw.scene && raw.scene.aft === true);
   // What the lounge's machine serves, and so what a lounger holds after a trip
@@ -280,9 +297,20 @@ export function hasArt(name) {
 // "amount": 0.8 } keeps each room's hue but washes it most of the way to that.
 export function roomColor(hex) {
   const mix = STORE.art.roomMix;
-  if (!mix || typeof hex !== "string" || !/^#[0-9a-f]{6}/i.test(hex)) return hex;
-  const to = [1, 3, 5].map((i) => parseInt(mix.to.slice(i, i + 2), 16));
-  const mixed = [1, 3, 5].map((i, k) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - mix.amount) + to[k] * mix.amount));
+  return mix ? washed(hex, mix.to, mix.amount) : hex;
+}
+
+// A room's outline: as roomColor, washed by the theme's roomMix.edge when it sets one.
+export function roomEdge(hex) {
+  const mix = STORE.art.roomMix;
+  return mix ? washed(hex, mix.to, mix.edge > 0 ? mix.edge : mix.amount) : hex;
+}
+
+// `hex` moved `amount` of the way to `to`, keeping any alpha. Pure.
+function washed(hex, to, amount) {
+  if (typeof hex !== "string" || !/^#[0-9a-f]{6}/i.test(hex)) return hex;
+  const t = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  const mixed = [1, 3, 5].map((i, k) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - amount) + t[k] * amount));
   return `#${mixed.map((v) => v.toString(16).padStart(2, "0")).join("")}${hex.slice(7)}`;
 }
 

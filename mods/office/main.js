@@ -53,7 +53,7 @@ import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, p
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
+import { elsewhereNow, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -65,6 +65,7 @@ import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, o
 import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, ONE as ONE_SPACE, shownSpace, inView } from "./src/spaceview.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -738,12 +739,15 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    // The selected space alone, or every space ("All spaces" in the space
+    // menu, spaceview.js). Rooms keep the tint they have with all shown.
+    const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
     // Labels being saved count already, so a label just added shows under its #filter.
-    const visible = all.filter((person) => matches({ ...person, labels: this.labelsOf(person) }, query, ""));
+    const visible = all.filter((person) => inView(shown, person.space) && matches({ ...person, labels: this.labelsOf(person) }, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
-      const active = spaces().find((s) => s.active) || spaces()[0];
+      const active = (shown && spaces().find((s) => s.id === shown)) || spaces().find((s) => s.active) || spaces()[0];
       const tint = active && roomMap.get(active.id) || null;
       groups = [{ id: active?.id || "", name: active?.name || "office", tint, people: [] }];
     }
@@ -1559,8 +1563,11 @@ export default class Office extends View {
   // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
-    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
+    // One more row on top: All spaces.
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) + 1 > SPACE_ROWS;
+    // Wider while a space is marked "N need you", so its name still fits beside the mark.
+    const width = elsewhereNow().count ? 340 : 260;
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {
@@ -2200,8 +2207,17 @@ export default class Office extends View {
     this.openStandup();
   }
 
+  // A space from the menu: the floor and the graph show it alone. "All
+  // spaces" (pickAllSpaces) draws every room, as before this menu had it.
   pickSpace(id) {
+    setShared(SPACE_VIEW_DOC, ONE_SPACE);
     run("space.select", { id });
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
+  pickAllSpaces() {
+    setShared(SPACE_VIEW_DOC, ALL_SPACES);
     const overlay = props()?.overlay;
     if (overlay) closeOverlay(overlay);
   }

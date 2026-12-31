@@ -261,6 +261,10 @@
       "lines": 100,
       "branches": 100
     },
+    "mods/office/src/spaceview.js": {
+      "lines": 100,
+      "branches": 93
+    },
     "mods/office/src/startpath.js": {
       "lines": 100,
       "branches": 99.2

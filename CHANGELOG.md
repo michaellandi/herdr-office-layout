@@ -2,6 +2,12 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### Changed
+
+- **The floor shows the selected space.** Picking a space in the header's space menu draws only its room (and its people in the lounge); **All spaces**, first in the menu, draws every room as before, and the button then reads "All spaces". The choice is kept in `office.spaceView` and survives a reload, and the Agent Graph follows it. A space picked in Herdr itself (its tab bar, a new tab) is followed as before. Nothing that needs you hides: with one space shown, the button gets "N need you elsewhere" (a click shows the first such space), those spaces are marked in the menu, and the graph's needs-you rail still lists every space, each one in another space with that space's name (a click shows it).
+
 ## 1.6.1
 
 The floor no longer leaks memory over a long session, local checks run faster, and the docs catch up on Artifacts, Quickstart and Why an office.

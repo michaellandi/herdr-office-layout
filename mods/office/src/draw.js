@@ -32,6 +32,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, cleanSpaceView, shownSpace, needsYou, needsElsewhere, spaceButtonText, elsewhereText } from "./spaceview.js";
 import { UPDATE_SWITCH_DOC, checkOn } from "./update.js";
 import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
 
@@ -126,33 +127,73 @@ export function drawHeader(view) {
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
-// One button, the shown space's name, opening a list of every space.
+// What needs you outside the shown space (spaceview.js): every desk and
+// helper that needs you, with its space, then counted by space. Nothing when
+// every space is shown, since then nothing is out of view.
+export function elsewhereNow() {
+  const hidden = archivedIds(shared("office.archive"));
+  const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
+  if (shown == null) return { shown, count: 0, spaces: [] };
+  const desks = (agents() || []).filter((a) => a && a.address).map((a) => ({ address: a.address, space: a.space, status: officeStatus(a.status), name: a.address }));
+  return { shown, ...needsElsewhere(needsYou(desks, terminals() || []), shown, spaces(), hidden) };
+}
+
+// One button, the shown space's name ("All spaces" when every room is drawn),
+// opening a list of every space. With one space shown and someone in another
+// needing you, a second key beside it says so and takes you there.
 function spaceButton(view, max = 20) {
   const active = spaces().find((s) => s.active);
-  const full = active?.name || "space";
+  const full = spaceButtonText(shared(SPACE_VIEW_DOC), active);
   const name = truncate(full, max);
-  // A long name is cut short, with the whole name on hover.
-  return skinKey(h_flex().id("space-switch").flex_none().tooltip(name !== full ? `${full}: switch space` : "Switch space").on_click(() => view.openSpaces()), { on: true, px: 10 },
+  const away = elsewhereNow();
+  const first = away.spaces[0] ? spaces().find((s) => s.id === away.spaces[0].id) : null;
+  const main = skinKey(h_flex().id("space-switch").flex_none().tooltip(name !== full ? `${full}: switch space` : "Switch space").on_click(() => view.openSpaces()), { on: true, px: 10 },
     (sk) => [skinText(sk, name, "xs", 700), skinText(sk, "▾", "xs", 500)],
     (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
       .child(div().text_size(ts("xs")).text_color(C.dim).child("▾")));
+  if (!away.count || !first) return main;
+  // A long name is cut short, with the whole name on hover.
+  const amber = statusOf("blocked").fg;
+  const words = elsewhereText(away.count, max < 20);
+  const where = away.spaces.map((sp) => `${spaces().find((s) => s.id === sp.id)?.name || "space"} (${sp.count})`).join(", ");
+  const alert = skinKey(h_flex().id("space-elsewhere").flex_none().tooltip(`Needs you in ${where}: show ${first.name || "it"}`).on_click(() => view.pickSpace(first.id)), { color: amber, px: 8 },
+    (sk) => [skinText(sk, words, "xs", 800)],
+    (el) => el.px(8).h(24).gap(5).items_center().rounded(12).bg(alpha(amber, "26")).border(1).border_color(amber).cursor_pointer().hover((s) => s.bg(alpha(amber, "40")))
+      .child(div().size(7).flex_none().rounded(4).bg(amber))
+      .child(div().text_size(ts("xs")).font_weight(800).text_color(amber).child(words)));
+  return h_flex().flex_none().gap(6).items_center().child(main).child(alert);
 }
 
 export function drawSpaces(view) {
   const archive = archiveList(shared("office.archive"));
   const hidden = archivedIds(archive);
+  const all = cleanSpaceView(shared(SPACE_VIEW_DOC)) === ALL_SPACES;
+  const away = new Map(elsewhereNow().spaces.map((sp) => [sp.id, sp.count]));
+  const amber = statusOf("blocked").fg;
+  // All spaces first: it is the view of every row below it, and on top it
+  // leaves the spaces in Herdr's order with their ⌃ numbers where they were.
+  const allRow = stop(h_flex().id("pick-space-all").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .bg(all ? C.chip : "#00000000")
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => view.pickAllSpaces())
+    .child(div().w(7).flex_none().text_size(ts("xs")).text_color(C.dim).child("▦"))
+    .child(spaceName("space-name-all", "All spaces", all ? 700 : 500, C.ink))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("every room")));
   // Numbered from every space: Herdr's ⌃1-⌃9 count archived ones too.
   const rows = spaces().map((space, i) => [space, i]).filter(([space]) => !hidden.has(space.id)).map(([space, i]) => {
     const st = space.status ? statusOf(space.status) : null;
+    const need = away.get(space.id) || 0;
     return stop(h_flex().id(`pick-space-${safeId(space.id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(space.active ? C.chip : "#00000000")
+      .bg(space.active && !all ? C.chip : "#00000000")
       .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).flex_none().rounded(4).bg(st ? st.fg : C.faint))
       // The name takes what the row has left and is cut with "…" (the full
       // name on hover); the dot, gear, archive and key keep their places.
       .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink))
+      // Someone here needs you while another space is shown.
+      .when(need > 0, (el) => el.child(needMark(space.id, need, amber)))
       // Its settings: name and start folder for new hires.
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex_none().flex().items_center().justify_center().rounded(4)
         .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
@@ -184,6 +225,7 @@ export function drawSpaces(view) {
       .overflow_y_scrollbar().child(v_flex().w_full().gap(2).children(children));
   const card = v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .when(tall, (el) => el.max_h_full())
+    .child(allRow)
     .child(list("spaces-list", rows))
     .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
     .child(add)
@@ -196,6 +238,16 @@ export function drawSpaces(view) {
   // as a click outside would.
   return v_flex().id("office-spaces-popup").size_full().on_click(() => view.closePicker())
     .child(stop(card));
+}
+
+// "N needs you" beside a space in the menu: skinned like the archive key
+// beside it in a framed look (Cyberpunk, Starship, Retro), a pill otherwise.
+function needMark(id, need, amber) {
+  const words = `${need} need${need === 1 ? "s" : ""} you`;
+  return skinKey(div().id(`space-needs-${safeId(id)}`).tooltip(`${words} here`), { color: amber, under: C.card, h: 18, px: 5 },
+    (sk) => [skinText(sk, words, "xs", 800)],
+    (el) => el.flex_none().px(5).h(18).flex().items_center().rounded(9).bg(alpha(amber, "26")).border(1).border_color(amber)
+      .child(div().text_size(ts("xs")).font_weight(800).text_color(amber).child(words)));
 }
 
 // A space's name in a picker row: it fills what is left and ends in "…" when

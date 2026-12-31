@@ -34,7 +34,7 @@ import { briefText, briefAction } from "./src/brief.js";
 import { MCP_DOC, mcpOn } from "./src/mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./src/update.js";
 import { hirePlan, agentFor, launchable } from "./src/hire.js";
-import { LANDED_DOC, LANDED_MS, SPACE_VIEW_DOC, hireTarget, rehireTarget, afterLanding } from "./src/hireinto.js";
+import { LANDED_DOC, LANDED_MS, hireTarget, rehireTarget, afterLanding } from "./src/hireinto.js";
 import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv, quitEntry, resumeLine, SESSION_LABEL } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
@@ -55,7 +55,7 @@ import { REMOTES_DOC, NODE_PROBE, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pic
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
+import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -67,6 +67,7 @@ import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, o
 import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, ONE as ONE_SPACE, shownSpace, inView } from "./src/spaceview.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -760,12 +761,15 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    // Every space ("All spaces", the default), or the selected space alone
+    // once one is picked in the space menu (spaceview.js). Rooms keep the tint they have with all shown.
+    const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
     // Labels being saved count already, so a label just added shows under its #filter.
-    const visible = all.filter((person) => matches({ ...person, labels: this.labelsOf(person) }, query, ""));
+    const visible = all.filter((person) => inView(shown, person.space) && matches({ ...person, labels: this.labelsOf(person) }, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
-      const active = spaces().find((s) => s.active) || spaces()[0];
+      const active = (shown && spaces().find((s) => s.id === shown)) || spaces().find((s) => s.active) || spaces()[0];
       const tint = active && roomMap.get(active.id) || null;
       groups = [{ id: active?.id || "", name: active?.name || "office", tint, people: [] }];
     }
@@ -1665,8 +1669,12 @@ export default class Office extends View {
   // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
-    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
+    // One more row on top: All spaces.
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) + 1 > SPACE_ROWS;
+    // As wide as the longest name needs, with the gear, archive key, shortcut
+    // and any "N needs you" mark (draw.js spacesMenuWidth), up to a cap that fits the window.
+    const width = spacesMenuWidth(this.width || osWindow()?.width);
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall, width }, kind: "popup", width, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {
@@ -2312,8 +2320,17 @@ export default class Office extends View {
     this.openStandup();
   }
 
+  // A space from the menu: the floor and the graph show it alone. "All
+  // spaces" (pickAllSpaces) draws every room, as before this menu had it.
   pickSpace(id) {
+    setShared(SPACE_VIEW_DOC, ONE_SPACE);
     run("space.select", { id });
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
+  pickAllSpaces() {
+    setShared(SPACE_VIEW_DOC, ALL_SPACES);
     const overlay = props()?.overlay;
     if (overlay) closeOverlay(overlay);
   }
@@ -3027,8 +3044,8 @@ export default class Office extends View {
   // A new desk landed in `space`: highlight it, or, with one space shown and
   // this one not it, a note that shows that space when clicked (hireinto.js).
   markLanded(address, space) {
-    const shown = (spaces().find((sp) => sp.active) || {}).id || null;
-    const what = afterLanding(space, { view: shared(SPACE_VIEW_DOC) === "one" ? "one" : "all", shown, spaces: spaces() });
+    const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), archivedIds(shared("office.archive")));
+    const what = afterLanding(space, { view: shared(SPACE_VIEW_DOC), shown, spaces: spaces() });
     if (what.highlight) this.landed = { address, until: Date.now() + LANDED_MS };
     if (what.note) notify({ title: what.note.title, body: what.note.body, level: "info", timeout: 8000, action: { name: "space.select", args: { id: what.note.space } } });
   }

@@ -12,12 +12,11 @@
 // Pure: the callers pass Herdr's spaces, the archived ids and the time.
 
 import { spaceMachine } from "./startpath.js";
+import { ONE, ALL, cleanSpaceView } from "./spaceview.js";
 
 export const LANDED_MS = 6000;
 // Shared: what the dialog just started, for the floor to find (space, its tabs before, when).
 export const LANDED_DOC = "office.landed";
-// office.spaceView: "one" when one space is shown (space-view), else all of them.
-export const SPACE_VIEW_DOC = "office.spaceView";
 
 const usable = (sp, hidden) => !!sp && !!sp.id && !(hidden && hidden.has(sp.id));
 const machineOf = (sp) => spaceMachine(sp?.id) || sp?.machine || null;
@@ -69,10 +68,10 @@ export function pickable(spaces, hidden = new Set(), machine) {
 }
 
 // After a hire lands: highlight it (every space shown, or it is in the shown
-// one) or say where it went ({ note, space }). `view` is office.spaceView,
-// `shown` the shown space's id.
-export function afterLanding(space, { view = "all", shown = null, spaces = [] } = {}) {
-  if (view !== "one" || !shown || space === shown) return { highlight: true, note: null };
+// one) or say where it went ({ note, space }). `view` is office.spaceView
+// (spaceview.js), `shown` the shown space's id.
+export function afterLanding(space, { view = ALL, shown = null, spaces = [] } = {}) {
+  if (cleanSpaceView(view) !== ONE || !shown || space === shown) return { highlight: true, note: null };
   const sp = (spaces || []).find((s) => s.id === space);
   return { highlight: false, note: { title: `Hired into ${sp ? sp.name || "a space" : "another space"}`, body: "Click to show that space", space } };
 }

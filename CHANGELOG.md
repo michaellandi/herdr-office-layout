@@ -2,6 +2,22 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### New
+
+- **Re-hire closed agents.** An agent whose tab was closed, that quit or crashed, or that Herdr stopped comes back in its own conversation: **Team ▾ › Re-hire** (always there, "none closed" while empty) opens Hire on a **Closed** tab, this space first or every space, newest first, kept 30 days. Each row has the agent's look, name, space and tab, when and why it closed, and its helpers (untick any): **Re-hire with N helpers** opens a new tab in its old space named like the old one, starts the lead in its session, then its helpers under it, and gives every thread they were in their new addresses with one note. A Kiro typed at a prompt that quits back to its shell is listed too, with **Resume in its tab**. Rows that can't resume say why and offer **Hire fresh in the same folder**; one whose session is open elsewhere offers **Go to it**. The office records each agent's session while it runs (Kiro hires take a per-folder lock so helpers hired together never mix sessions up; a Kiro started by hand is matched by when its process started; Claude through `claude-resume`). Agents the office ended itself are not listed.
+- **Into: SPACE.** Hire's New tab and every Re-hire row say which space the agent goes into, with a picker of the spaces and their machines; rooms get **+ HIRE** and a desk's card **+ Hire here**. A hire into another space than the selected one doesn't switch spaces: the new desk is marked NEW in its room for a few seconds, or, with one space shown, a note "Hired into reef" shows that space when clicked.
+
+### Fixed
+
+- **The copy on another machine is never half new.** It is made from the files on disk (what the remote programs import), staged in a folder of its own and checked there (sizes, imports, `office-say help`) before it replaces the old one; a failed copy leaves the old one in use, and a file missing later is copied again. An office that had not reloaded after a `git pull` used to copy the new files with its old list, and the copy there could not start.
+- The Team menu is as tall as its rows in every look and zoom, and Hire opens wide enough for its Closed tab.
+
+### Changed
+
+- **One space at a time, if you want.** **All spaces**, first in the header's space menu, is the default and draws every room as before, so nothing changes after the update; the button then reads "All spaces". Picking a space in the menu switches to it and draws only its room (and its people in the lounge); **All spaces** goes back to every room. The choice is kept in `office.spaceView` and survives a reload, and the Agent Graph follows it. With one space shown, a space picked in Herdr itself (its tab bar, a new tab) is followed; in All mode such a pick changes the selected space and every room stays drawn. Nothing that needs you hides: with one space shown, the button gets "N need you elsewhere" (a click shows the first such space), those spaces are marked in the menu (which is now as wide as its longest space name needs, up to a cap, so names are no longer cut at 260 points), and the graph's needs-you rail still lists every space, each one in another space with that space's name (a click shows it).
+
 ## 1.6.1
 
 The floor no longer leaks memory over a long session, local checks run faster, and the docs catch up on Artifacts, Quickstart and Why an office.

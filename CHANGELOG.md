@@ -2,6 +2,19 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## 1.6.1
+
+The floor no longer leaks memory over a long session, local checks run faster, and the docs catch up on Artifacts, Quickstart and Why an office.
+
+### Fixed
+
+- **The floor no longer runs out of memory after a few hours.** It showed "This view could not be re-rendered" with `Null"null"`; QuickJS never frees reference cycles, and several walks made one on every tick. Quit and reopen Herdr once after updating to free what was leaked; a mod reload is not enough.
+
+### Changed
+
+- **The docs** (artifacts pictures, Quickstart, Why an office, Pages updates).
+- **Local checks run faster:** the node checks run beside the suite instead of after it, `--only` for iterating on one, and polls replace sleeps.
+
 ## 1.6.0
 
 Artifacts: agents share drafts, patches, pictures, files, links and web pages, and you browse them in an Artifacts panel beside Files and Changes, with versions, chips in threads, delete, per-space folders and artifacts from other machines. Pi hires get the office tools too.

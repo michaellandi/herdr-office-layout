@@ -2,11 +2,13 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
-## Unreleased
+## 1.7.0
+
+Re-hire closed agents in their own conversation, one space at a time on the floor, hire into the space you pick, and a copy on other machines that is never half new.
 
 ### New
 
-- **Re-hire closed agents.** An agent whose tab was closed, that quit or crashed, or that Herdr stopped comes back in its own conversation: **Team ▾ › Re-hire** (always there, "none closed" while empty) opens Hire on a **Closed** tab, this space first or every space, newest first, kept 30 days. Each row has the agent's look, name, space and tab, when and why it closed, and its helpers (untick any): **Re-hire with N helpers** opens a new tab in its old space named like the old one, starts the lead in its session, then its helpers under it, and gives every thread they were in their new addresses with one note. A Kiro typed at a prompt that quits back to its shell is listed too, with **Resume in its tab**. Rows that can't resume say why and offer **Hire fresh in the same folder**; one whose session is open elsewhere offers **Go to it**. The office records each agent's session while it runs (Kiro hires take a per-folder lock so helpers hired together never mix sessions up; a Kiro started by hand is matched by when its process started; Claude through `claude-resume`). Agents the office ended itself are not listed.
+- **Re-hire closed agents.** An agent whose tab was closed, that quit or crashed, or that Herdr stopped comes back in its own conversation: **Team ▾ › Re-hire** (always there, "none closed" while empty) opens Hire on a **Closed** tab, this space first or every space, newest first, kept 30 days. Each row has the agent's look, name, space and tab, when and why it closed, and its helpers (untick any): **Re-hire with N helpers** opens a new tab in its old space named like the old one, starts the lead in its session, then its helpers under it, and gives every thread they were in their new addresses with one note. A Kiro typed at a prompt that quits back to its shell is listed too, with **Resume in its tab**. Rows that can't resume say why and offer **Hire fresh in the same folder**; one whose session is open elsewhere offers **Go to it**. The office records each agent's session while it runs (Kiro hires take a per-folder lock so helpers hired together never mix sessions up; a Kiro started by hand is matched through herdr-core's record of it, else by when its process started; Claude through `claude-resume`). Agents the office ended itself are not listed.
 - **Into: SPACE.** Hire's New tab and every Re-hire row say which space the agent goes into, with a picker of the spaces and their machines; rooms get **+ HIRE** and a desk's card **+ Hire here**. A hire into another space than the selected one doesn't switch spaces: the new desk is marked NEW in its room for a few seconds, or, with one space shown, a note "Hired into reef" shows that space when clicked.
 
 ### Fixed

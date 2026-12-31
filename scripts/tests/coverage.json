@@ -173,6 +173,10 @@
       "lines": 100,
       "branches": 100
     },
+    "mods/office/src/lounge.js": {
+      "lines": 100,
+      "branches": 98.7
+    },
     "mods/office/src/mcp.js": {
       "lines": 100,
       "branches": 100

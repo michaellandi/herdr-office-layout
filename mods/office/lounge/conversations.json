@@ -1,0 +1,112 @@
+{
+  "conversations": [
+    {
+      "id": "build-green",
+      "lines": [
+        { "by": 0, "text": "is the build green?" },
+        { "by": 1, "text": "define green" },
+        { "by": 0, "text": "it was this morning" },
+        { "by": 1, "text": "so, no" }
+      ]
+    },
+    {
+      "id": "tabs-or-spaces",
+      "lines": [
+        { "by": 0, "text": "tabs or spaces?" },
+        { "by": 1, "text": "yes" },
+        { "by": 0, "text": "..." },
+        { "by": 1, "text": "fair" }
+      ]
+    },
+    {
+      "id": "who-broke-main",
+      "lines": [
+        { "by": 0, "text": "who broke main?" },
+        { "by": 1, "text": "not me" },
+        { "by": 0, "text": "git blame says you" },
+        { "by": 1, "text": "git blame lies" }
+      ]
+    },
+    {
+      "id": "cold-coffee",
+      "lines": [
+        { "by": 0, "text": "coffee's cold" },
+        { "by": 1, "text": "like my cache" },
+        { "by": 0, "text": "" },
+        { "by": 1, "text": "ba dum tss" }
+      ]
+    },
+    {
+      "id": "any-tickets",
+      "lines": [
+        { "by": 0, "text": "any tickets?" },
+        { "by": 1, "text": "shh" },
+        { "by": 0, "text": "they'll hear us" },
+        { "by": 1, "text": "too late" }
+      ]
+    },
+    {
+      "id": "rebase",
+      "lines": [
+        { "by": 0, "text": "did you rebase?" },
+        { "by": 1, "text": "never." },
+        { "by": 0, "text": "force push?" },
+        { "by": 1, "text": "no comment" }
+      ]
+    },
+    {
+      "id": "standup",
+      "lines": [
+        { "by": 0, "text": "standup at 10?" },
+        { "by": 1, "text": "it's async now" },
+        { "by": 0, "text": "since when?" },
+        { "by": 1, "text": "since standup" }
+      ]
+    },
+    {
+      "id": "context-full",
+      "lines": [
+        { "by": 0, "text": "context at 90%" },
+        { "by": 1, "text": "time to compact" },
+        { "by": 0, "text": "what were we saying?" },
+        { "by": 1, "text": "no idea" }
+      ]
+    },
+    {
+      "id": "friday",
+      "lines": [
+        { "by": 0, "text": "is it Friday?" },
+        { "by": 1, "text": "it's always Friday" },
+        { "by": 0, "text": "" },
+        { "by": 1, "text": "deploy freeze" }
+      ]
+    },
+    {
+      "id": "my-machine",
+      "lines": [
+        { "by": 0, "text": "works on my machine" },
+        { "by": 1, "text": "ship your machine" },
+        { "by": 0, "text": "" },
+        { "by": 1, "text": "on it" }
+      ]
+    },
+    {
+      "id": "one-more-tool-call",
+      "lines": [
+        { "by": 0, "text": "one more tool call" },
+        { "by": 1, "text": "you said that 40 calls ago" },
+        { "by": 0, "text": "" },
+        { "by": 1, "text": "and I meant it" }
+      ]
+    },
+    {
+      "id": "lunch",
+      "lines": [
+        { "by": 0, "text": "lunch?" },
+        { "by": 1, "text": "after this PR" },
+        { "by": 0, "text": "which one?" },
+        { "by": 1, "text": "...all of them" }
+      ]
+    }
+  ]
+}

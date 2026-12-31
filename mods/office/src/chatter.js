@@ -11,20 +11,14 @@ export const CHAT_MS = 1900;
 const CYCLE = 14;
 const EPOCH_MS = 5 * 60 * 1000;
 
-export const SCRIPTS = [
-  ["is the build green?", "define green", "it was this morning", "so, no"],
-  ["tabs or spaces?", "yes", "...", "fair"],
-  ["who broke main?", "not me", "git blame says you", "git blame lies"],
-  ["coffee's cold", "like my cache", "", "ba dum tss"],
-  ["any tickets?", "shh", "they'll hear us", "too late"],
-  ["did you rebase?", "never.", "force push?", "no comment"],
-  ["standup at 10?", "it's async now", "since when?", "since standup"],
-  ["context at 90%", "time to compact", "what were we saying?", "no idea"],
-  ["is it Friday?", "it's always Friday", "", "deploy freeze"],
-  ["works on my machine", "ship your machine", "", "on it"],
-  ["one more tool call", "you said that 40 calls ago", "", "and I meant it"],
-  ["lunch?", "after this PR", "which one?", "...all of them"],
-];
+// The conversations: lounge/conversations.json, checked by lounge.js and
+// handed over by the floor once it has read the file (main.js loadLounge).
+// Until then, or if the file has none, nobody talks.
+let scripts = [];
+export function setScripts(list) {
+  scripts = Array.isArray(list) ? list : [];
+}
+export const scriptsNow = () => scripts;
 
 // Frames for the person at `side` (0 talks first, 1 answers).
 export function chatFrames(script, side) {
@@ -52,14 +46,17 @@ export function oneConversation(visits, couch, now = Date.now()) {
 
 // What `side` is saying right now, or null.
 export function chatLine(script, side, now = Date.now()) {
+  if (!script) return null;
   const slot = Math.floor(now / SLOT_MS) % SLOTS;
   const line = Math.floor(slot / 2);
   if (line > 3 || line % 2 !== side) return null;
   return script[line] || null;
 }
 
-// One script per pair, picked by who they are and the time of day.
+// One script per pair, picked by who they are and the time of day; null
+// while there are none.
 export function pickScript(a, b, now = Date.now()) {
+  if (!scripts.length) return null;
   const epoch = Math.floor(now / EPOCH_MS);
-  return SCRIPTS[fnv(`${a}|${b}|${epoch}`) % SCRIPTS.length];
+  return scripts[fnv(`${a}|${b}|${epoch}`) % scripts.length];
 }

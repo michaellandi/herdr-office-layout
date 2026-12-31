@@ -45,6 +45,10 @@
       "lines": 100,
       "branches": 95.1
     },
+    "mods/office/mcp/remote-copy.mjs": {
+      "lines": 95.5,
+      "branches": 79
+    },
     "mods/office/src/access.js": {
       "lines": 100,
       "branches": 88.2

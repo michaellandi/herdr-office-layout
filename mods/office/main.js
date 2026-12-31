@@ -50,7 +50,7 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./src/ps.js";
 import { runningCommand } from "./src/process.js";
 import { notices } from "./src/notices.js";
-import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv, copyVersion, copyUsable } from "./src/remote.js";
+import { REMOTES_DOC, NODE_PROBE, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, copyUsable } from "./src/remote.js";
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
@@ -2446,34 +2446,6 @@ export default class Office extends View {
   }
 
   // The files' stamp (version and a hash of their text), read once per start.
-  async localStamp() {
-    if (this.remoteStamp) return this.remoteStamp;
-    const dir = `${appHome()}/mods/office`;
-    // The files' checksum from the system's cksum: hashing their text here (fnv)
-    // ran past the script's time budget once the list grew ("interrupted"), and
-    // then no copy was ever made. fnv of the text read here is the fallback.
-    let sum = null;
-    try {
-      const r = await exec("sh", ["-c", 'cd "$1" && shift && cat -- "$@" | cksum', "stamp", dir, ...REMOTE_FILES], { timeout: 8000 });
-      const m = /^(\d+)\s+(\d+)/.exec(String(r.stdout || "").trim());
-      if (m && (r.code === 0 || r.code === undefined)) sum = `${Number(m[1]).toString(16)}${Number(m[2]).toString(16)}`;
-    } catch {
-      sum = null;
-    }
-    let text = "";
-    if (!sum) for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
-    let version = "0";
-    try {
-      version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
-    } catch {
-      version = "0";
-    }
-    // The copy's version carries the storage format (remote.js copyVersion).
-    const copy = copyVersion(version.replace(/[^0-9A-Za-z._-]/g, "") || "0");
-    this.remoteStamp = { version: copy, stamp: stampOf(copy, sum || fnv(text)), dir };
-    return this.remoteStamp;
-  }
-
   remoteOffice() {
     if (demoOn() || checking()) return;
     let list = [];
@@ -2571,37 +2543,41 @@ export default class Office extends View {
     }
   }
 
-  // The files are copied again when the office's files changed, the node
-  // changed, after each probe (to see they are still there), and after a
-  // failure once RETRY_MS has gone by.
+  // The copy is looked at again every VERIFY_MS (office-say remote-copy then
+  // copies only when the files on disk changed or one is missing there), when
+  // the node changed, after each probe, and after a failure once RETRY_MS has gone by.
   installDue(st, now) {
     const i = st.install;
-    if (!i || !this.remoteStamp || i.stamp !== this.remoteStamp.stamp || i.node !== st.node.path) return true;
+    if (!i || i.node !== st.node.path) return true;
     if (i.state === "error") return now - (i.at || 0) > RETRY_MS;
     return (i.at || 0) < (st.node.at || 0) || now - (i.at || 0) > VERIFY_MS;
   }
 
+  // The copy itself is office-say's (mcp/remote-copy.mjs), read from disk each
+  // time: the files to copy come from the files, never from this running code,
+  // which may be older than them (a git pull before the office reloads). It
+  // copies into a staging folder, checks it there and only then switches.
   async installRemote(name, st) {
     try {
-      const { version, stamp, dir } = await this.localStamp();
       if (!st.data) throw new Error("no home folder");
       const root = remoteRoot(st.data);
-      const done = { state: "ok", version, stamp, node: st.node.path, root, home: remoteHome(root, version), say: stableSay(root) };
-      const have = await exec("sh", ["-c", installedScript(root, version)], { on: name, timeout: 20000 });
-      if (needsInstall(have && have.stdout, stamp, version)) {
-        // It was there and is gone (a new core under the same name, a cleaned home):
-        // ask the machine again first, since its home and node may differ now.
-        const was = st.install;
-        if (was && was.state === "ok" && was.stamp === stamp && was.node === st.node.path) {
-          this.setRemote(name, { node: { ...st.node, at: 0 }, install: { ...was, state: "gone", at: Date.now() } });
-          return;
-        }
-        const r = await exec("sh", installArgs({ machine: name, stamp, node: st.node.path, version, root, localDir: dir }), { timeout: 180000 });
-        if (!r || r.code !== 0) throw new Error(String((r && (r.stderr || r.stdout)) || "hc file write failed").trim().split("\n").pop().slice(0, 120));
+      const r = await exec("sh", [sayPath(appHome()), "remote-copy", name, st.node.path, root], { timeout: 300000 });
+      let got = null;
+      try {
+        got = JSON.parse(String((r && r.stdout) || "").trim().split("\n").pop() || "null");
+      } catch {
+        got = null;
       }
-      this.setRemote(name, { install: { ...done, at: Date.now() } });
+      if (!got) throw new Error(String((r && (r.stderr || r.stdout)) || "office-say remote-copy gave no answer").trim().split("\n").pop().slice(0, 120));
+      if (got.state !== "ok") throw Object.assign(new Error(String(got.error || "the copy failed").slice(0, 160)), { stamp: got.stamp });
+      // It was there and was gone (a new core under the same name, a cleaned
+      // home): it is copied again, and the machine is asked for its node again,
+      // since that may differ now (a different node is copied for next time).
+      const was = st.install;
+      if (got.had === "none" && was && was.state === "ok" && was.stamp === got.stamp) this.setRemote(name, { node: { ...st.node, at: 0 } });
+      this.setRemote(name, { install: { state: "ok", version: got.version, stamp: got.stamp, node: st.node.path, root, home: remoteHome(root, got.version), say: stableSay(root), at: Date.now() } });
     } catch (e) {
-      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 120), stamp: this.remoteStamp && this.remoteStamp.stamp, node: st.node.path, at: Date.now() } });
+      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 160), stamp: (e && e.stamp) || null, node: st.node.path, at: Date.now() } });
     }
   }
 

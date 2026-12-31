@@ -79,3 +79,15 @@ test("rejoinThread: a gone thread is null; members without a list are none", () 
   assert.deepEqual(t.members, []);
   assert.equal(t.from, "t5");
 });
+
+test("office-say remote-copy: one JSON line; a machine that can't be asked is an error, exit 1", () => {
+  const c = core();
+  const r = say(c, "", ["remote-copy", "nowhere", process.execPath, "/tmp/hol-no-such-root"]);
+  assert.equal(r.status, 1);
+  const got = JSON.parse(r.stdout.trim().split("\n").pop());
+  assert.equal(got.state, "error");
+  assert.match(got.error, /could not ask the machine/);
+  const u = say(c, "", ["remote-copy", "studio"]);
+  assert.equal(u.status, 1);
+  assert.match(u.stderr, /usage: office-say remote-copy/);
+});

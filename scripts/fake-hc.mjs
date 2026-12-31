@@ -7,14 +7,15 @@
 // FAKE_HC_DIR holds docs.json (name -> {value, version}) and sent.log (one JSON
 // line per `hc send`); FAKE_HC_TERMINALS is JSON: { "t1": { "name": "alice", "parent": "t9", "labels": {...}, "created": 1, "where": "space / tab" }, ... }.
 // Understands `connect` (doc.get, doc.set with the version check), `ls [--all] --json`, `get <t> --json`, `label`,
-// `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `--version` and `send`.
+// `run` (logged to runs.log), `kill` (with the terminals below it), `rm`, `file write`, `--version` and `send`.
 // FAKE_HC_MACHINES (a JSON list) are the other machines: `machine ls`, and documents with `on` (kept as "MACHINE:name").
 // `exec [--on M] ... -- ARGV` and `file read [--on M] [--offset N] PATH` run here (a "machine" shares this
 // computer's files), as hc 0.1.23 does them: a machine not listed, or in FAKE_HC_DOWN, exits 4; exec keeps the
 // first FAKE_HC_EXEC_CAP bytes of stdout (8 MiB) and still exits 0; file read gives whole lines up to
 // FAKE_HC_READ_CAP bytes (8 MB) with "[hc] lines A-B of C" on stderr when it stops early or is given --offset,
 // exits 3 (not_found) for a missing file and 6 for a binary one.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, realpathSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { spawnSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -37,7 +38,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
   const quit = (code) => {
     throw new Exit(code);
   };
-  const stdin = () => (typeof input === "function" ? input() : String(input ?? ""));
+  const stdin = () => (typeof input === "function" ? input() : Buffer.isBuffer(input) ? input : String(input ?? ""));
   let status = 0;
   try {
     const dir = env.FAKE_HC_DIR;
@@ -160,6 +161,32 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
         quit(0);
       }
       stdoutLine(JSON.stringify({ machines: JSON.parse(env.FAKE_HC_MACHINES || "[]").map((name) => ({ name, state: "connected" })) }));
+    } else if (cmd === "file" && rest[0] === "write") {
+      // file write [--on M] PATH: stdin to PATH, making folders (a machine shares this
+      // computer's files). FAKE_HC_WRITE_FAIL_AT=N: the Nth write (counted in
+      // writes.count) fails as a dropped connection does, exit 4.
+      const args = rest.slice(1);
+      let on = null;
+      const words = [];
+      for (let i = 0; i < args.length; i += 1) {
+        if (args[i] === "--on") on = args[++i];
+        else if (args[i] !== "--json") words.push(args[i]);
+      }
+      if (on && !JSON.parse(env.FAKE_HC_MACHINES || "[]").includes(on)) {
+        stderrLine(JSON.stringify({ error: { kind: "machine_unknown", message: `unknown machine "${on}"` } }));
+        quit(4);
+      }
+      const countFile = `${dir}/writes.count`;
+      const n = (existsSync(countFile) ? Number(readFileSync(countFile, "utf8")) || 0 : 0) + 1;
+      writeFileSync(countFile, String(n));
+      if (env.FAKE_HC_WRITE_FAIL_AT && n >= Number(env.FAKE_HC_WRITE_FAIL_AT)) {
+        stderrLine(JSON.stringify({ error: { kind: "machine_unreachable", message: `machine "${on}" is not connected` } }));
+        quit(4);
+      }
+      mkdirSync(dirname(words[0]), { recursive: true });
+      const body = stdin();
+      writeFileSync(words[0], Buffer.isBuffer(body) ? body : String(body));
+      stdoutLine(JSON.stringify({ path: words[0] }));
     } else if (cmd === "exec" || (cmd === "file" && rest[0] === "read")) {
       const args = cmd === "file" ? rest.slice(1) : rest;
       let on = null;

@@ -33,7 +33,7 @@ export const RETRY_MS = 2 * 60 * 1000;
 // step with their imports by check-logic; pi-office.js is not imported, it
 // is started by the hire's argv.
 export const REMOTE_FILES = [
-  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs", "mcp/kiro-session.mjs",
+  "office-say", "mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/office-core.mjs", "mcp/office-me.mjs", "mcp/office-helpers.mjs", "mcp/hire-wait.mjs", "mcp/artifact-core.mjs", "mcp/kiro-session.mjs", "mcp/remote-copy.mjs", "src/remote.js",
   "src/threads.js", "src/artifacts.js", "src/threadstore.js", "src/steering.js", "src/settingsdoc.js", "src/permissions.js", "src/subtree.js", "src/startpath.js", "src/hire.js", "src/mcp.js", "src/resume.js", "src/rehire.js",
   "src/brief.js", "src/send.js", "src/helperorder.js", "src/theme.js", "claude-resume", "node-path", "pi-office.js", "mod.json", "package.json",
 ];
@@ -168,41 +168,134 @@ export function fnv(text) {
 }
 export const stampOf = (version, hash) => `${version} ${hash}`;
 
-// The shell line that copies the files, run on this computer: for each pair,
-// `hc file write --on MACHINE REMOTE < LOCAL`, then the stamp, the node file,
-// the stable launcher and, last, "current" (so a half-done copy is never used).
-// The texts that are not files here go in as arguments, never spliced in.
-export function installScript() {
+// ---- The copy, as made from the files on disk (remote-copy.mjs) ----------
+// The list of files is worked out when the copy is made, from the files being
+// copied: what the remote programs import, followed file by file. A list kept
+// in the running code (REMOTE_FILES) goes stale the moment the files on disk
+// change under an office that has not reloaded: an older floor once copied the
+// new office-say.mjs without the new src/rehire.js it imports, and the copy
+// there could not start. REMOTE_FILES stays as the checked record of the same
+// set (check-logic compares them).
+export const COPY_ROOTS = ["mcp/office-say.mjs", "mcp/office-mcp.mjs", "mcp/hire-wait.mjs"];
+// Not imported by anything, but needed there: the launchers, the Claude
+// wrapper, the Pi extension a hire loads with -e, the version and ES modules.
+export const COPY_EXTRAS = ["office-say", "claude-resume", "node-path", "pi-office.js", "mod.json", "package.json"];
+
+// The relative imports in a module's text: from or import() of a path that
+// starts with ./ or ../, and a new URL of a .js or .mjs path beside it.
+export function importSpecs(src) {
+  const text = String(src || "");
   return [
-    'm=$1; stamp=$2; node=$3; launcher=$4; ver=$5; root=$6; shift 6',
-    'w() { hc file write --on "$m" "$1" > /dev/null; }',
-    'while [ $# -gt 1 ]; do w "$1" < "$2" || exit 1; shift 2; done',
-    'printf "%s\\n" "$node" | w "$root/$ver/mods/office/.node" || exit 1',
-    'printf "%s" "$launcher" | w "$root/office-say" || exit 1',
-    'printf "%s\\n" "$stamp" | w "$root/$ver/.stamp" || exit 1',
-    'printf "%s\\n" "$ver" | w "$root/current" || exit 1',
-    // hc file write makes plain files; agents run the launchers by their path
-    // (the reply line under every message), so they must be executable.
-    'hc exec --on "$m" chmod 755 "$root/office-say" "$root/$ver/mods/office/office-say" "$root/$ver/mods/office/claude-resume" "$root/$ver/mods/office/node-path" > /dev/null || exit 1',
-  ].join("\n");
+    ...[...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((m) => m[1]),
+    ...[...text.matchAll(/new URL\(\s*["'](\.\.?\/[^"']+\.m?js)["']/g)].map((m) => m[1]),
+  ];
 }
 
-// The arguments for installScript: sh -c SCRIPT x MACHINE STAMP NODE LAUNCHER VERSION ROOT (REMOTE LOCAL)...
-export function installArgs({ machine, stamp, node, version, root, localDir }) {
-  const pairs = [];
-  for (const f of REMOTE_FILES) pairs.push(`${root}/${version}/mods/office/${f}`, `${localDir}/${f}`);
-  return ["-c", installScript(), "office-install", machine, stamp, node, STABLE_LAUNCHER, version, root, ...pairs];
+// "a/b/../c.js" -> "a/c.js"; null when it leaves the folder.
+export function joinPath(from, spec) {
+  const out = [];
+  const dir = String(from).split("/").slice(0, -1);
+  for (const part of [...dir, ...String(spec).split("/")]) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (!out.length) return null;
+      out.pop();
+    } else out.push(part);
+  }
+  return out.join("/");
 }
 
-// Does the machine need the files (again)? What it has is the stamp and the
-// "current" it printed (installedScript); `want` is stampOf(version, hash).
-export const installedScript = (root, version) => `cat ${shq(`${root}/${version}/.stamp`)} 2>/dev/null; printf "current\\t"; cat ${shq(`${root}/current`)} 2>/dev/null`;
-export function needsInstall(printed, want, version) {
-  const text = String(printed || "");
-  const stamp = text.split("\n")[0].trim();
-  const current = (text.match(/current\t(.*)/) || [])[1];
-  return stamp !== want || String(current || "").trim() !== version;
+// Every file the copy needs, read through `read(path)` (text, or null when
+// there is no such file). { files, missing, outside }: files sorted; missing
+// and outside name what an import pointed at that is not there, or that
+// leaves mods/office. A loop with a stack, no inner function calling itself.
+export function copyFiles(read, roots = COPY_ROOTS, extras = COPY_EXTRAS) {
+  const seen = new Set();
+  const missing = [];
+  const outside = [];
+  const stack = [...roots];
+  while (stack.length) {
+    const f = stack.pop();
+    if (seen.has(f)) continue;
+    const src = read(f);
+    if (src === null || src === undefined) {
+      missing.push(f);
+      continue;
+    }
+    seen.add(f);
+    for (const spec of importSpecs(src)) {
+      const to = joinPath(f, spec);
+      if (to === null) outside.push(`${f} -> ${spec}`);
+      else if (!seen.has(to)) stack.push(to);
+    }
+  }
+  for (const f of extras) {
+    if (read(f) === null || read(f) === undefined) missing.push(f);
+    else seen.add(f);
+  }
+  return { files: [...seen].sort(), missing: [...new Set(missing)].sort(), outside };
 }
+
+// What the machine has, asked with `sh -c CHECK x ROOT VERSION FILE...`: the
+// folder's stamp, "current", and each needed file that is not there.
+export const CHECK_SCRIPT = [
+  'r=$1; v=$2; shift 2',
+  'printf "stamp\\t"; head -n 1 "$r/$v/.stamp" 2>/dev/null; echo',
+  'printf "current\\t"; head -n 1 "$r/current" 2>/dev/null; echo',
+  'for f in "$@"; do [ -f "$r/$v/mods/office/$f" ] || printf "missing\\t%s\\n" "$f"; done',
+].join("\n");
+export function parseCheck(text) {
+  const out = { stamp: "", current: "", missing: [] };
+  for (const line of String(text || "").split("\n")) {
+    const i = line.indexOf("\t");
+    if (i < 0) continue;
+    const k = line.slice(0, i);
+    const v = line.slice(i + 1).trim();
+    if (k === "stamp" && !out.stamp) out.stamp = v;
+    else if (k === "current" && !out.current) out.current = v;
+    else if (k === "missing" && v) out.missing.push(v);
+  }
+  return out;
+}
+// A copy is needed when the stamp or "current" differ, or a file is missing
+// under a matching stamp (removed by hand, a cleaned folder): it heals itself.
+export const needsCopy = (have, want, version) => have.stamp !== want || have.current !== version || have.missing.length > 0;
+// Nothing there at all: no stamp, no "current" (a new machine or a cleaned home).
+export const nothingThere = (have) => !have.stamp && !have.current;
+
+// Checks a copy in its staging folder before it is used, run there as
+// `sh -c VERIFY x DIR NODE FILE:SIZE...`: every file at its size, every
+// relative import of every module resolving inside DIR, and `office-say help`
+// starting. Exit 0 only when all three hold; what failed goes to stderr.
+export const RESOLVE_JS = [
+  'const fs = require("fs"), p = require("path"); const dir = process.argv[1]; let bad = [];',
+  'const walk = [dir]; while (walk.length) { const d = walk.pop(); for (const e of fs.readdirSync(d, { withFileTypes: true })) {',
+  '  const f = p.join(d, e.name); if (e.isDirectory()) { walk.push(f); continue; } if (!/\\.m?js$/.test(e.name)) continue;',
+  '  const src = fs.readFileSync(f, "utf8");',
+  '  for (const m of src.matchAll(/(?:from|import)\\s*\\(?\\s*["\'](\\.\\.?\\/[^"\']+)["\']/g)) { const to = p.resolve(p.dirname(f), m[1]);',
+  '    if (!to.startsWith(dir + p.sep) || !fs.existsSync(to)) bad.push(p.relative(dir, f) + " -> " + m[1]); } } }',
+  'if (bad.length) { console.error("imports that do not resolve: " + bad.join(", ")); process.exit(1); }',
+].join("\n");
+export const VERIFY_SCRIPT = [
+  'd=$1; node=$2; js=$3; shift 3',
+  'for fs in "$@"; do f=${fs%:*}; n=${fs##*:}',
+  '  [ -f "$d/$f" ] || { echo "missing $f" >&2; exit 1; }',
+  '  [ "$(wc -c < "$d/$f" | tr -d " ")" = "$n" ] || { echo "wrong size: $f" >&2; exit 1; }',
+  'done',
+  '"$node" -e "$js" "$d" || exit 1',
+  'sh "$d/office-say" help > /dev/null || { echo "office-say help failed" >&2; exit 1; }',
+].join("\n");
+
+// Puts a checked staging folder in place as the version folder, as `sh -c
+// SWAP x ROOT VERSION STAGE`: the old folder moves aside, the new one in, the
+// old one goes. Two renames, so the folder is never half one and half the other.
+export const SWAP_SCRIPT = [
+  'r=$1; v=$2; s=$3',
+  'rm -rf "$r/.old-$v"',
+  'if [ -e "$r/$v" ]; then mv "$r/$v" "$r/.old-$v" || exit 1; fi',
+  'mv "$s" "$r/$v" || { [ -e "$r/.old-$v" ] && mv "$r/.old-$v" "$r/$v"; exit 1; }',
+  'rm -rf "$r/.old-$v"',
+].join("\n");
 
 // What a person is told when a machine cannot run the office tools, or null.
 // `st` is that machine's entry in REMOTES_DOC.

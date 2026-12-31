@@ -16,6 +16,8 @@
 //   office-say rm <id>                                      delete one (a later say brings it back)
 //   office-say rejoin OLD=NEW[:NAME] ... [--why TEXT]       re-hired agents (Team, Re-hire) take their old
 //                                                           places in every thread here; one note in each
+//   office-say remote-copy MACHINE NODE ROOT                the office's copy on another machine, from the
+//                                                           files on disk, checked before it is used (remote-copy.mjs)
 //   office-say kiro-claim <terminal>                        record which Kiro session a terminal runs
 //                                                           (label office.session), when only one can be it
 //   office-say demo | demo-clear                            a made-up floor's worth
@@ -180,6 +182,16 @@ function cmdRejoin(o) {
   if (!pairs.length || pairs.some((p) => !p)) throw new Error("usage: office-say rejoin OLD=NEW[:NAME[:helper]] ... [--why TEXT]");
   const changed = rejoinThreads({ pairs, text: (back) => rejoinNote(back, o.why) });
   console.log(o.json ? JSON.stringify({ threads: changed }) : changed.length ? `rejoined ${changed.join(", ")}` : "no thread names them");
+}
+
+// remote-copy studio /usr/bin/node /home/you/.local/share/herdr-office: one JSON line (remote-copy.mjs).
+async function cmdRemoteCopy(o) {
+  const [, machine, node, root] = o._;
+  if (!machine || !node || !root) throw new Error("usage: office-say remote-copy MACHINE NODE ROOT");
+  const { remoteCopy } = await import("./remote-copy.mjs");
+  const r = remoteCopy({ machine, node, root });
+  console.log(JSON.stringify(r));
+  if (r.state !== "ok") process.exitCode = 1;
 }
 
 // kiro-claim t7: { id } when one session can only be its own (kiro-session.mjs).
@@ -412,14 +424,14 @@ async function cmdMcp() {
 const o = args(process.argv.slice(2));
 const commands = {
   new: cmdNew, say: cmdSay, rename: cmdRename, owner: cmdOwner, show: cmdShow, rm: cmdRm, demo: cmdDemo, "demo-clear": cmdDemoClear,
-  rejoin: cmdRejoin, "kiro-claim": cmdKiroClaim,
+  rejoin: cmdRejoin, "kiro-claim": cmdKiroClaim, "remote-copy": cmdRemoteCopy,
   check: cmdCheck, help: cmdHelp, skill: cmdSkill, "install-skill": cmdInstallSkill, "uninstall-skill": cmdUninstallSkill,
   mcp: cmdMcp, artifact: cmdArtifact,
 };
 try {
   const run = commands[o._[0]];
   if (!run) {
-    console.log("usage: office-say new|say|rename|owner|show|rm|rejoin|kiro-claim|check|help|skill|install-skill|uninstall-skill|mcp|artifact|demo|demo-clear (see the top of office-say.mjs)");
+    console.log("usage: office-say new|say|rename|owner|show|rm|rejoin|kiro-claim|remote-copy|check|help|skill|install-skill|uninstall-skill|mcp|artifact|demo|demo-clear (see the top of office-say.mjs)");
     process.exit(o._[0] ? 2 : 0);
   }
   // A thread kept on another machine: --on names it (the Threads view does), else

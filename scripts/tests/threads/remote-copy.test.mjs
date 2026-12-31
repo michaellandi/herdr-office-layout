@@ -164,3 +164,43 @@ test("incomplete files here, or a machine that can't be asked, copy nothing", ()
   assert.equal(far.state, "error");
   assert.match(far.error, /could not ask the machine/);
 });
+
+// Each step after the check can fail on the far side. A stub run fails exactly one
+// (the rest go to the fake hc), and the error names the step.
+test("each copy step that fails is named in the error; before the swap the staging folder goes, after it the old copy is still current", () => {
+  const via = (args, opts = {}) => fakeHc(args, { input: opts.input ?? "", env: process.env });
+  const failing = (match, answer = { status: 1, stdout: "", stderr: "first line\nquota exceeded\n" }) => (args, opts) => (match(args) ? answer : via(args, opts));
+  const isWrite = (end) => (a) => a[0] === "file" && a[1] === "write" && String(a.at(-1)).endsWith(end);
+  const isExec = (word) => (a) => a[0] === "exec" && a.includes(word);
+  const cases = [
+    [isWrite("/.node"), /^could not write \.node: quota exceeded$/, true],
+    [(a) => isExec("chmod")(a) && a.some((x) => String(x).includes("/.stage-")), /^could not make the launchers executable: quota exceeded$/, true],
+    [isExec("office-swap"), /^could not put the new copy in place: quota exceeded$/, true],
+    [(a) => isWrite("/office-say")(a) && !a.some((x) => String(x).includes("/.stage-")), /^could not write office-say: quota exceeded$/, false],
+    [(a) => isExec("chmod")(a) && !a.some((x) => String(x).includes("/.stage-")), /^could not make the launcher executable: quota exceeded$/, false],
+  ];
+  for (const [match, error, staged] of cases) {
+    const w = world();
+    const r = w.copy({ run: failing(match) });
+    assert.equal(r.state, "error", String(error));
+    assert.match(r.error, error);
+    assert.equal(r.had, "none");
+    if (staged) assert.deepEqual(existsSync(w.root) ? readdirSync(w.root).filter((f) => f.startsWith(".stage")) : [], [], `${error}: the staging folder was removed`);
+  }
+  // No answer at all, or an empty one, reads "no answer".
+  const w = world();
+  assert.match(w.copy({ run: failing(isExec("office-swap"), null) }).error, /^could not put the new copy in place: no answer$/);
+  const w2 = world();
+  assert.match(w2.copy({ run: failing(isExec("office-swap"), { status: 1, stdout: "", stderr: "" }) }).error, /: no answer$/);
+});
+
+test("copyPlan: a mod.json without a usable version counts as version 0", () => {
+  for (const text of ["not json {", JSON.stringify({ name: "office" }), JSON.stringify({ version: "!!!" })]) {
+    const w = world();
+    writeFileSync(join(w.mod, "mod.json"), text);
+    const plan = RC.copyPlan(w.mod);
+    assert.equal(plan.error, undefined, text);
+    assert.equal(plan.version, RC.copyPlan(w.mod).version);
+    assert.match(plan.version, /^0(\.|$)/, `${text}: ${plan.version}`);
+  }
+});

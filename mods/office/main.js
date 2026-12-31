@@ -1443,8 +1443,10 @@ export default class Office extends View {
     if (this.helperTheme && theme !== this.helperTheme) {
       this.helperTheme = theme;
       let app = null;
+      let set = null;
       try { app = appTheme(); } catch { /* no app theme to follow */ }
-      applyTheme(theme, app);
+      try { set = settings(); } catch { /* no settings to read */ }
+      applyTheme(theme, app, set);
       openHelperView(this.helperAddress, this.helperNarrow);
       return;
     }
@@ -5918,8 +5920,10 @@ export default class Office extends View {
   render() {
     // The look: whatever theme is saved, applied before anything draws.
     let app = null;
+    let set = null;
     try { app = appTheme(); } catch { /* no app theme to follow */ }
-    applyTheme(this.themeId(), app);
+    try { set = settings(); } catch { /* no settings to read */ }
+    applyTheme(this.themeId(), app, set);
     // Padding under the panes, as wide as the gaps beside them.
     if (this.role === "foot") return div().size_full().bg(C.foot);
     // Only the floor shrinks to fit; every other view is drawn at K.

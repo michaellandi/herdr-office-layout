@@ -62,6 +62,25 @@ export function needsYou(desks = [], terminals = []) {
   return out;
 }
 
+// The terminals under desks that are not drawn (desks of other spaces), at
+// any depth, so the graph does not show those helpers as desk-less orphans.
+// `hiddenDesks`: a Set of desk addresses. Parents are walked in a loop, at most
+// 16 steps, as in needsYou.
+export function underHidden(terminals = [], hiddenDesks = new Set()) {
+  const out = new Set();
+  if (!hiddenDesks || !hiddenDesks.size) return out;
+  const byAddress = new Map((terminals || []).filter((t) => t && t.address).map((t) => [t.address, t]));
+  for (const t of byAddress.values()) {
+    if (hiddenDesks.has(t.address)) continue;
+    let up = parentAddress(t);
+    for (let i = 0; up && i < 16; i += 1) {
+      if (hiddenDesks.has(up) || out.has(up)) { out.add(t.address); break; }
+      up = parentAddress(byAddress.get(up));
+    }
+  }
+  return out;
+}
+
 // What needs you outside the shown space: how many, and which spaces in the
 // order Herdr lists them (the first is where the space button's count goes).
 // Nothing with all spaces shown, and nothing in an archived space (the archive

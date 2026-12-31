@@ -114,3 +114,30 @@ test("textPx: wider for capitals and m/w, narrower for i/l and dashes, a flat 0.
   assert.ok(V.textPx("harbor", 13, { bold: true }) > V.textPx("harbor", 13));
   assert.equal(V.textPx(null, 13), 0);
 });
+
+test("with one space shown, another space's desk takes its helpers with it: none become 'no desk' orphans in the graph", async () => {
+  const { buildForest } = await import("../../../mods/office/src/graph-layout.js");
+  const term = (address, parent, created) => ({ address, parent, state: "live", status: "idle", created_ms: created });
+  // harbor: desk t1 with helper t11. reef: desk t2 with helpers t21 > t22, and t23.
+  const terminals = [term("t1", null, 1), term("t2", null, 2), term("t11", "t1", 11), term("t21", "t2", 21), term("t22", "t21", 22), term("t23", "t2", 23), term("t9", "t99", 9)];
+  const panes = [{ terminal: "t1" }, { terminal: "t2" }];
+  const off = new Set(["t2"]);
+  const hidden = V.underHidden(terminals, off);
+  assert.deepEqual([...hidden].sort(), ["t21", "t22", "t23"], "reef's helpers at any depth; not harbor's, not a real orphan");
+  // The graph's filter (graph.js graphData): only harbor's desk, and the terminals not under reef's desk.
+  const kept = terminals.filter((t) => !hidden.has(t.address) && !off.has(t.address));
+  const forest = buildForest({ desks: [{ address: "t1", space: "a", spaceName: "harbor" }], terminals: kept, panes });
+  const spaces = forest.flatMap((b) => b.spaces);
+  const drawn = [];
+  const walk = (n) => { drawn.push(n.address); n.children.forEach(walk); };
+  spaces.forEach((sp) => sp.roots.forEach(walk));
+  assert.ok(!drawn.some((a) => ["t2", "t21", "t22", "t23"].includes(a)), `reef's tree is not drawn: ${drawn}`);
+  assert.ok(drawn.includes("t11"), "harbor's helper is");
+  assert.ok(drawn.includes("t9"), "a real orphan (its parent is gone) is still drawn, under 'no desk'");
+  // Without the filter, reef's helpers would have been drawn as orphans: the bug this guards.
+  const unfiltered = buildForest({ desks: [{ address: "t1", space: "a", spaceName: "harbor" }], terminals: terminals.filter((t) => t.address !== "t2"), panes });
+  const orphans = unfiltered.flatMap((b) => b.spaces).filter((sp) => sp.id === "\u0000none").flatMap((sp) => sp.roots.map((r) => r.address));
+  assert.ok(orphans.includes("t21"), "the old way drew reef's helper as an orphan");
+  assert.deepEqual([...V.underHidden(terminals, new Set())], [], "nothing hidden: nothing left out");
+  assert.deepEqual([...V.underHidden([{ address: "x", parent: "y" }, { address: "y", parent: "x" }], off)], [], "a loop of parents ends");
+});

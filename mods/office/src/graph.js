@@ -25,7 +25,7 @@ import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
 import { VIEW_DOC } from "./view.js";
-import { SPACE_VIEW_DOC, ONE as ONE_SPACE, shownSpace, inView, needsYou } from "./spaceview.js";
+import { SPACE_VIEW_DOC, ONE as ONE_SPACE, shownSpace, inView, needsYou, underHidden } from "./spaceview.js";
 import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView, keptViews, withKeptView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
@@ -338,7 +338,12 @@ function graphData(view) {
   } catch {
     order = [];
   }
-  const forest = buildForest({ desks, terminals: terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
+  // With one space shown, the helpers of the other spaces' desks are left out
+  // too: without their desk they would be drawn as desk-less orphans, and the
+  // graph would show every space after all. They still count in the rail (away).
+  const offDesks = new Set(everyDesk.filter((a) => !inView(shownId, a.space)).map((a) => a.address));
+  const hiddenTerms = underHidden(terms, offDesks);
+  const forest = buildForest({ desks, terminals: hiddenTerms.size ? terms.filter((t) => t && !hiddenTerms.has(t.address) && !offDesks.has(t.address)) : terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
   // The labels each terminal carries (what the floor shows under a name). When
   // a drawn node has any, every node gets a row for them, so rows stay level.
   const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));

@@ -10,7 +10,7 @@ import * as T from "../../../mods/office/src/threads.js";
 import { DOC_NAME } from "../../../mods/office/src/settingsdoc.js";
 import { fakeCore, inProcess, use, say, TERMINALS } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/office-core.mjs");
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 

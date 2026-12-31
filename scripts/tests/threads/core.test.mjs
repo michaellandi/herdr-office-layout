@@ -5,7 +5,7 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { fakeCore, inProcess, use, threadValue, LAUNCHER, TERMINALS } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/office-core.mjs");
 const { MAX_TEXT } = await import("../../../mods/office/src/threads.js");
 

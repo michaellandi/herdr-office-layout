@@ -17,6 +17,16 @@ if [ "$1" = run ] && [ -n "$FAKE_RUN_FAIL" ]; then echo "hc: cannot start" >&2; 
 if [ "$1" = kill ] && [ -n "$FAKE_NO_KILL" ]; then exit 0; fi
 exec "${process.execPath}" "${FAKE_HC}" "$@"`);
 process.env.HC_BIN = wrapper;
+// In this process office-core answers through fakeHc, a function, instead of a node process per
+// call; the wrapper above is what spawned calls run (the task typer, the server test).
+const { fakeHc } = await import(new URL("../../fake-hc.mjs", import.meta.url).href);
+const { setTransport } = await import("../../../mods/office/mcp/office-core.mjs");
+setTransport((args, opts = {}) => {
+  if (args[0] === "run" && process.env.FAKE_RUN_FAIL) return { status: 4, stdout: "", stderr: "hc: cannot start\n" };
+  if (args[0] === "kill" && process.env.FAKE_NO_KILL) return { status: 0, stdout: "", stderr: "" };
+  const r = fakeHc(args, { input: opts.input ?? "", env: process.env });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+});
 const H = await import("../../../mods/office/mcp/office-helpers.mjs");
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");
 const Me = await import("../../../mods/office/mcp/office-me.mjs");

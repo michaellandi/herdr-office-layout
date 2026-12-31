@@ -7,7 +7,7 @@ import { writeFileSync, existsSync, readFileSync, statSync, readdirSync } from "
 import { join } from "node:path";
 import { artifactCore, useArt, inProcess, threadWith, PNG, PATCH } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/artifact-core.mjs");
 const A = C.A;
 

@@ -12,7 +12,7 @@ import { artifactCore, useArt, inProcess } from "./fixtures.mjs";
 import { settingsDoc } from "../threads/fixtures.mjs";
 import { settingsValue, fromSettings, machineSettings } from "../../../mods/office/src/settingsdoc.js";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/artifact-core.mjs");
 
 const cores = [];

@@ -5,7 +5,7 @@
 // agent config: HC_BIN is always the wrapper below, HOME and HERDR_APP_HOME are
 // temp folders.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, mkdirSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +17,7 @@ export const SAY = join(MOD, "mcp/office-say.mjs");
 export const LAUNCHER = join(MOD, "office-say");
 export const SERVER = join(MOD, "mcp/office-mcp.mjs");
 export const FAKE_HC = here("../../fake-hc.mjs");
+const { fakeHc } = await import(pathToFileURL(FAKE_HC).href);
 export const NODE = process.execPath;
 
 // A small office: lead's desk in harbor with two helpers (ada, bo) and a
@@ -87,7 +88,7 @@ if (args[0] === "connect" && (mode === "noanswer" || mode === "rpcerror" || mode
   process.stderr.write("broken install\\n");
   process.exit(1);
 } else {
-  await import(${JSON.stringify(pathToFileURL(FAKE_HC).href)});
+  (await import(${JSON.stringify(pathToFileURL(FAKE_HC).href)})).main(args);
 }
 `;
 
@@ -153,11 +154,27 @@ export function fakeCore({ terminals = TERMINALS, docs = {}, settings = true, sh
   return core;
 }
 
+// The in-process answer for office-core (its setTransport): the same fake core,
+// called as a function instead of a node process per call, and logged to
+// calls.log as the wrapper does. A misbehaviour (FAKE_HC_MODE) lives in the
+// wrapper, so a call made in a mode goes the spawned way, through the wrapper.
+export function inProcessTransport(wrapper) {
+  return (args, opts = {}) => {
+    if (process.env.FAKE_HC_MODE) return spawnSync(wrapper, args, { encoding: "utf8", ...opts });
+    const dir = process.env.FAKE_HC_DIR;
+    if (dir && existsSync(dir)) appendFileSync(join(dir, "calls.log"), `${args[0]}\n`);
+    const r = fakeHc(args, { input: opts.input ?? "", env: process.env });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+}
+
 // For tests that import office-core in this process: office-core reads HC_BIN
-// once, at import, so point it at one wrapper for the whole file (removed on
-// exit), and switch cores with use(). Call before importing office-core.
+// once, at import, so it points at one wrapper for the whole file (removed on
+// exit; what spawned calls and detached sends run), and its transport answers
+// in-process (inProcessTransport). Switch cores with use(). Await it before
+// importing office-core or anything that imports it.
 let shared = null;
-export function inProcess() {
+export async function inProcess() {
   if (!shared) {
     const dir = mkdtempSync(join(tmpdir(), "hol-threads-hc-"));
     shared = join(dir, "hc.mjs");
@@ -166,6 +183,8 @@ export function inProcess() {
     process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
   }
   process.env.HC_BIN = shared;
+  const core = await import("../../../mods/office/mcp/office-core.mjs");
+  core.setTransport(inProcessTransport(shared));
   return shared;
 }
 

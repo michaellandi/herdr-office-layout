@@ -16,7 +16,7 @@ import { artifactCore, useArt, inProcess } from "./fixtures.mjs";
 import * as D from "../../../mods/office/src/artifactdelete.js";
 import * as U from "../../../mods/office/src/artifactui.js";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/artifact-core.mjs");
 const FAKE = fileURLToPath(new URL("../../fake-hc.mjs", import.meta.url));
 

@@ -5,7 +5,7 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { artifactCore, useArt, inProcess, threadWith, workFolder, TERMINALS } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/artifact-core.mjs");
 
 const cores = [];

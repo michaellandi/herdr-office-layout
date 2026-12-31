@@ -8,7 +8,7 @@ import { test, describe, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { fakeCore, inProcess, use, TERMINALS } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/office-core.mjs");
 const T = await import("../../../mods/office/src/threads.js");
 

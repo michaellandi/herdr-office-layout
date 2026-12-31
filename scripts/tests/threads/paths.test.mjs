@@ -10,7 +10,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { MOD, inProcess } from "./fixtures.mjs";
 
-inProcess();
+await inProcess();
 const C = await import("../../../mods/office/mcp/office-core.mjs");
 const H = await import("../../../mods/office/mcp/office-helpers.mjs");
 const { sayPath } = await import("../../../mods/office/src/steering.js");

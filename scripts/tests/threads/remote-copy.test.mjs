@@ -142,14 +142,20 @@ test("a file missing under a matching stamp is copied again (self-heal)", () => 
 test("a copy that does not check out is never used", () => {
   const w = world();
   const first = w.copy();
-  // A node there that cannot run the files: the check in the staging folder fails.
   writeFileSync(join(w.mod, "mod.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(w.mod, "mod.json"), "utf8")), note: "changed" }));
-  const r = w.copy({ node: "/bin/false" });
-  assert.equal(r.state, "error");
-  assert.match(r.error, /did not check out/);
-  assert.equal(w.current(), first.version);
-  assert.equal(w.say(["help"]).status, 0);
-  assert.deepEqual(readdirSync(w.root).filter((f) => f.startsWith(".")), []);
+  // A node there that fails without a word, and one that is not there at all (the
+  // shell says so on stderr). Made here, so the result is the same on every system
+  // (/bin/false is missing on macOS).
+  const silent = join(w.box, "silent-node");
+  writeFileSync(silent, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  for (const [node, said] of [[silent, /did not check out: no answer$/], [join(w.box, "no-such-node"), /did not check out: .*no-such-node/]]) {
+    const r = w.copy({ node });
+    assert.equal(r.state, "error");
+    assert.match(r.error, said);
+    assert.equal(w.current(), first.version);
+    assert.equal(w.say(["help"]).status, 0);
+    assert.deepEqual(readdirSync(w.root).filter((f) => f.startsWith(".")), []);
+  }
 });
 
 test("incomplete files here, or a machine that can't be asked, copy nothing", () => {

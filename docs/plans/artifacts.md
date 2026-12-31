@@ -22,11 +22,11 @@ An artifact can stand on its own, or be attached to threads. Attaching posts a n
 
 ## Who can see one
 
-The person sees every artifact. For agents, Mike's rule is that an artifact is visible to the desk and the children that made it, and that other agents can be added like thread members. That maps onto what exists in three parts.
+The person sees every artifact. For agents, the owner's rule is that an artifact is visible to the desk and the children that made it, and that other agents can be added like thread members. That maps onto what exists in three parts.
 
 First, the family. `office.root` is the label the office already writes on every terminal: the desk at the top of its tree. An artifact records its author's root when it is put. Anyone whose root is the same, at any depth, can see it. This is the same test `mentionAllowed` uses for the `family` setting in `src/threads.js`, so the two stay in step, including the rule that the same bare `t1` on two machines is two desks.
 
-Second, the members. An artifact has a list of addresses added by `artifact_share`, the way a mention adds someone to a thread. The author, or anyone in the author's family, may add members. Adding someone outside the sharer's Talk (`office.talk`: off, family, space, all) is allowed and flagged, never refused, because that is how Talk works for messages today ("watch only"): it tells the person and the other agent, it does not stop anything. Mike confirmed this: anyone who has access to an artifact sees it, and sharing outside Talk is flagged like a mention. The flag is kept on the artifact and shown in the viewer.
+Second, the members. An artifact has a list of addresses added by `artifact_share`, the way a mention adds someone to a thread. The author, or anyone in the author's family, may add members. Adding someone outside the sharer's Talk (`office.talk`: off, family, space, all) is allowed and flagged, never refused, because that is how Talk works for messages today ("watch only"): it tells the person and the other agent, it does not stop anything. The owner confirmed this: anyone who has access to an artifact sees it, and sharing outside Talk is flagged like a mention. The flag is kept on the artifact and shown in the viewer.
 
 Third, the threads. When an artifact is attached to a thread, the thread's members can see it, including members who join later, since the check is made when it is read. That is what "visibility follows threads" means in practice, and it is why attaching needs no separate sharing step.
 
@@ -38,7 +38,7 @@ Bytes are copied at put time into an office-owned folder on the machine where th
 
 Only metadata lives in the core's shared documents, never a body. `office.artifacts` is an index (id, title, kind, author, latest version, updated, size, machine, thread count), kept in pages the way `threadstore.js` pages threads so it can grow, and `office.artifact.<id>` holds one artifact: its versions with file name, size, hash, note, language, image size, and for a diff the file and line counts that the chip shows; its members and threads; its shared lines for a link. Writes use the core's version check with retry, as `update` does for threads.
 
-The limits are 8 MiB per version, 20 versions per artifact, 1 GiB in total, and 2,000 artifacts (Mike kept the ceiling as proposed for now). Over the per-version limit the tool fails and says the size and the limit; the bytes are never cut. A twenty-first version removes the oldest one's file and marks it `pruned` in the list, so a thread that pinned it shows "this version was removed" and not a broken chip. When the total would pass 1 GiB the put is refused with `store_full` and the sizes; the office never deletes another agent's artifact to make room. The person can delete any artifact or version from the viewer (two presses, as with threads), and an agent can delete its own.
+The limits are 8 MiB per version, 20 versions per artifact, 1 GiB in total, and 2,000 artifacts (the owner kept the ceiling as proposed for now). Over the per-version limit the tool fails and says the size and the limit; the bytes are never cut. A twenty-first version removes the oldest one's file and marks it `pruned` in the list, so a thread that pinned it shows "this version was removed" and not a broken chip. When the total would pass 1 GiB the put is refused with `store_full` and the sizes; the office never deletes another agent's artifact to make room. The person can delete any artifact or version from the viewer (two presses, as with threads), and an agent can delete its own.
 
 Nothing else is ever deleted by itself. An artifact is kept until someone deletes it, unless a time to live was set. `artifact_put` takes an optional `ttl` (seconds, or a short form such as `30m`, `12h` or `7d`; `0` or `none` clears it), and calling it with an `id` and a `ttl` but no `path`, `text` or `url` changes only that, with no new version. The expiry time is fixed when the ttl is set (`expires_at`). The server sweeps: every `artifact_` call and `office-say artifact sweep` first remove the artifacts on that machine whose time has passed (files, index entry and document), and the office runs the same sweep every fifteen minutes in a later step. What remains of an expired artifact is a small tombstone (id, title, kind, the versions' names and sizes, "expired at"), kept for 30 days so a chip in an old thread says "expired" and not "missing", then dropped.
 
@@ -118,7 +118,7 @@ The first PR should be step 2 with step 1 inside it. It is the format and the to
 
 ## Decided, and what is left
 
-Mike's answers: sharing outside Talk is allowed and flagged; the badge counts new or updated artifacts; a refused put leaves a note in the thread; artifacts are kept until deleted unless a ttl is set; the 2,000 ceiling stays. Still open:
+The owner's answers: sharing outside Talk is allowed and flagged; the badge counts new or updated artifacts; a refused put leaves a note in the thread; artifacts are kept until deleted unless a ttl is set; the 2,000 ceiling stays. Still open:
 
 1. The folder is readable by any process of the same user. Is "enforced by the tools, said plainly" enough?
 2. A Mac agent attaching to a thread on another machine is refused at first. Is that acceptable until the copy-up step?

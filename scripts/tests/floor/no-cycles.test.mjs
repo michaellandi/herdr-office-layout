@@ -8,7 +8,7 @@
 // function around it leaked that closure and everything it captured.
 // subtree.js descendants ran many times a tick (once or twice per helper, from
 // helperMap, helperCards, readBlocked), and permissions.js effectiveAll leaked
-// its whole memo each pass. In a throwaway office with Mike's terminals the
+// its whole memo each pass. In a throwaway office with the owner's terminal tree the
 // mod's free memory fell about 3 MB a minute; once it was gone an allocation
 // failed with no error object to throw, QuickJS threw a bare null, and every
 // render of the floor showed Null"null". Measured in the app: 3,000
@@ -76,7 +76,7 @@ test("no inner function in the office mod calls itself (Herdr never frees the cy
   assert.deepEqual(found, [], "rewrite these as a loop or a top-level function");
 });
 
-// Mike's tree when the floor broke: Gus (t7w) with re-hired helpers that have
+// A tree like the one on the floor when it broke: a desk (t7) with re-hired helpers that have
 // their own, a finished old root with the same names, a loop, a remote desk.
 const kidsOf = (pairs) => {
   const m = new Map();
@@ -88,10 +88,10 @@ const kidsOf = (pairs) => {
 };
 
 test("descendants: depth first in list order, each once, cut at the cap, a loop ends", () => {
-  const kids = kidsOf([["t7w", "t8"], ["t7w", "t9"], ["t8", "t10"], ["t10", "t11"], ["t9", "t12"], ["t11", "t8"], ["t12", "t7w"]]);
-  const got = descendants(kids, "t7w").map((d) => `${d.node.address}@${d.depth}`);
+  const kids = kidsOf([["t7", "t8"], ["t7", "t9"], ["t8", "t10"], ["t10", "t11"], ["t9", "t12"], ["t11", "t8"], ["t12", "t7"]]);
+  const got = descendants(kids, "t7").map((d) => `${d.node.address}@${d.depth}`);
   assert.deepEqual(got, ["t8@1", "t10@2", "t11@3", "t9@1", "t12@2"]);
-  assert.deepEqual(descendants(kids, "t7w", 2).map((d) => d.node.address), ["t8", "t10", "t9", "t12"]);
+  assert.deepEqual(descendants(kids, "t7", 2).map((d) => d.node.address), ["t8", "t10", "t9", "t12"]);
   assert.deepEqual(descendants(kids, "nobody"), []);
   // A chain deeper than any real tree: no stack to overflow, and the cap holds.
   const chain = kidsOf(Array.from({ length: 5000 }, (_, i) => [`c${i}`, `c${i + 1}`]));
@@ -109,15 +109,15 @@ test("helpersAfterParents: each helper after its parent, deeper ones after their
 
 test("buildForest: the graph's trees and counts are as before for a nested tree past the cap", () => {
   const terminals = [
-    { address: "t7w", state: "live" },
-    { address: "t8", parent: "t7w", created_ms: 1, state: "live" },
-    { address: "t9", parent: "t7w", created_ms: 2, state: "live" },
+    { address: "t7", state: "live" },
+    { address: "t8", parent: "t7", created_ms: 1, state: "live" },
+    { address: "t9", parent: "t7", created_ms: 2, state: "live" },
     { address: "t10", parent: "t8", created_ms: 3, state: "live" },
     { address: "t11", parent: "t10", created_ms: 4, state: "live" },
   ];
-  const forest = buildForest({ desks: [{ address: "t7w", machine: null, space: "s", spaceName: "S" }], terminals, panes: [{ terminal: "t7w" }], cap: 2 });
+  const forest = buildForest({ desks: [{ address: "t7", machine: null, space: "s", spaceName: "S" }], terminals, panes: [{ terminal: "t7" }], cap: 2 });
   const root = forest[0].spaces[0].roots[0];
-  assert.equal(root.address, "t7w");
+  assert.equal(root.address, "t7");
   assert.equal(root.below, 4);
   assert.deepEqual(root.children.map((c) => c.address), ["t8", "t9"]);
   const t10 = root.children[0].children[0];
@@ -129,17 +129,17 @@ test("buildForest: the graph's trees and counts are as before for a nested tree 
 test("effectiveAll and treeBudget: helpers take their parent's switches, a loop counts as off", () => {
   const labels = { "office.hire": "on", "office.max": "3", "office.talk": "team" };
   const terminals = [
-    { address: "t7w", state: "live", labels },
-    { address: "t8", parent: "t7w", state: "live", labels: {} },
+    { address: "t7", state: "live", labels },
+    { address: "t8", parent: "t7", state: "live", labels: {} },
     { address: "t10", parent: "t8", state: "live", labels: {} },
     { address: "x1", parent: "x2", state: "live", labels: {} },
     { address: "x2", parent: "x1", state: "live", labels: {} },
   ];
-  const eff = effectiveAll(terminals, undefined, { desks: new Set(["t7w"]) });
-  assert.equal(eff.get("t10").root, "t7w");
+  const eff = effectiveAll(terminals, undefined, { desks: new Set(["t7"]) });
+  assert.equal(eff.get("t10").root, "t7");
   assert.equal(eff.get("t10").depth, 2);
-  assert.deepEqual(eff.get("t10").perms, eff.get("t7w").perms);
+  assert.deepEqual(eff.get("t10").perms, eff.get("t7").perms);
   assert.equal(eff.get("x1").perms.hire, "off");
-  const budget = treeBudget(terminals, undefined, "t7w", { desks: new Set(["t7w"]) });
+  const budget = treeBudget(terminals, undefined, "t7", { desks: new Set(["t7"]) });
   assert.ok(budget, "a budget for the desk");
 });

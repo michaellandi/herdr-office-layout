@@ -21,6 +21,11 @@
       "title": "Show the agent graph in the office area",
       "command": "office.view-graph",
       "words": "graph agents tree view switch"
+    },
+    {
+      "title": "Show the office tour",
+      "command": "office.tour",
+      "words": "tour welcome help intro hire graph"
     }
   ]
 }

@@ -4,6 +4,10 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+### New
+
+- **A short tour.** On a first install, and again when the tour itself changes (not on every update), a dialog opens in the middle of the window: a cover, **Want to run a team of agents?**, over a busy floor, then three cards counted 1 of 3 to 3 of 3, each an animated picture and a few lines on how: **Hire an agent**, **Let it hire helpers** (the card's hire and talk switches) and **Open the Agent Graph**. **Show me** on the cover, **Back**, **Next**, **Got it** on the last card, **Skip tour**, and a **Don't show this again** box. **Show the tour** in **Settings** (the header's **⚙**), under **Help**, opens it any time. It has its own version (`TOUR_VERSION` in `mods/office/src/tour.js`) and opens by itself again only when that goes up, until **Don't show this again** is ticked. It stays quiet on the demo floor and in test and throwaway homes. Kept in the floor's store, `office.tour.v1`. The pictures are recorded from the demo floor with `scripts/record-demo.mjs --tour cover`, `--tour hire`, `--tour helpers` and `--tour graph`.
+
 ### Changed
 
 - **No + Hire here on a desk's card.** On an agent's card it read like "hire a helper for this agent", but it hired a new desk into the card's space. A room's **+ HIRE** and the **Into** picker in **Team ▾ › + Hire** do that.

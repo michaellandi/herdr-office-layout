@@ -331,14 +331,19 @@ export function helpersAfterParents(list, parentOf) {
   }
   const out = [];
   const seen = new Set();
-  const put = (a) => {
-    if (seen.has(a)) return;
-    seen.add(a);
-    out.push(a);
-    for (const k of kids.get(a) || []) put(k);
-  };
-  top.forEach(put);
-  list.forEach(put);
+  // An explicit stack, not a recursive inner function (a cycle Herdr's engine
+  // never frees; see subtree.js descendants). Depth first, children in order.
+  for (const start of [...top, ...list]) {
+    const stack = [start];
+    while (stack.length) {
+      const a = stack.pop();
+      if (seen.has(a)) continue;
+      seen.add(a);
+      out.push(a);
+      const ks = kids.get(a) || [];
+      for (let i = ks.length - 1; i >= 0; i--) stack.push(ks[i]);
+    }
+  }
   return out;
 }
 

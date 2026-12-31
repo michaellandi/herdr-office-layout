@@ -79,6 +79,45 @@ export const machineOf = (address) => {
   return i > 0 ? s.slice(0, i) : null;
 };
 
+// One drawn node of buildForest and what is below it. Functions of the module
+// handed what they need (`ctx`: kids, seen, collapsed, cap), not inner ones
+// that call themselves: Herdr's script engine never frees reference cycles,
+// and a recursive inner function is one (subtree.js descendants says more).
+function grow(ctx, address, info, depth, desk) {
+  const { kids, seen, collapsed, cap } = ctx;
+  seen.add(address);
+  // `all` keeps folded children too (a budget counts them); `children` is what is drawn.
+  const node = { address, info, depth, desk, children: [], all: [], below: 0, hidden: 0, collapsed: collapsed.has(address) };
+  const list = (kids.get(address) || []).filter((h) => !seen.has(h.address));
+  for (const h of list) seen.add(h.address);
+  for (const h of list) {
+    if (depth + 1 > cap) {
+      // Past the cap: counted, not drawn.
+      const n = 1 + countBelow(ctx, h.address);
+      node.below += n;
+      node.hidden += n;
+      continue;
+    }
+    const child = grow(ctx, h.address, h, depth + 1, false);
+    node.below += 1 + child.below;
+    node.all.push(child);
+    if (node.collapsed) node.hidden += 1 + child.below;
+    else node.children.push(child);
+  }
+  return node;
+}
+
+// What is below a cut-off node, marked seen so nothing shows twice.
+function countBelow(ctx, address) {
+  let n = 0;
+  for (const h of ctx.kids.get(address) || []) {
+    if (ctx.seen.has(h.address)) continue;
+    ctx.seen.add(h.address);
+    n += 1 + countBelow(ctx, h.address);
+  }
+  return n;
+}
+
 // desks:     [{ address, machine, space, spaceName }] in the order to draw
 //            them (space order, then seat): the agents with a pane.
 // terminals: terminals() (helpers carry `parent`).
@@ -100,38 +139,7 @@ export function buildForest({ desks = [], terminals = [], panes = [], machines =
   const byAddress = new Map();
   for (const list of kids.values()) for (const h of list) byAddress.set(h.address, h);
   const seen = new Set();
-  const grow = (address, info, depth, desk) => {
-    seen.add(address);
-    // `all` keeps folded children too (a budget counts them); `children` is what is drawn.
-    const node = { address, info, depth, desk, children: [], all: [], below: 0, hidden: 0, collapsed: collapsed.has(address) };
-    const list = (kids.get(address) || []).filter((h) => !seen.has(h.address));
-    for (const h of list) seen.add(h.address);
-    for (const h of list) {
-      if (depth + 1 > cap) {
-        // Past the cap: counted, not drawn.
-        const n = 1 + countBelow(h.address);
-        node.below += n;
-        node.hidden += n;
-        continue;
-      }
-      const child = grow(h.address, h, depth + 1, false);
-      node.below += 1 + child.below;
-      node.all.push(child);
-      if (node.collapsed) node.hidden += 1 + child.below;
-      else node.children.push(child);
-    }
-    return node;
-  };
-  // What is below a cut-off node, marked seen so nothing shows twice.
-  const countBelow = (address) => {
-    let n = 0;
-    for (const h of kids.get(address) || []) {
-      if (seen.has(h.address)) continue;
-      seen.add(h.address);
-      n += 1 + countBelow(h.address);
-    }
-    return n;
-  };
+  const ctx = { kids, seen, collapsed, cap };
 
   const groups = new Map();
   const group = (machine) => {
@@ -146,7 +154,7 @@ export function buildForest({ desks = [], terminals = [], panes = [], machines =
 
   for (const d of desks) {
     if (!d || !d.address || seen.has(d.address)) continue;
-    const tree = grow(d.address, d, 0, true);
+    const tree = grow(ctx, d.address, d, 0, true);
     spaceIn(group(d.machine ?? null), d.space || "", d.spaceName).roots.push(tree);
   }
 
@@ -170,7 +178,7 @@ export function buildForest({ desks = [], terminals = [], panes = [], machines =
       top = [...loop].sort(byStart)[0];
     }
     if (!top || seen.has(top.address)) continue;
-    const tree = grow(top.address, top, 0, false);
+    const tree = grow(ctx, top.address, top, 0, false);
     tree.orphan = true;
     spaceIn(group(machineOf(top.address)), "\u0000none", "no desk").roots.push(tree);
   }

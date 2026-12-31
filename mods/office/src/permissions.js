@@ -303,54 +303,62 @@ function effectiveAllPass(terminals, grants, opts = {}) {
   const list = (terminals || []).filter((t) => t && t.address && (!t.state || t.state === "live"));
   const byAddress = new Map(list.map((t) => [t.address, t]));
   const memo = new Map();
-  const resolve = (t, trail) => {
-    if (memo.has(t.address)) return memo.get(t.address);
-    const said = readPerms(t.labels);
-    const claims = claimsOf(t.labels);
-    const record = strict ? cardRecord(grants, t) : null;
-    const parentAddr = desks.has(t.address) ? null : parentAddress(t);
-    let out;
-    if (!parentAddr) {
-      if (strict) {
-        const st = settle(t.labels, record);
-        out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: FULL(), root: t.address, from: null, depth: 0 };
-      } else {
-        out = { address: t.address, perms: said, said, extra: [], ceiling: FULL(), root: t.address, from: null, depth: 0 };
-      }
-    } else {
-      const parent = byAddress.get(parentAddr);
-      const next = new Set(trail).add(t.address);
-      const up = parent && !next.has(parentAddr) ? resolve(parent, next) : { perms: OFF, root: parentAddr, from: null, depth: 0, missing: true };
-      const own = limitsOf(record);
-      let ceiling = { ...up.perms };
-      if (strict) {
-        if (own.hire !== null) ceiling.hire = lower(HIRE, own.hire, ceiling.hire);
-        if (own.talk !== null) ceiling.talk = lower(TALK, own.talk, ceiling.talk);
-        if (own.max !== null) ceiling.max = Math.min(own.max, ceiling.max);
-      }
-      let perms;
-      if (strict) {
-        // A helper's labels are what the office wrote for it, an output and
-        // not an input: one that says less than the tree allows is stale (the
-        // tree was narrowed, then widened again) and is rewritten, not obeyed.
-        // A helper is narrowed on its card, in its record.
-        perms = { ...ceiling };
-      } else {
-        perms = {
-          hire: claims.hire !== null ? claims.hire : up.perms.hire,
-          talk: claims.talk !== null ? claims.talk : up.perms.talk,
-          max: claims.max !== null ? claims.max : up.perms.max,
-        };
-        ceiling = perms;
-      }
-      const from = up.missing ? null : hasLimits(cardRecord(strict ? grants : null, parent)) && strict ? parentAddr : up.from || (up.depth === 0 ? up.root : null);
-      out = { address: t.address, perms, said, extra: strict ? words(claims, ceiling) : [], ceiling, root: up.root, from: from || up.root, depth: up.depth + 1, orphan: !!up.missing, parent: parentAddr };
-    }
-    memo.set(t.address, out);
-    return out;
-  };
-  for (const t of list) resolve(t, new Set());
+  const ctx = { memo, byAddress, desks, strict, grants };
+  for (const t of list) resolvePerms(ctx, t, new Set());
   return memo;
+}
+
+// One terminal's switches for effectiveAll, worked out from its parent's.
+// A function of the module that is handed what it needs, not an inner one
+// that calls itself: Herdr's script engine never frees reference cycles, and a
+// recursive inner function is one, so each pass leaked it with the whole memo
+// it captured (subtree.js descendants says more).
+function resolvePerms(ctx, t, trail) {
+  const { memo, byAddress, desks, strict, grants } = ctx;
+  if (memo.has(t.address)) return memo.get(t.address);
+  const said = readPerms(t.labels);
+  const claims = claimsOf(t.labels);
+  const record = strict ? cardRecord(grants, t) : null;
+  const parentAddr = desks.has(t.address) ? null : parentAddress(t);
+  let out;
+  if (!parentAddr) {
+    if (strict) {
+      const st = settle(t.labels, record);
+      out = { address: t.address, perms: st.perms, said, extra: st.extra, ceiling: FULL(), root: t.address, from: null, depth: 0 };
+    } else {
+      out = { address: t.address, perms: said, said, extra: [], ceiling: FULL(), root: t.address, from: null, depth: 0 };
+    }
+  } else {
+    const parent = byAddress.get(parentAddr);
+    const next = new Set(trail).add(t.address);
+    const up = parent && !next.has(parentAddr) ? resolvePerms(ctx, parent, next) : { perms: OFF, root: parentAddr, from: null, depth: 0, missing: true };
+    const own = limitsOf(record);
+    let ceiling = { ...up.perms };
+    if (strict) {
+      if (own.hire !== null) ceiling.hire = lower(HIRE, own.hire, ceiling.hire);
+      if (own.talk !== null) ceiling.talk = lower(TALK, own.talk, ceiling.talk);
+      if (own.max !== null) ceiling.max = Math.min(own.max, ceiling.max);
+    }
+    let perms;
+    if (strict) {
+      // A helper's labels are what the office wrote for it, an output and
+      // not an input: one that says less than the tree allows is stale (the
+      // tree was narrowed, then widened again) and is rewritten, not obeyed.
+      // A helper is narrowed on its card, in its record.
+      perms = { ...ceiling };
+    } else {
+      perms = {
+        hire: claims.hire !== null ? claims.hire : up.perms.hire,
+        talk: claims.talk !== null ? claims.talk : up.perms.talk,
+        max: claims.max !== null ? claims.max : up.perms.max,
+      };
+      ceiling = perms;
+    }
+    const from = up.missing ? null : hasLimits(cardRecord(strict ? grants : null, parent)) && strict ? parentAddr : up.from || (up.depth === 0 ? up.root : null);
+    out = { address: t.address, perms, said, extra: strict ? words(claims, ceiling) : [], ceiling, root: up.root, from: from || up.root, depth: up.depth + 1, orphan: !!up.missing, parent: parentAddr };
+  }
+  memo.set(t.address, out);
+  return out;
 }
 
 // The switches in force for one terminal (see effectiveAll), or null.
@@ -364,15 +372,21 @@ function below(kids, root, cap) {
   const seen = new Set([root]);
   const within = [];
   const deep = [];
-  const visit = (address, depth) => {
-    for (const c of kids.get(address) || []) {
-      if (seen.has(c.address)) continue;
-      seen.add(c.address);
-      (depth > cap ? deep : within).push({ t: c, depth });
-      visit(c.address, depth + 1);
+  // An explicit stack, not a recursive inner function (a cycle Herdr's engine
+  // never frees; see subtree.js descendants).
+  const stack = [{ list: kids.get(root) || [], i: 0, depth: 1 }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.i >= top.list.length) {
+      stack.pop();
+      continue;
     }
-  };
-  visit(root, 1);
+    const c = top.list[top.i++];
+    if (seen.has(c.address)) continue;
+    seen.add(c.address);
+    (top.depth > cap ? deep : within).push({ t: c, depth: top.depth });
+    stack.push({ list: kids.get(c.address) || [], i: 0, depth: top.depth + 1 });
+  }
   return { within, deep };
 }
 

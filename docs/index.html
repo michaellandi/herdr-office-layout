@@ -338,13 +338,13 @@
 
   <section id="install">
     <h2>Install</h2>
-    <p class="note" style="margin-top:0">You need the <a href="https://herdr.dev/download/">Herdr desktop app</a>. Open it once so <code>~/.config/herdr-app</code> and the <code>herdr-app</code> command exist.</p>
+    <p class="note" style="margin-top:0">You need the <a href="https://herdr.dev/download/">Herdr desktop app</a>. Open it once so <code>~/.config/herdr-app</code> exists.</p>
     <div class="cut" style="margin-top:14px">
 <pre>git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
-scripts/install.sh
-herdr-app do layout.switch '{"name":"office"}'</pre>
+scripts/install.sh</pre>
     </div>
+    <p class="note">Then pick <b>office</b> in Herdr's <b>Settings › Look</b>, or run <code>herdr-app do layout.switch '{"name":"office"}'</code>. If <code>herdr-app</code> is "command not found", Herdr put it in <code>~/.local/bin</code> without adding that to your PATH: add <code>export PATH="$HOME/.local/bin:$PATH"</code> to <code>~/.zshrc</code>, or run <code>~/.local/bin/herdr-app</code>.</p>
     <p class="note">The script links the checkout into <code>~/.config/herdr-app</code> and never overwrites anything: a real file in the way is moved to <code>data/office-backups/&lt;date&gt;/</code> first. Switch back with Ctrl+Shift+L. <code>scripts/install.sh --uninstall</code> removes the links; Herdr's own layouts and mods are untouched.</p>
   </section>
 

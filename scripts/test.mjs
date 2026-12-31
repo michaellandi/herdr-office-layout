@@ -272,6 +272,12 @@ async function main() {
   }
   const problem = nodeProblem();
   if (problem) { console.error(problem); process.exit(2); }
+  // No test asks a real kiro-cli for its sessions: a Kiro hire in a test that
+  // names no kiro-cli of its own would run the one on PATH where there is one
+  // (a developer's computer) and find none on CI, so kiro-session.mjs took
+  // different branches on each. A kiro-cli that is not there, the same on both;
+  // a test that wants one sets OFFICE_KIRO_BIN, or puts one on PATH and deletes it.
+  process.env.OFFICE_KIRO_BIN ??= join(tmpdir(), "hol-no-kiro-cli", "kiro-cli");
 
   const failed = [];
   const t0 = Date.now();

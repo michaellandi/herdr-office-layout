@@ -21,7 +21,8 @@
 // row says it can't be resumed.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, rmdirSync, statSync, realpathSync } from "node:fs";
+import { mkdirSync, rmdirSync, statSync, realpathSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { hcRun } from "./office-core.mjs";
@@ -157,18 +158,55 @@ const titleOf = (t) => {
   return m ? m[1].trim() : null;
 };
 
-// The pure part of a claim: which session, if any, can only be this terminal's.
-//   target: { address, created, title }  others: the folder's other Kiro
-//   terminals without a session ({ address, title })
-//   sessions: the folder's sessions; claimed: Set of ids terminals already have
-export function pickClaim({ target, others = [], sessions = [], claimed = new Set() }) {
-  const open = sessions.filter((s) => !claimed.has(s.id) && s.updated >= (target.created || 0) - 2000);
+// The pure part of a claim, per terminal and by time: the folder's sessions
+// first written after this terminal's Kiro started and before the next Kiro in
+// that folder started (any other terminal's), not held by anyone. One is
+// this terminal's; otherwise its title decides, among all free sessions
+// written since it started, when no Kiro started since shows the same title;
+// else none.
+//   target: { start, title }  starts: the other Kiro starts in the folder
+//   others: [{ start, title }] of the other Kiro terminals there
+//   sessions: the folder's sessions; claimed: Set of ids terminals already hold
+export function pickClaim({ target, starts = [], others = [], sessions = [], claimed = new Set() }) {
+  const from = (target.start || 0) - 1000;
+  const later = (starts || []).filter((t) => Number.isFinite(t) && t > (target.start || 0));
+  const until = later.length ? Math.min(...later) : Infinity;
+  const free = sessions.filter((s) => !claimed.has(s.id) && s.updated >= from);
+  const open = free.filter((s) => s.updated < until);
+  if (open.length === 1) return open[0].id;
+  // Several, or none yet (the next Kiro started within seconds, before this
+  // one wrote its session): its title, among every free session written since
+  // it started, when no other Kiro started since shows the same title.
   const title = target.title;
-  const sameTitle = (s) => title != null && s.title === title;
-  if (!others.length && open.length === 1 && (title == null || sameTitle(open[0]))) return open[0].id;
-  if (title == null || others.some((o) => o.title === title)) return null;
-  const hits = open.filter(sameTitle);
+  if (title == null) return null;
+  if (others.some((o) => o.title === title && o.start >= from)) return null;
+  const hits = free.filter((s) => s.title === title);
   return hits.length === 1 ? hits[0].id : null;
+}
+
+// The session each live terminal's Kiro reported to herdr-core (OSC 7577: its
+// resume command, which names its session), read from the core's own record
+// of this machine's terminals: address -> session id. Exact, so it is asked
+// first; the core keeps it only while the program runs, and the file is the
+// core's, so anything unexpected in it gives an empty map and the time
+// window decides instead. Nothing else is read from it (not the token).
+export function coreRecords(env = process.env) {
+  const out = new Map();
+  try {
+    const state = env.XDG_STATE_HOME || join(env.HOME || homedir(), ".local", "state");
+    const file = env.OFFICE_CORE_RECORDS || join(state, "herdr-core", env.HC_SESSION || "default", "terminals.json");
+    const d = JSON.parse(readFileSync(file, "utf8"));
+    for (const t of Object.values((d && d.terminals) || {})) {
+      if (!t || t.state !== "live" || typeof t.address !== "string") continue;
+      for (const w of Object.values((t.resume && t.resume.words) || {})) {
+        const id = kiroResumeId(fromKiro(w && w.record && w.record.argv));
+        if (id) out.set(t.address, id);
+      }
+    }
+  } catch {
+    /* no core record here: the time window decides */
+  }
+  return out;
 }
 
 // Claim a session for a live Kiro terminal the office did not start. { id } | { none }.
@@ -188,18 +226,29 @@ export function kiroOf(t) {
 // When a process started, in ms, from ps (null when it can't say).
 export function startedMs(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return null;
+  // The checks give made-up processes their start times.
+  if (process.env.OFFICE_PROC_STARTS) {
+    const known = JSON.parse(process.env.OFFICE_PROC_STARTS)[pid];
+    if (Number.isFinite(known)) return known;
+  }
   const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5000, env: { ...process.env, LC_ALL: "C" } });
   const ms = r.status === 0 ? Date.parse(String(r.stdout || "").trim()) : NaN;
   return Number.isFinite(ms) ? ms : null;
 }
 
 // Claim a session for a live Kiro terminal the office did not start. { id, argv } | { none }.
+// The core's record first (exact); else, under the folder's lock, the time
+// window (pickClaim). A session another live terminal holds is never taken.
 export function claimSession(address, root) {
   const me = hcJson(["get", address, "--json"]);
   const mine = kiroOf(me);
   if (!mine || !mine.cwd) return { none: true, why: "not a live Kiro" };
   const have = parseSession(me.labels?.[SESSION_LABEL]) || (kiroResumeId(mine.argv) ? { id: kiroResumeId(mine.argv) } : null);
   if (have) return { id: have.id, already: true, argv: mine.argv };
+  const core = coreRecords();
+  const reported = core.get(address);
+  const heldBy = (id) => [...core.entries()].some(([a, x]) => x === id && a !== address);
+  if (reported && !heldBy(reported)) return label(address, reported) ? { id: reported, argv: mine.argv, from: "core" } : { none: true, why: "label failed", argv: mine.argv };
   const dir = lockDir(root, mine.cwd);
   if (!takeLock(dir, 20000)) return { none: true, why: "busy", argv: mine.argv };
   try {
@@ -207,26 +256,29 @@ export function claimSession(address, root) {
     if (!sessions) return { none: true, why: "kiro-cli could not list sessions", argv: mine.argv };
     const list = hcJson(["ls", "--all", "--json"]);
     const here = realDir(mine.cwd);
-    const claimed = new Set();
+    const claimed = new Set([...core.entries()].filter(([a]) => a !== address).map(([, id]) => id));
+    const starts = [];
     const others = [];
     for (const t of (list && list.terminals) || []) {
       if (!t || t.address === address || String(t.address).includes("/")) continue;
       const full = hcJson(["get", t.address, "--json"]);
       const s = parseSession(full && full.labels && full.labels[SESSION_LABEL]);
-      if (s && s.agent === "kiro") {
-        claimed.add(s.id);
-        continue;
-      }
+      if (s && s.agent === "kiro") claimed.add(s.id);
       const k = kiroOf(full);
       if (!k) continue;
       const rid = kiroResumeId(k.argv);
       if (rid) claimed.add(rid);
-      else if (realDir(k.cwd) === here) others.push({ address: t.address, title: titleOf(full) });
+      if (realDir(k.cwd) !== here) continue;
+      const start = startedMs(k.pid);
+      if (start != null) {
+        starts.push(start);
+        if (!s && !rid) others.push({ start, title: titleOf(full) });
+      }
     }
     // Its own start: the Kiro process's, not the terminal's (a shell open for
     // days); the terminal's when ps can't say.
     const start = startedMs(mine.pid) ?? (Number(me.created_ms) || 0);
-    const id = pickClaim({ target: { address, created: start, title: titleOf(me) }, others, sessions, claimed });
+    const id = pickClaim({ target: { start, title: titleOf(me) }, starts, others, sessions, claimed });
     if (!id) return { none: true, why: "ambiguous", argv: mine.argv };
     return label(address, id) ? { id, argv: mine.argv } : { none: true, why: "label failed", argv: mine.argv };
   } finally {

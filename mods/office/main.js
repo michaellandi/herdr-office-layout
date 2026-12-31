@@ -834,7 +834,7 @@ export default class Office extends View {
     this.takeRehires(cx);
     this.takeLanded();
     this.stepRehires(cx);
-    if (this.ticks % 10 === 5) this.captureKiro(cx);
+    if (this.ticks % 2 === 1) this.captureKiro(cx);
     if (this.ticks % 30 === 7) this.checkClosedFolders(cx);
     this.sendBriefs();
     this.mirrorSettings();
@@ -3074,7 +3074,7 @@ export default class Office extends View {
       const rec = seen.rec;
       if (rec.agent !== "kiro" || rec.session || (this.goneAgents && this.goneAgents.has(address))) continue;
       const tries = this.claimTries.get(address) || { n: 0, next: 0 };
-      if (tries.n >= 26 || now < tries.next) continue;
+      if (tries.n >= 40 || now < tries.next) continue;
       want.push(address);
     }
     if (!want.length) return;
@@ -3086,8 +3086,9 @@ export default class Office extends View {
           const machine = i > 0 ? address.slice(0, i) : null;
           const install = machine ? this.remoteInstall(machine) : null;
           const tries = this.claimTries.get(address) || { n: 0 };
-          // Soon at first (its session shows a few seconds after Kiro starts), then every 30 seconds.
-          this.claimTries.set(address, { n: tries.n + 1, next: Date.now() + (tries.n < 6 ? 8000 : 30000) });
+          // Soon at first (Kiro writes its session a few seconds after it starts,
+          // and a quick /quit must still find it), then every 30 seconds.
+          this.claimTries.set(address, { n: tries.n + 1, next: Date.now() + (tries.n < 15 ? 4000 : 30000) });
           if (machine && !install) continue;
           try {
             const r = await exec("sh", [sayPath(machine ? install.home : appHome()), "kiro-claim", machine ? address.slice(i + 1) : address], { on: machine || undefined, timeout: 60000 });

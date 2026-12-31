@@ -40,6 +40,8 @@ function world(terminals = {}) {
   mkdirSync(folder);
   writeFileSync(`${box.dir}/docs.json`, "{}");
   Object.assign(process.env, { FAKE_HC_DIR: box.dir, FAKE_HC_TERMINALS: JSON.stringify(terminals), FAKE_KIRO_SESSIONS: `${box.dir}/sessions.jsonl`, FAKE_KIRO_DELAY_MS: "300" });
+  process.env.OFFICE_CORE_RECORDS = `${box.dir}/no-core-records.json`;
+  delete process.env.OFFICE_PROC_STARTS;
   delete process.env.FAKE_KIRO_FAIL;
   delete process.env.FAKE_KIRO_GARBAGE;
   delete process.env.FAKE_KIRO_NOFOLDER;
@@ -152,25 +154,22 @@ console.log(JSON.stringify({ address: r.address, ...got }));
   w.done();
 });
 
-test("pickClaim: only when nothing else could be it", () => {
-  const s = (id, title, updated = 5000) => ({ id, title, updated });
-  const target = { address: "t5", created: 4000, title: "New Session" };
-  // One Kiro without a session, one new session, same title.
-  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session")] }), "a");
-  // No title known: time alone.
-  assert.equal(K.pickClaim({ target: { ...target, title: null }, sessions: [s("a", "x")] }), "a");
-  // An old session (before it started) is not it.
-  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session", 1000)] }), null);
-  // Claimed by another terminal.
-  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session")], claimed: new Set(["a"]) }), null);
-  // Two new Kiro terminals, two sessions with the same title: can't tell.
-  assert.equal(K.pickClaim({ target, others: [{ address: "t6", title: "New Session" }], sessions: [s("a", "New Session"), s("b", "New Session")] }), null);
-  // Their titles differ after a turn: the title settles it.
-  assert.equal(K.pickClaim({ target: { ...target, title: "Fix login" }, others: [{ address: "t6", title: "Write docs" }], sessions: [s("a", "Write docs"), s("b", "Fix login")] }), "b");
-  // No title and someone else: no.
-  assert.equal(K.pickClaim({ target: { ...target, title: null }, others: [{ address: "t6", title: "x" }], sessions: [s("a", "x")] }), null);
-  // Title does not match the one candidate.
-  assert.equal(K.pickClaim({ target, sessions: [s("a", "Other")] }), null);
+test("pickClaim: the sessions written between this Kiro's start and the next one's, by title when several", () => {
+  const s = (id, title, updated) => ({ id, title, updated });
+  const target = { start: 10000, title: "New Session" };
+  // One session in the window: it.
+  assert.equal(K.pickClaim({ target, sessions: [s("old", "x", 5000), s("a", "New Session", 13000)] }), "a");
+  // The next Kiro in the folder started at 20000: a session after that is its, not ours.
+  assert.equal(K.pickClaim({ target, starts: [20000, 3000], sessions: [s("a", "x", 12000), s("b", "y", 21000)] }), "a");
+  // Held by another terminal: never taken.
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "New Session", 13000)], claimed: new Set(["a"]) }), null);
+  // Two in the window: the title decides, when no other terminal in the window shows it.
+  assert.equal(K.pickClaim({ target: { ...target, title: "Fix login" }, sessions: [s("a", "Write docs", 12000), s("b", "Fix login", 12500)] }), "b");
+  assert.equal(K.pickClaim({ target, others: [{ start: 10200, title: "New Session" }], sessions: [s("a", "New Session", 12000), s("b", "New Session", 12500)] }), null, "two started in the same second, same title");
+  assert.equal(K.pickClaim({ target, others: [{ start: 1000, title: "New Session" }], sessions: [s("a", "New Session", 12000), s("b", "Other", 12500)] }), "a", "a look-alike that started long before is no rival");
+  assert.equal(K.pickClaim({ target: { ...target, title: null }, sessions: [s("a", "x", 12000), s("b", "y", 12500)] }), null);
+  assert.equal(K.pickClaim({ target, sessions: [] }), null);
+  assert.equal(K.pickClaim({ target, sessions: [s("a", "Other", 12000), s("b", "Another", 12500)] }), null);
 });
 
 test("claimSession labels a hand-started Kiro when it is the only one", () => {
@@ -246,5 +245,73 @@ test("claimSession: a hand-started Kiro in a busy folder is told apart by its pr
   const got = K.claimSession("t5", w.root);
   assert.equal(got.id, "sess_eeeeeeee-0000-4000-8000-000000000099");
   assert.deepEqual(got.argv, ["kiro-cli", "chat"]);
+  w.done();
+});
+
+test("six live session-less Kiro terminals in one folder, started at different times: each claims its own", () => {
+  const w = world();
+  const t0 = Date.now() - 600000;
+  const terms = {};
+  const starts = {};
+  // Older sessions of the folder, from long before.
+  for (let i = 1; i <= 4; i += 1) addSession(w, { sessionId: `sess_99999999-0000-4000-8000-00000000000${i}`, cwd: w.folder, title: "Old", updatedAt: new Date(t0 - 3600000).toISOString() });
+  for (let i = 1; i <= 6; i += 1) {
+    const start = t0 + i * 60000;
+    starts[1000 + i] = start;
+    terms[`t${i}`] = { agent: "toolbox-exec", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title: "kiro: New Session", foreground: { argv: ["aim", "sandbox", "--client", "kiro-cli", "chat"], cwd: w.folder, pid: 1000 + i } };
+    // Its session, written 3 seconds after it started.
+    addSession(w, { sessionId: `sess_aaaaaaaa-0000-4000-8000-00000000000${i}`, cwd: w.folder, title: "New Session", updatedAt: new Date(start + 3000).toISOString() });
+  }
+  process.env.FAKE_HC_TERMINALS = JSON.stringify(terms);
+  process.env.OFFICE_PROC_STARTS = JSON.stringify(starts);
+  // Claimed in any order, each gets its own.
+  for (const i of [4, 1, 6, 2, 5, 3]) assert.equal(K.claimSession(`t${i}`, w.root).id, `sess_aaaaaaaa-0000-4000-8000-00000000000${i}`, `t${i}`);
+  w.done();
+});
+
+test("two started within a second: the title tells them apart, else can't resume", () => {
+  const w = world();
+  const t0 = Date.now() - 60000;
+  const term = (pid, title) => ({ agent: "kiro-cli", cwd: w.folder, argv: ["/bin/zsh", "-l"], created: 1, title, foreground: { argv: ["kiro-cli", "chat"], cwd: w.folder, pid } });
+  process.env.OFFICE_PROC_STARTS = JSON.stringify({ 2001: t0, 2002: t0 + 400 });
+  addSession(w, { sessionId: "sess_bbbbbbbb-0000-4000-8000-000000000001", cwd: w.folder, title: "Fix login", updatedAt: new Date(t0 + 5000).toISOString() });
+  addSession(w, { sessionId: "sess_bbbbbbbb-0000-4000-8000-000000000002", cwd: w.folder, title: "Write docs", updatedAt: new Date(t0 + 5200).toISOString() });
+  process.env.FAKE_HC_TERMINALS = JSON.stringify({ t1: term(2001, "kiro: Fix login"), t2: term(2002, "kiro: Write docs") });
+  // t2 started later, so t1's window ends at t2's start: both sessions came after, so t1 needs its title.
+  assert.equal(K.claimSession("t1", w.root).id, "sess_bbbbbbbb-0000-4000-8000-000000000001");
+  assert.equal(K.claimSession("t2", w.root).id, "sess_bbbbbbbb-0000-4000-8000-000000000002");
+  // Same titles: neither can be told apart.
+  const w2 = world();
+  process.env.OFFICE_PROC_STARTS = JSON.stringify({ 2001: t0, 2002: t0 + 400 });
+  addSession(w2, { sessionId: "sess_cccccccc-0000-4000-8000-000000000001", cwd: w2.folder, title: "New Session", updatedAt: new Date(t0 + 5000).toISOString() });
+  addSession(w2, { sessionId: "sess_cccccccc-0000-4000-8000-000000000002", cwd: w2.folder, title: "New Session", updatedAt: new Date(t0 + 5200).toISOString() });
+  const t = (pid) => ({ agent: "kiro-cli", cwd: w2.folder, argv: ["kiro-cli", "chat"], created: 1, title: "kiro: New Session", pid });
+  process.env.FAKE_HC_TERMINALS = JSON.stringify({ t1: t(2001), t2: t(2002) });
+  assert.deepEqual(K.claimSession("t1", w2.root).why, "ambiguous");
+  w.done();
+  w2.done();
+});
+
+test("herdr-core's own record names the session first, and a session another terminal holds is never taken", () => {
+  const w = world();
+  const rec = (argv, state = "live") => ({ state, resume: { token: "never-read", words: { 1: { record: { argv } } } } });
+  writeFileSync(`${w.box.dir}/core.json`, JSON.stringify({ terminals: {
+    1: { address: "t1", ...rec(["aim", "sandbox", "--client", "kiro-cli", "chat", "--agent-engine=v3", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000001"]) },
+    2: { address: "t2", ...rec(["kiro-cli", "chat", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000002"]) },
+    3: { address: "t3", ...rec(["kiro-cli", "chat", "--resume-id", "sess_dddddddd-0000-4000-8000-000000000003"], "finished") },
+  } }));
+  process.env.OFFICE_CORE_RECORDS = `${w.box.dir}/core.json`;
+  const m = K.coreRecords();
+  assert.deepEqual([...m.entries()], [["t1", "sess_dddddddd-0000-4000-8000-000000000001"], ["t2", "sess_dddddddd-0000-4000-8000-000000000002"]]);
+  const term = { agent: "kiro-cli", cwd: w.folder, argv: ["/bin/zsh"], created: 1, title: "kiro: New Session", foreground: { argv: ["kiro-cli", "chat"], cwd: w.folder, pid: 3001 } };
+  process.env.FAKE_HC_TERMINALS = JSON.stringify({ t1: term, t5: { ...term, foreground: { ...term.foreground, pid: 3005 } } });
+  assert.deepEqual(K.claimSession("t1", w.root), { id: "sess_dddddddd-0000-4000-8000-000000000001", argv: ["kiro-cli", "chat"], from: "core" });
+  // t5 has no record: t2's session (in the window, held by t2) is not taken.
+  process.env.OFFICE_PROC_STARTS = JSON.stringify({ 3005: Date.now() - 60000 });
+  addSession(w, { sessionId: "sess_dddddddd-0000-4000-8000-000000000002", cwd: w.folder, title: "New Session", updatedAt: new Date().toISOString() });
+  assert.equal(K.claimSession("t5", w.root).none, true);
+  // A core file that is not what it should be: no records.
+  writeFileSync(`${w.box.dir}/core.json`, "not json");
+  assert.equal(K.coreRecords().size, 0);
   w.done();
 });

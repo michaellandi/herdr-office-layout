@@ -236,6 +236,12 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
   return { status, stdout: stdoutBytes.toString("utf8"), stderr: stderrBytes.toString("utf8"), stdoutBytes, stderrBytes };
 }
 
+// office-core's transport shape (OFFICE_HC_TRANSPORT can name this file): one call, in this process.
+export default function transport(args, opts = {}) {
+  const r = fakeHc(args, { input: opts.input ?? "", env: process.env });
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
 // As a program: the same call, on this process's arguments, stdin and environment.
 export function main(argv = process.argv.slice(2)) {
   const r = fakeHc(argv, { input: () => readFileSync(0, "utf8"), env: process.env });

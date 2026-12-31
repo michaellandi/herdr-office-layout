@@ -36,7 +36,8 @@ describe("commands and help", () => {
 
   test("through the launcher with HC_BIN set, the stand-in is used", () => {
     const c = core();
-    const r = ok(say(c, "t1", ["new", "Via the launcher", "--to", "ada"], { launcher: true }));
+    // The real spawn path: no OFFICE_HC_TRANSPORT, so every hc call starts the wrapper.
+    const r = ok(say(c, "t1", ["new", "Via the launcher", "--to", "ada"], { launcher: true, env: { OFFICE_HC_TRANSPORT: undefined } }));
     assert.match(r.stdout.trim(), /^th-[0-9a-z]+$/);
     assert.ok(c.calls().length > 0);
   });
@@ -348,7 +349,8 @@ describe("check", () => {
     assert.match(r.stdout, /FAILED: t10 is not a live terminal/);
     r = say(c, "", ["check", "--from", "t3"]);
     assert.equal(r.status, 0, "--from checks another address");
-    r = say(c, "t2", ["check"], { env: { HC_BIN: join(c.dir, "no-such-hc") } });
+    // A missing hc is the real spawn path: no OFFICE_HC_TRANSPORT, so HC_BIN is what runs.
+    r = say(c, "t2", ["check"], { env: { HC_BIN: join(c.dir, "no-such-hc"), OFFICE_HC_TRANSPORT: undefined } });
     assert.match(r.stdout, /FAILED: cannot run .*no-such-hc: ENOENT/);
   });
 });

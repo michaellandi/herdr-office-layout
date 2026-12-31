@@ -3,12 +3,13 @@
 // It reads and writes the thread documents in Herdr Core through `hc`, looks
 // terminals up, resolves @mentions against Talk, and delivers with `hc send`.
 // It never prints and never exits: callers print, or turn errors into results.
+// (One exception, at start: a broken OFFICE_HC_TRANSPORT test hook, below, exits.)
 // threads.js stays the pure rules (kinds, ids, names, who gets what).
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { existsSync, statSync } from "node:fs";
+import { dirname, join, isAbsolute } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
   viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
@@ -25,10 +26,44 @@ export const HC = process.env.HC_BIN || "hc";
 // setTransport swaps in another function with the same shape (a test's in-process core);
 // setTransport() with nothing puts the default back.
 const spawnTransport = (args, opts = {}) => spawnSync(HC, args, { encoding: "utf8", ...opts });
-let transport = spawnTransport;
+
+// TEST HOOK, for the test suite only (docs/testing.md), never for an install:
+// OFFICE_HC_TRANSPORT is the absolute path of a .mjs file whose default export
+// is a transport (the shape above). It is loaded once, here, at start, and then
+// answers every hc call in this process, so a test's office-say or MCP server
+// does not start an hc process per call. Unset or empty: nothing is loaded and
+// nothing changes. Set but unusable: this process stops at once with the reason
+// (exit 2), never falling back to spawning hc. It adds no power HC_BIN does not
+// already give: that can name any program.
+async function loadHook(path) {
+  const stop = (why) => {
+    process.stderr.write(`office: OFFICE_HC_TRANSPORT=${path}: ${why}\n`);
+    process.exit(2);
+  };
+  if (!isAbsolute(path) || !path.endsWith(".mjs")) stop("must be the absolute path of a .mjs file");
+  let file = false;
+  try {
+    file = statSync(path).isFile();
+  } catch {
+    file = false;
+  }
+  if (!file) stop("no such file");
+  let mod;
+  try {
+    mod = await import(pathToFileURL(path).href);
+  } catch (e) {
+    stop(`could not be loaded: ${e && e.message}`);
+  }
+  if (typeof mod.default !== "function") stop("its default export is not a function");
+  return mod.default;
+}
+const hook = process.env.OFFICE_HC_TRANSPORT ? await loadHook(process.env.OFFICE_HC_TRANSPORT) : null;
+const base = hook || spawnTransport;
+let transport = base;
 export const hcRun = (args, opts) => transport(args, opts);
+// With nothing (or not a function): back to the default, the test hook when one is loaded.
 export const setTransport = (fn) => {
-  transport = typeof fn === "function" ? fn : spawnTransport;
+  transport = typeof fn === "function" ? fn : base;
 };
 // How a recipient replies: office-say by its full path, since it is not on
 // PATH; the launcher beside it when it is there, since that finds node and hc itself.

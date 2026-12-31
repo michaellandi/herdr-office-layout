@@ -19,7 +19,7 @@ function world(helper) {
   const terminals = { t1: { name: "ada", created: 1 }, t100: { name: "rev-a", parent: "t1", created: 2, ...helper } };
   writeFileSync(`${box.dir}/docs.json`, JSON.stringify({}));
   const env = { ...process.env, HC_BIN: hc, FAKE_HC_DIR: box.dir, FAKE_HC_TERMINALS: JSON.stringify(terminals) };
-  for (const k of ["OFFICE_HIRE_TASK", "OFFICE_HIRE_THREAD", "OFFICE_HIRE_FROM", "OFFICE_HIRE_NAME", "OFFICE_HIRE_WAIT_MS", "HC_TERMINAL_ID"]) delete env[k];
+  for (const k of ["OFFICE_HIRE_TASK", "OFFICE_HIRE_THREAD", "OFFICE_HIRE_FROM", "OFFICE_HIRE_NAME", "OFFICE_HIRE_WAIT_MS", "HC_TERMINAL_ID", "OFFICE_HC_TRANSPORT"]) delete env[k];
   const calls = () => (existsSync(`${box.dir}/calls.log`) ? readFileSync(`${box.dir}/calls.log`, "utf8").split("\n").filter(Boolean) : []);
   // The typer as helper_hire starts it; resolves with its exit code.
   const run = (extra = {}) => {

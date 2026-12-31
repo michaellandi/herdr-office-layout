@@ -27,7 +27,8 @@ const fine = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return data(r); 
 describe("starting up", () => {
   test("initialize in an office: the instructions, the office.mcp label, and nothing on stderr", async () => {
     const c = core();
-    const s = mcp(c, "t2");
+    // The real spawn path: no OFFICE_HC_TRANSPORT, so the server starts the hc wrapper per call.
+    const s = mcp(c, "t2", { OFFICE_HC_TRANSPORT: undefined });
     const r = await s.init("2025-03-26");
     assert.equal(r.protocolVersion, "2025-03-26");
     assert.equal(r.instructions, mcpInstructions());

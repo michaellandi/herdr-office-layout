@@ -63,6 +63,15 @@ Node 23 and later reject `--experimental-default-type=module`, and `scripts/test
 
 `scripts/tests/runner/hygiene.test.mjs` guards the whole tree. It fails when a tracked file has an absolute home path other than `/Users/you` or `/home/you`, an email outside `example.com` or GitHub's noreply addresses, something shaped like an AWS, GitHub or Slack key, or a private key block; when a tracked PNG has `tEXt`, `iTXt`, `zTXt` or `eXIf` chunks; when a mod file does not parse; when a shipped theme's `theme.json` is invalid, drops a key, or lists a picture that is not in its folder; when a layout is invalid or names a mod that does not exist; and when `mods/office/mod.json`'s version is not the changelog's top release. A few placeholders in the older check files are allowed by name, in the file they are in; use `/Users/you` in anything new.
 
+## The fake hc, in process and spawned
+
+`scripts/fake-hc.mjs` is one implementation used two ways: run as a program (an `hc` on `HC_BIN`), or called as `fakeHc(argv, { input, env })` in the test's own process. Its state is the files in `FAKE_HC_DIR`, so both ways see the same core.
+
+- Tests that drive `office-core` in their own process give it an in-process transport (`setTransport`): `await inProcess()` in the threads and artifacts tests, and `hire/helpers.test.mjs` sets its own.
+- **Test hook, for this suite only:** `OFFICE_HC_TRANSPORT`. A spawned office-say or MCP server has no test process to hand it a function, so `office-core` reads this variable once at start. It must be the absolute path of a `.mjs` file whose default export is a transport (`scripts/fake-hc.mjs`, or `scripts/tests/threads/hc-hook.mjs`, which also keeps the wrapper's `calls.log` and `FAKE_HC_MODE` misbehaviours). Unset or empty, nothing is loaded and nothing changes. Set but unusable (relative, not `.mjs`, missing, throws, no default function), the process exits 2 with the reason; it never falls back to spawning `hc`. It is not a setting for an install and is not in the user docs.
+- The threads and artifacts fixtures set it for every child; `check-mcp.js` sets it in `envFor`. A test that must take the real spawn path leaves it out (`{ OFFICE_HC_TRANSPORT: undefined }` in the fixtures, `''` in `check-mcp.js`). These stay on the real path: say-cli "through the launcher with HC_BIN set", threads/mcp "initialize in an office", artifacts/mcp "put, list, get and delete as a model uses them", check-mcp "office-say still works over the shared module", every `FAKE_HC_MODE` misbehaviour, the hire task typer and the detached send.
+- `threads/hc-hook.test.mjs` checks the hook itself: unset loads nothing, set loads once and answers every call, unusable exits with the reason.
+
 ## Conventions
 
 - Use `node:test` and `node:assert/strict` only.

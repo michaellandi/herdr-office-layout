@@ -35,7 +35,8 @@ const TERMINALS = {
 
 let dir;
 // HERDR_APP_HOME is always a throwaway folder; every core document name asked for is logged to FAKE_HC_DOCLOG.
-const envFor = (me, extra = {}) => ({ ...process.env, HC_BIN: FAKE, FAKE_HC_DIR: dir, FAKE_HC_DOCLOG: `${dir}/docnames.log`, FAKE_HC_TERMINALS: JSON.stringify(TERMINALS), HERDR_APP_HOME: `${dir}/app-home`, HC_TERMINAL_ID: me, ...extra });
+// OFFICE_HC_TRANSPORT (a test hook, docs/testing.md): each child answers hc with fake-hc.mjs in its own process.
+const envFor = (me, extra = {}) => ({ ...process.env, HC_BIN: FAKE, OFFICE_HC_TRANSPORT: FAKE, FAKE_HC_DIR: dir, FAKE_HC_DOCLOG: `${dir}/docnames.log`, FAKE_HC_TERMINALS: JSON.stringify(TERMINALS), HERDR_APP_HOME: `${dir}/app-home`, HC_TERMINAL_ID: me, ...extra });
 const sent = () => (existsSync(`${dir}/sent.log`) ? readFileSync(`${dir}/sent.log`, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const settle = async (n) => { for (let i = 0; i < 100 && sent().length < n; i += 1) await new Promise((r) => setTimeout(r, 20)); };
 
@@ -67,6 +68,12 @@ const data = (r) => r.structuredContent;
 const say = (me, ...args) => {
   const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
   return spawnSync(NODE, ['--no-warnings', SAY, ...args], { env: envFor(me), encoding: 'utf8', ...opts });
+};
+
+// office-say with the test hook off (empty is unset), for the one test that keeps the real spawn path.
+const sayReal = (me, ...args) => {
+  const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
+  return say(me, ...args, { env: envFor(me, { OFFICE_HC_TRANSPORT: '' }), ...opts });
 };
 
 // The office is running: the floor has mirrored its settings (else the server stays quiet).
@@ -780,6 +787,8 @@ test('thread_list limits and orders by activity', async () => {
 });
 
 test('office-say still works over the shared module, same output', async () => {
+  // The real spawn path: OFFICE_HC_TRANSPORT empty, so office-say starts fake-hc per call.
+  const say = sayReal;
   const made = say('t1', 'new', 'CLI topic', '--to', 'alice');
   assert.equal(made.status, 0, made.stderr);
   const id = made.stdout.trim();

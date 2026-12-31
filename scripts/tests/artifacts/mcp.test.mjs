@@ -56,7 +56,8 @@ describe("the tools", () => {
 
   test("put, list, get and delete as a model uses them", async () => {
     const art = fresh();
-    await withServer(art, "t1", {}, async (s) => {
+    // The real spawn path: no OFFICE_HC_TRANSPORT, so the server starts the hc wrapper per call.
+    await withServer(art, "t1", { OFFICE_HC_TRANSPORT: undefined }, async (s) => {
       const put = await call(s, "artifact_put", { title: "Limits page", path: art.work.file("limits.md", "# Limits\n600 a minute\n") });
       assert.equal(put.r.isError, undefined);
       assert.equal(put.d.kind, "markdown");

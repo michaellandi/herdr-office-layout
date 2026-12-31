@@ -5,7 +5,7 @@
 // agent config: HC_BIN is always the wrapper below, HOME and HERDR_APP_HOME are
 // temp folders.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, mkdirSync, appendFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync, chmodSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,7 +17,9 @@ export const SAY = join(MOD, "mcp/office-say.mjs");
 export const LAUNCHER = join(MOD, "office-say");
 export const SERVER = join(MOD, "mcp/office-mcp.mjs");
 export const FAKE_HC = here("../../fake-hc.mjs");
-const { fakeHc } = await import(pathToFileURL(FAKE_HC).href);
+// office-core's OFFICE_HC_TRANSPORT test hook: what a spawned office-say or MCP server answers hc with.
+export const HC_HOOK = here("./hc-hook.mjs");
+import { transportVia } from "./hc-hook.mjs";
 export const NODE = process.execPath;
 
 // A small office: lead's desk in harbor with two helpers (ada, bo) and a
@@ -119,6 +121,9 @@ export function fakeCore({ terminals = TERMINALS, docs = {}, settings = true, sh
         FAKE_HC_DOCLOG: join(dir, "docnames.log"),
         FAKE_HC_TERMINALS: JSON.stringify(terminals),
         HERDR_APP_HOME: join(dir, "app-home"),
+        // hc answered in the child's own process (docs/testing.md); a test that
+        // must take the real spawn path passes { OFFICE_HC_TRANSPORT: undefined }.
+        OFFICE_HC_TRANSPORT: HC_HOOK,
         // Under --experimental-test-coverage, children must write to the runner's folder to count.
         NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE,
         ...extra,
@@ -154,19 +159,8 @@ export function fakeCore({ terminals = TERMINALS, docs = {}, settings = true, sh
   return core;
 }
 
-// The in-process answer for office-core (its setTransport): the same fake core,
-// called as a function instead of a node process per call, and logged to
-// calls.log as the wrapper does. A misbehaviour (FAKE_HC_MODE) lives in the
-// wrapper, so a call made in a mode goes the spawned way, through the wrapper.
-export function inProcessTransport(wrapper) {
-  return (args, opts = {}) => {
-    if (process.env.FAKE_HC_MODE) return spawnSync(wrapper, args, { encoding: "utf8", ...opts });
-    const dir = process.env.FAKE_HC_DIR;
-    if (dir && existsSync(dir)) appendFileSync(join(dir, "calls.log"), `${args[0]}\n`);
-    const r = fakeHc(args, { input: opts.input ?? "", env: process.env });
-    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
-  };
-}
+// The in-process answer for office-core (its setTransport): hc-hook.mjs's, with this file's wrapper.
+export const inProcessTransport = (wrapper) => transportVia(() => wrapper);
 
 // For tests that import office-core in this process: office-core reads HC_BIN
 // once, at import, so it points at one wrapper for the whole file (removed on

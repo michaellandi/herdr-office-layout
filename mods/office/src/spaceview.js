@@ -83,3 +83,39 @@ export const spaceButtonText = (view, active) => (cleanSpaceView(view) === ALL ?
 
 // The count beside it: "2 need you elsewhere", shorter when the header is tight.
 export const elsewhereText = (count, tight = false) => (count > 0 ? (tight ? `${count} elsewhere` : `${count} need${count === 1 ? "s" : ""} you elsewhere`) : "");
+
+// ---- The space menu's width ---------------------------------------------------
+// Herdr gives a popup the width it is opened with, and the mod API cannot measure
+// text, so the width is worked out from the names: an advance per character, in
+// ems, close to the UI's sans at these sizes (a little generous, so a name that
+// fits here fits on screen), or the frame's monospace (Cyberpunk, Retro) at 0.6.
+const advance = (ch) => (/[iljtf.,:;|!'1I ]/.test(ch) ? 0.3 : /[mwMW]/.test(ch) ? 0.86 : /[A-Z]/.test(ch) ? 0.68 : /[0-9]/.test(ch) ? 0.6 : /[-_]/.test(ch) ? 0.4 : 0.56);
+
+export function textPx(text, size, { mono = false, bold = false } = {}) {
+  const s = String(text ?? "");
+  if (mono) return Math.ceil([...s].length * 0.6 * size);
+  let em = 0;
+  for (const ch of s) em += advance(ch);
+  return Math.ceil(em * size * (bold ? 1.07 : 1));
+}
+
+export const MENU_MIN = 260;
+export const MENU_CAP = 480;
+
+// A row: card and row padding, the status dot, the gaps, the gear, the archive
+// key (a framed, monospace key in Cyberpunk and Retro), the shortcut, and the
+// "N needs you" mark when any row has one. The name gets what the widest name
+// needs; past `cap` the names are cut with … (and get their full name as a tooltip).
+export function menuChrome({ mono = false, mark = "" } = {}) {
+  const key = (label) => 10 + textPx(label, 11, { mono }) + (mono ? 10 : 0);
+  return 12 + 20 + 7 + 8 + 8 + 20 + 8 + key("archive") + 8 + 18 + (mark ? key(mark) + 8 : 0) + 8;
+}
+
+export function menuWidth({ names = [], mono = false, mark = "", cap = MENU_CAP } = {}) {
+  const widest = Math.max(0, ...names.map((n) => textPx(n, 13, { bold: true })));
+  const want = menuChrome({ mono, mark }) + widest;
+  return Math.max(MENU_MIN, Math.min(Math.max(MENU_MIN, cap), want));
+}
+
+// The room a name has in a menu of `width`.
+export const nameRoom = (width, opts) => Math.max(40, width - menuChrome(opts));

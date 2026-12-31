@@ -53,7 +53,7 @@ import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, p
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { elsewhereNow, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
+import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -1565,9 +1565,10 @@ export default class Office extends View {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
     // One more row on top: All spaces.
     const tall = spaceMenuRows(spaces(), shared("office.archive")) + 1 > SPACE_ROWS;
-    // Wider while a space is marked "N need you", so its name still fits beside the mark.
-    const width = elsewhereNow().count ? 340 : 260;
-    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width, frame: "none", ...(tall ? { height: 0.8 } : {}) });
+    // As wide as the longest name needs, with the gear, archive key, shortcut
+    // and any "N needs you" mark (draw.js spacesMenuWidth), up to a cap that fits the window.
+    const width = spacesMenuWidth(this.width || osWindow()?.width);
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall, width }, kind: "popup", width, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {

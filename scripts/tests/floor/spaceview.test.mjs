@@ -83,3 +83,34 @@ test("the button's words", () => {
   assert.equal(V.elsewhereText(2), "2 need you elsewhere");
   assert.equal(V.elsewhereText(3, true), "3 elsewhere");
 });
+
+test("the space menu is as wide as its longest name needs, up to the cap; only past it is a name cut", () => {
+  const short = ["harbor", "reef"];
+  const long = ["studio-build-agents", "studio-review-agents", "harbor"];
+  assert.equal(V.menuWidth({ names: short }), V.MENU_MIN, "short names keep the old 260");
+  const w = V.menuWidth({ names: long });
+  assert.ok(w > V.MENU_MIN && w <= V.MENU_CAP, `${w}`);
+  assert.ok(V.nameRoom(w, {}) >= V.textPx("studio-review-agents", 13, { bold: true }), "the longest name fits whole, bold as the shown space is");
+  // The mono keys of Cyberpunk and Retro are wider, and so is a row with "N needs you": the menu grows, the name still fits.
+  const m = V.menuWidth({ names: long, mono: true, mark: "2 need you" });
+  assert.ok(m > w, `${m} > ${w}`);
+  assert.ok(V.nameRoom(m, { mono: true, mark: "2 need you" }) >= V.textPx("studio-review-agents", 13, { bold: true }));
+  // A cap that fits the window: past it the width stops and the name is what gets cut.
+  const huge = ["studio-build-agents-for-the-whole-review-and-release-pipeline-of-everything"];
+  assert.equal(V.menuWidth({ names: huge }), V.MENU_CAP);
+  assert.equal(V.menuWidth({ names: huge, cap: 320 }), 320, "a narrow window caps it lower");
+  assert.equal(V.menuWidth({ names: huge, cap: 100 }), V.MENU_MIN, "never under the old width");
+  assert.ok(V.nameRoom(V.MENU_CAP, {}) < V.textPx(huge[0], 13, { bold: true }), "so that name gets the … and its tooltip");
+  assert.equal(V.menuWidth({}), V.MENU_MIN);
+});
+
+test("textPx: wider for capitals and m/w, narrower for i/l and dashes, a flat 0.6 em in mono, more in bold", () => {
+  assert.equal(V.textPx("", 13), 0);
+  assert.ok(V.textPx("MMMM", 13) > V.textPx("aaaa", 13));
+  assert.ok(V.textPx("aaaa", 13) > V.textPx("iiii", 13));
+  assert.ok(V.textPx("a-b_c", 13) < V.textPx("abxyc", 13));
+  assert.ok(V.textPx("A1", 13) > V.textPx("a.", 13));
+  assert.equal(V.textPx("abcd", 10, { mono: true }), 24);
+  assert.ok(V.textPx("harbor", 13, { bold: true }) > V.textPx("harbor", 13));
+  assert.equal(V.textPx(null, 13), 0);
+});

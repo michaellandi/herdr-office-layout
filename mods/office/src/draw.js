@@ -32,7 +32,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
-import { SPACE_VIEW_DOC, ALL as ALL_SPACES, cleanSpaceView, shownSpace, needsYou, needsElsewhere, spaceButtonText, elsewhereText } from "./spaceview.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, cleanSpaceView, shownSpace, needsYou, needsElsewhere, spaceButtonText, elsewhereText, menuWidth, nameRoom, textPx, MENU_CAP } from "./spaceview.js";
 import { UPDATE_SWITCH_DOC, checkOn } from "./update.js";
 import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
 
@@ -165,7 +165,25 @@ function spaceButton(view, max = 20) {
   return h_flex().flex_none().gap(6).items_center().child(main).child(alert);
 }
 
+// The space menu's width: the widest name (shown or archived) with the gear,
+// archive key, shortcut and any "N needs you" mark beside it, in this look's
+// type, up to MENU_CAP or the window less a margin (spaceview.js menuWidth).
+// main.js openSpaces opens the popup at it; drawSpaces cuts only what is wider.
+function menuOpts() {
+  const f = frameOf()?.frame;
+  const counts = elsewhereNow().spaces.map((sp) => sp.count);
+  const most = counts.length ? Math.max(...counts) : 0;
+  return { mono: f === "neon" || f === "crt", mark: most ? `${most} need${most === 1 ? "s" : ""} you` : "" };
+}
+
+export function spacesMenuWidth(windowW) {
+  const cap = Math.min(MENU_CAP, Math.max(260, (Number(windowW) || 1200) - 40));
+  return menuWidth({ names: (spaces() || []).map((s) => s.name || "space"), ...menuOpts(), cap });
+}
+
 export function drawSpaces(view) {
+  // The width the popup was opened at (main.js openSpaces), so a name is cut only past it.
+  const room = nameRoom(Number(props()?.width) || 260, menuOpts());
   const archive = archiveList(shared("office.archive"));
   const hidden = archivedIds(archive);
   const all = cleanSpaceView(shared(SPACE_VIEW_DOC)) === ALL_SPACES;
@@ -191,7 +209,7 @@ export function drawSpaces(view) {
       .child(div().size(7).flex_none().rounded(4).bg(st ? st.fg : C.faint))
       // The name takes what the row has left and is cut with "…" (the full
       // name on hover); the dot, gear, archive and key keep their places.
-      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink))
+      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink, room))
       // Someone here needs you while another space is shown.
       .when(need > 0, (el) => el.child(needMark(space.id, need, amber)))
       // Its settings: name and start folder for new hires.
@@ -212,7 +230,7 @@ export function drawSpaces(view) {
   const live = new Map(spaces().map((sp) => [sp.id, sp]));
   const kept = archive.filter((e) => live.has(e.id));
   const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
-    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft))
+    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft, room))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
     .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
@@ -251,10 +269,12 @@ function needMark(id, need, amber) {
 }
 
 // A space's name in a picker row: it fills what is left and ends in "…" when
-// it does not fit, with the full name as its tooltip.
-function spaceName(id, name, weight, color) {
+// it does not fit (only past the menu's widest), with the full name as its
+// tooltip. `room` is the width a name has in this menu, when known.
+function spaceName(id, name, weight, color, room = null) {
+  const long = room ? textPx(name, 13, { bold: true }) > room : textWidth(name) > 18;
   return div().id(id).flex_1().min_w(0).truncate().text_size(ts("sm")).font_weight(weight).text_color(color)
-    .when(textWidth(name) > 18, (el) => el.tooltip(name))
+    .when(long, (el) => el.tooltip(name))
     .child(name);
 }
 

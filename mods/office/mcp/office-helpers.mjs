@@ -9,7 +9,7 @@ import { accessSync, closeSync, existsSync, openSync, readFileSync, readSync, re
 import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { HC, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread, postMessage } from "./office-core.mjs";
+import { HC, hcRun, OfficeError, SAY_SCRIPT, setMeta, loadThread, createThread, postMessage } from "./office-core.mjs";
 import { rememberName, validId } from "../src/threads.js";
 import { treeState, subtreeOf, flagsOf, hcJson, NOT_OPEN, directCount } from "./office-me.mjs";
 import { launchable, agentFor, hirePlan } from "../src/hire.js";
@@ -164,7 +164,7 @@ export function coreHasNode() {
   if (process.env.OFFICE_CORE_HAS_NODE === "0") return false;
   if (process.env.OFFICE_CORE_HAS_NODE === "1") return true;
   if (process.env.FAKE_HC_DIR) return true;
-  const r = spawnSync(HC, ["exec", "--", "sh", "-c", "command -v node"], { encoding: "utf8", timeout: 8000 });
+  const r = hcRun(["exec", "--", "sh", "-c", "command -v node"], { timeout: 8000 });
   const line = String(r.stdout || "").trim().split("\n").filter(Boolean).pop() || "";
   return r.status === 0 && line.startsWith("/");
 }
@@ -196,7 +196,7 @@ export function earlyExitText(agent, info) {
 }
 
 function terminalNow(address) {
-  const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+  const r = hcRun(["get", address, "--json"], { timeout: 5000 });
   try {
     return JSON.parse(r.stdout);
   } catch {
@@ -219,8 +219,8 @@ export function diedDuringSettle(address, ms = settleMs()) {
 
 export function dropTerminal(address) {
   const d = terminalNow(address);
-  if (d && d.state === "live") spawnSync(HC, ["kill", address], { encoding: "utf8", timeout: 8000 });
-  spawnSync(HC, ["rm", address], { encoding: "utf8", timeout: 8000 });
+  if (d && d.state === "live") hcRun(["kill", address], { timeout: 8000 });
+  hcRun(["rm", address], { timeout: 8000 });
 }
 
 export function noteEarly(thread, from, text) {
@@ -338,7 +338,7 @@ export function helperHire(caller, args) {
   // --keep: like a desk the floor opens, the helper comes back after a core restart
   // (a Claude hire through claude-resume's OSC 7577 report, other agents through their own).
   const runArgs = ["run", "--bg", "--keep", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...argv];
-  const r = spawnSync(HC, runArgs, { encoding: "utf8", timeout: 20000 });
+  const r = hcRun(runArgs, { timeout: 20000 });
   let made = null;
   try {
     made = JSON.parse(r.stdout);
@@ -360,7 +360,7 @@ export function helperHire(caller, args) {
   // The desk it belongs to, as the office writes it, so office_me works for it at once.
   // Not herdr.space: Herdr opens a tab for a terminal labelled with a space, which
   // would make the helper a desk. Its space is found through its parent instead.
-  spawnSync(HC, ["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { encoding: "utf8", timeout: 5000 });
+  hcRun(["label", made.address, `${LABEL.root}=${ownForm(made.address, st.e.root)}`], { timeout: 5000 });
   // Its thread, in this order: the one passed; the caller's own report thread
   // (office.thread: the one it reports in, or its team thread); else one team
   // thread made now, owned by the caller and set as its office.thread, so every
@@ -374,7 +374,7 @@ export function helperHire(caller, args) {
       threadFrom = "yours";
     } else {
       thread = createThread({ topic: teamTopic(callerNames(st.me, st.settings), task), from: st.me.address, to: [] }).id;
-      spawnSync(HC, ["label", st.me.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+      hcRun(["label", st.me.address, `${THREAD_LABEL}=${thread}`], { timeout: 5000 });
       threadFrom = "made";
     }
   }
@@ -389,9 +389,9 @@ export function helperHire(caller, args) {
   let team = null;
   if (args.team === true) {
     team = createThread({ topic: teamTopic([name, made.address], task), from: made.address, to: [] }).id;
-    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${team}`, `${REPORT_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+    hcRun(["label", made.address, `${THREAD_LABEL}=${team}`, `${REPORT_LABEL}=${thread}`], { timeout: 5000 });
   } else {
-    spawnSync(HC, ["label", made.address, `${THREAD_LABEL}=${thread}`], { encoding: "utf8", timeout: 5000 });
+    hcRun(["label", made.address, `${THREAD_LABEL}=${thread}`], { timeout: 5000 });
   }
   // The task goes in once the helper is idle, as the hire brief does (brief.js briefTarget,
   // send.js deliver), and ends with where and how to report.
@@ -469,7 +469,7 @@ export function helperDone(caller, args) {
     for (const x of mine) if (x.e.parent === a) { below.push(x.t.address); walk(x.t.address); }
   };
   walk(target);
-  spawnSync(HC, ["kill", target], { encoding: "utf8", timeout: 15000 });
+  hcRun(["kill", target], { timeout: 15000 });
   const finished = (a) => (hcJson(["get", a, "--json"]) || {}).state !== "live";
   for (let i = 0; i < 20 && ![target, ...below].every(finished); i += 1) spawnSync("sleep", ["0.25"]);
   const removed = [];
@@ -479,7 +479,7 @@ export function helperDone(caller, args) {
       stillLive.push(a);
       continue;
     }
-    const r = spawnSync(HC, ["rm", a], { encoding: "utf8", timeout: 10000 });
+    const r = hcRun(["rm", a], { timeout: 10000 });
     if (r.status === 0) removed.push(a);
   }
   if (!removed.includes(target)) throw fail(`could not end ${target}: it is still running after hc kill`, "error");

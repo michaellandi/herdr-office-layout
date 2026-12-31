@@ -71,7 +71,7 @@ python3 - "$H" "$W" <<'PY'
 import sys
 home,w=sys.argv[1:3]
 m=home+'/mods/office/main.js'; s=open(m).read()
-s=s.replace('import { officeStatus, C, applyTheme,','import { arrangement } from "./theme.js";\nimport { officeStatus, C, applyTheme,',1)
+s=s.replace('import { officeStatus, C, applyTheme,','import { arrangement } from "./src/theme.js";\nimport { officeStatus, C, applyTheme,',1)
 k="    cx.timer.every(2000, (cx2) => this.tick(cx2));"
 hook=k+'''
     if (this.role === "floor") {
@@ -127,9 +127,12 @@ PY
 expect_bridge() { [ "$1" = starship ] && echo True || echo False; }
 
 ( nohup herdr-app >"$W/app.log" 2>&1 & )
-i=0; while [ $i -lt 60 ]; do herdr-app status >/dev/null 2>&1 && break; sleep 1; i=$((i + 1)); done
+# Poll, never a fixed sleep: up to 60 s for the app to answer, then up to 40 s for the floor
+# to draw its first scene (its dump's serial counts scenes). Either returns as soon as it is true.
+i=0; while [ $i -lt 300 ]; do herdr-app status >/dev/null 2>&1 && break; sleep 0.2; i=$((i + 1)); done
 herdr-app do overlay.close '{"id":"frame-welcome"}' >/dev/null 2>&1
-sleep 8
+i=0; while [ $i -lt 160 ]; do [ "$(dq "d['serial'] > 0")" = True ] && break; sleep 0.25; i=$((i + 1)); done
+[ "$(dq "d['serial'] > 0")" = True ] || { echo "the floor never drew a scene (no office.simDump with a serial)"; exit 1; }
 
 VIA=${SIM_VIA:-both}
 CN=0

@@ -8,6 +8,7 @@ Everything here runs with node 22 and nothing else: no npm, no dependencies, no 
 node scripts/test.mjs                    # syntax, every scripts/check-*, then scripts/tests/
 node scripts/test.mjs --coverage         # the same, plus a per-module coverage table
 node scripts/test.mjs --update-coverage  # as --coverage, then raises the minimums
+node scripts/test.mjs --only=threads     # while you work: syntax, then only the matching checks and test files
 ```
 
 `scripts/test.mjs` does what CI does (`.github/workflows/check.yml` runs `node scripts/test.mjs --coverage`):
@@ -16,13 +17,29 @@ node scripts/test.mjs --update-coverage  # as --coverage, then raises the minimu
 2. Every `scripts/check-*` file, each the way it has always run: a `.sh` with `sh`, a file that imports `node:test` with `node --test`, any other with `node --experimental-default-type=module`. A new `scripts/check-*` file is picked up by itself.
 3. `node --test` over every `scripts/tests/**/*.test.mjs`.
 
+Steps 2 and 3 run at the same time: the checks start beside the suite, and each check's output is printed in one piece, in file order, when the suite is done. Every step prints how long it took, and the run ends with its total.
+
 With `--coverage`, the node checks and the suite run once together under `--experimental-test-coverage`. The table lists every module in `mods/`, with its line and branch coverage, its minimum from `scripts/tests/coverage.json`, and **FAIL** on a module under its minimum. A module that no test loads reads **not loaded** (the views that import Herdr's `herdr` module cannot load in plain node). In CI the table also goes in the job summary.
 
 A branch minimum allows one branch of slack in the total found, never in the branches hit. When node merges coverage from several processes (tests that spawn office-say or the MCP server), it sometimes counts one uncovered range as two, so the same run can read 86 of 111 or 86 of 112.
 
 The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. A new module has no minimum, so the suite fails until it gets one; `--update-coverage` starts it at 0 before the run and raises it to what was measured. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
 
-One area, or one file, while you work:
+## Iterating
+
+A whole run takes about 3 to 5 minutes on a busy laptop. Its floor is the slowest test file (`scripts/tests/hire/helpers.test.mjs`, about 2 minutes alone), because files run in parallel but the tests in one file run one after another. Most of the time goes to spawning the fake `hc`: every core call in `office-core` starts a node process, about 40 ms on an idle machine and several times that under load.
+
+While you work, run only what you touch, then the whole thing once before a PR (CI runs `--coverage`, which is always whole):
+
+```sh
+node scripts/test.mjs --only=threads                      # the syntax pass, then checks and test files whose path contains "threads"
+node scripts/test.mjs --only=check-mcp --only=artifacts   # repeat --only to add more
+node scripts/test.mjs                                     # the whole run, before a PR
+```
+
+`--only` cannot go with `--coverage`: the minimums are judged against the whole suite. Load on the machine matters as much as the suite: with a load average over 50 on 10 cores every number above roughly doubles, so compare times taken at a similar load (`uptime`).
+
+The same by hand, one area or one file:
 
 ```sh
 node --test --experimental-default-type=module 'scripts/tests/threads/*.test.mjs'

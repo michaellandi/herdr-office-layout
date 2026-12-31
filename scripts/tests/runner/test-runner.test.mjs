@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, tempDir, writeTree } from "./fixtures.mjs";
 import {
-  parseArgs, nodeProblem, checkCommands, testFiles, modFiles, parseLcov, floor1,
+  parseArgs, pick, nodeProblem, checkCommands, testFiles, modFiles, parseLcov, floor1,
   coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS, BRANCH_SLACK, withNewModules,
 } from "../../test.mjs";
 
@@ -30,6 +30,22 @@ test("nodeProblem: node 22 only", () => {
   assert.equal(nodeProblem("22.22.2"), null);
   for (const v of ["20.11.0", "23.0.0", "24.1.0", "", "x"]) assert.match(nodeProblem(v), /needs node 22/, v);
   assert.match(nodeProblem("24.1.0"), /this is 24\.1\.0/);
+});
+
+test("parseArgs --only: repeatable, never with coverage; pick keeps paths that contain one", () => {
+  assert.deepEqual(parseArgs(["--only=threads"]).only, ["threads"]);
+  assert.deepEqual(parseArgs(["--only=threads", "--only=check-mcp"]).only, ["threads", "check-mcp"]);
+  assert.equal(parseArgs([]).only, undefined, "no --only means the whole run");
+  assert.throws(() => parseArgs(["--only="]), /unknown argument: --only=/);
+  assert.throws(() => parseArgs(["--only"]), /unknown argument: --only/);
+  assert.throws(() => parseArgs(["--only=threads", "--coverage"]), /cannot go with --coverage/);
+  assert.throws(() => parseArgs(["--update-coverage", "--only=threads"]), /cannot go with --coverage/);
+  const files = ["scripts/check-mcp.js", "scripts/tests/threads/a.test.mjs", "scripts/tests/hire/b.test.mjs"];
+  assert.deepEqual(pick(files, undefined), files);
+  assert.deepEqual(pick(files, []), files);
+  assert.deepEqual(pick(files, ["threads"]), ["scripts/tests/threads/a.test.mjs"]);
+  assert.deepEqual(pick(files, ["hire", "check-mcp"]), ["scripts/check-mcp.js", "scripts/tests/hire/b.test.mjs"]);
+  assert.deepEqual(pick(files, ["nothing-like-it"]), []);
 });
 
 test("checkCommands: every scripts/check-*, sorted, each with the command CI uses", (t) => {
@@ -224,7 +240,13 @@ test("the CLI refuses an unknown argument and prints help, at once", () => {
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--coverage/);
   assert.match(help.stdout, /--update-coverage/);
+  assert.match(help.stdout, /--only=TEXT/);
+  assert.match(help.stdout, /docs\/testing\.md/, "help prints the whole header comment");
   assert.doesNotMatch(help.stdout, /^#!/);
+  assert.doesNotMatch(help.stdout, /^import /m);
+  const mixed = spawnSync(process.execPath, [join(ROOT, "scripts/test.mjs"), "--only=threads", "--coverage"], { encoding: "utf8" });
+  assert.equal(mixed.status, 2);
+  assert.match(mixed.stderr, /coverage needs the whole suite/);
 });
 
 test("importing scripts/test.mjs runs nothing", () => {

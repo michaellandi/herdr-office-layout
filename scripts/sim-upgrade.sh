@@ -196,12 +196,34 @@ if [ "$LIVE" = 1 ]; then
   # A private core under a throwaway HOME, so no real terminal or window is involved.
   mkdir -p "$W/corehome"
   export HOME_REAL=$HOME
-  win_start() { # win_start <home>: an app window on that Herdr home
+  # Every wait below polls for what it needs and returns as soon as that is true; none is a
+  # fixed sleep. Each has a limit, and running out of it is a FAIL line naming the step.
+  now() { python3 -c 'import time; print(time.time())'; }
+  waits() { # waits <secs> <step> <command...>: poll every 0.25 s until the command succeeds
+    w_n=$(($1 * 4)); w_d=$2; shift 2; w_i=0
+    while [ $w_i -lt $w_n ]; do "$@" >/dev/null 2>&1 && return 0; sleep 0.25; w_i=$((w_i + 1)); done
+    bad "$w_d (still not so after ${w_n} polls)"; return 1
+  }
+  up() { HOME=$W/corehome HERDR_APP_HOME="$1" herdr-app status >/dev/null 2>&1; }
+  gone() { [ -z "$(lsof -t "$1/herdr-app.sock" 2>/dev/null)" ]; }
+  win_start() { # win_start <home>: an app window on that Herdr home; MARK is when it started
+    MARK=$(now)
     ( HOME=$W/corehome HERDR_APP_HOME="$1" nohup herdr-app >"$1.log" 2>&1 & )
-    i=0; while [ $i -lt 40 ]; do HOME=$W/corehome HERDR_APP_HOME="$1" herdr-app status >/dev/null 2>&1 && break; sleep 1; i=$((i + 1)); done
+    waits 40 "the window on $1 answers" up "$1"
     HOME=$W/corehome HERDR_APP_HOME="$1" herdr-app do overlay.close '{"id":"frame-welcome"}' >/dev/null 2>&1
   }
-  win_stop() { p=$(lsof -t "$1/herdr-app.sock" 2>/dev/null); [ -n "$p" ] && kill $p; sleep 2; }
+  win_stop() { p=$(lsof -t "$1/herdr-app.sock" 2>/dev/null); [ -n "$p" ] && kill $p; waits 20 "the window on $1 closes" gone "$1"; }
+  # saved_since: the running office has saved its whole state (seats and all, which it does
+  # about 30 s after it starts) into its newest storage file since MARK.
+  saved_since() { python3 - "$H" "$MARK" <<'PY'
+import glob,json,os,sys
+fs=sorted(glob.glob(sys.argv[1]+'/data/office/store-*.json'),key=os.path.getmtime)
+sys.exit(0 if fs and os.path.getmtime(fs[-1])>=float(sys.argv[2]) and 'office.seats.v1' in json.load(open(fs[-1])) else 1)
+PY
+  }
+  settled() { waits 120 "$1: the office saved its state" saved_since; }
+  on_layout() { [ "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["layout"])')" = "$1" ]; }
+  space_is_not() { [ "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["space"])')" != "$1" ]; }
   ha() { HOME=$W/corehome HERDR_APP_HOME="$H" herdr-app "$@"; }
   inst_live() { HOME=$W/corehome HERDR_APP_HOME="$H" sh "$NEW/scripts/install.sh" "$@"; }
   doc() { python3 -c "import json;print(json.load(open('$H/shared.json')).get('$1'))" 2>/dev/null; }
@@ -215,8 +237,10 @@ for f in sorted(glob.glob('$H/data/office/store-*.json')):
 import json
 print(json.load(open('$f')).get('$1'))"; }
   store_files() { ls "$H"/data/office/store-*.json 2>/dev/null | sort; }
-  desks() { # make a space with 3 shell desks
-    ha do space.new '{"name":"alpha","folder":"/tmp"}' >/dev/null 2>&1; sleep 2
+  desks() { # make a space with 3 shell desks, in it once it is the current space
+    sp0=$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["space"])')
+    ha do space.new '{"name":"alpha","folder":"/tmp"}' >/dev/null 2>&1
+    waits 20 "the new space is current" space_is_not "$sp0"
     for t in 1 2 3; do ha do tab.new '{"focus":false}' >/dev/null 2>&1; done
   }
   set_props() { # set_props <send> <enforce> in $H's layout copy
@@ -240,11 +264,11 @@ PY
 
   echo "== 2 v1.1.0 defaults, used for a while"
   H=$W/h2; mkdir -p "$H"; old_install "$W/v110" "$H"
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-cyberpunk >/dev/null; sleep 50
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-cyberpunk >/dev/null; settled "2 used for a while"
   win_stop "$H"; seed_grants
   F0=$(store_files); GR0=$(store_val office.grants.v1)
   inst_live >/dev/null
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; settled "2 after the update"
   # EXPECTED, once: the floor block's props changed (send and enforce are gone), so Herdr names
   # the office's storage file differently and everything in it (cast, seats, card permissions,
   # punch clock, lounge and room widths) starts over. The old file stays on disk untouched.
@@ -268,12 +292,12 @@ def walk(n):
     for c in n.get('children',[]): walk(c)
 walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 PY
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-starship >/dev/null; sleep 50
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; ha do office.theme-starship >/dev/null; settled "3 used for a while"
   win_stop "$H"; seed_grants
   GR0=$(store_val office.grants.v1); TH0=$(doc office.theme)
   inst_live >"$W/out3"
   check "3 the notice for a hand-edited layout was printed" grep -q NOTICE "$W/out3"
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 45
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; settled "3 after the update"
   check "3 send: true carried over" test "$(doc office.send)" = "True"
   check "3 enforce: end carried over" test "$(doc office.enforce)" = "end"
   check "3 expected one-time reset: the card permission record starts over (new storage file)" test "$(store_val office.grants.v1)" != "$GR0"
@@ -286,10 +310,10 @@ PY
 
   echo "== 6 update loop with the window open, then 8 (other layout, closed, open)"
   H=$W/h6; mkdir -p "$H"; inst_live >/dev/null
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; sleep 50
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; desks; settled "6 used for a while"
   win_stop "$H"; seed_grants
   K0=$(store_keys); GR0=$(store_val office.grants.v1); F0=$(store_files)
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 10
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; waits 20 "6 the office layout is showing" on_layout office
   # Update 1: new code and a layout change that leaves the floor block's props alone.
   ( cd "$NEW" && git checkout -q -b sim-update && python3 - <<'PY'
 import json
@@ -301,8 +325,9 @@ walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 s=open('mods/office/src/draw.js').read(); open('mods/office/src/draw.js','w').write(s.replace('child("HERDR OFFICE")','child("SIM UPDATED")'))
 PY
     git -c user.email=sim@example.com -c user.name=sim commit -qam "sim update" )
+  MARK=$(now)
   inst_live --reload | grep -q "reloaded" && ok "6 --reload switched layouts and back" || bad "6 --reload did not reload"
-  sleep 45
+  settled "6 after --reload"
   check "6 the new code is loaded (draw.js)" grep -q 'SIM UPDATED' "$H/mods/office/src/draw.js"
   check "6 a second update that leaves the props alone keeps the store: the card permission record" test "$(store_val office.grants.v1)" = "$GR0"
   check "6 and the same store files, with the same keys" test "$(store_files)" = "$F0" -a "$(store_keys)" = "$K0"
@@ -318,14 +343,16 @@ def walk(n):
 walk(d.get('root',d)); json.dump(d,open(p,'w'),indent=2)
 PY
     git -c user.email=sim@example.com -c user.name=sim commit -qam "sim props" )
-  inst_live --reload >/dev/null; sleep 45
+  MARK=$(now); inst_live --reload >/dev/null; settled "6 after the second --reload"
   check "6 new layout props do not override the person's settings" test "$(doc office.send)" = "False"
   check "6 a props change does rename the storage file (why the stock layout has no send or enforce)" test "$(store_files)" != "$F0"
-  ha do layout.switch '{"name":"main"}' >/dev/null; sleep 2
+  ha do layout.switch '{"name":"main"}' >/dev/null; waits 20 "8 the main layout is showing" on_layout main
   inst_live --reload | grep -q "not showing" && ok "8 --reload with another layout showing says so and does nothing" || bad "8 --reload on another layout"
   win_stop "$H"
   inst_live >/dev/null; check "8 install with the window closed is fine" links_ok
-  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; sleep 3
+  win_start "$H"; ha do layout.switch '{"name":"office"}' >/dev/null; waits 20 "8 the office layout is showing" on_layout office
+  # The one fixed wait left: errors from the reinstall take a moment to show, and the
+  # absence of an error cannot be polled for, so this gives them 3 s to appear.
   inst_live --uninstall >/dev/null; inst_live >/dev/null; sleep 3
   check "8 uninstall and install with the window open leave no errors" test "$(ha status | python3 -c 'import json,sys;print(json.load(sys.stdin)["errors"])')" = "[]"
   win_stop "$H"

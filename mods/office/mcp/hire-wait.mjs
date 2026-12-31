@@ -8,8 +8,7 @@
 // the caller and the helper's name are OFFICE_HIRE_THREAD, OFFICE_HIRE_FROM
 // and OFFICE_HIRE_NAME.
 
-import { spawnSync } from "node:child_process";
-import { HC, postMessage } from "./office-core.mjs";
+import { hcRun, postMessage } from "./office-core.mjs";
 import { briefTarget, BRIEF_WAIT_MS } from "../src/brief.js";
 import { deliver } from "../src/send.js";
 import { earlyExitText } from "./office-helpers.mjs";
@@ -19,14 +18,14 @@ const task = process.env.OFFICE_HIRE_TASK || "";
 const wait = Number(process.env.OFFICE_HIRE_WAIT_MS) || BRIEF_WAIT_MS;
 const pending = { at: Date.now() - (BRIEF_WAIT_MS - wait) };
 const hc = async (args) => {
-  const r = spawnSync(HC, args, { encoding: "utf8", timeout: 70000 });
+  const r = hcRun(args, { timeout: 70000 });
   return { code: r.status };
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (address && task) {
   for (;;) {
-    const r = spawnSync(HC, ["get", address, "--json"], { encoding: "utf8", timeout: 5000 });
+    const r = hcRun(["get", address, "--json"], { timeout: 5000 });
     let d = null;
     try {
       d = JSON.parse(r.stdout);

@@ -66,7 +66,6 @@
 // work (no office.briefed label, no passing check) carries the full steering
 // (steering.js) instead of the one reply line, and labels it office.briefed.
 
-import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -75,7 +74,7 @@ import {
 } from "../src/threads.js";
 import { steeringText, skillMarkdown, skillPlan, healthLabel, SKILL_NAME, THREADS_LABEL } from "../src/steering.js";
 import {
-  HC, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
+  HC, hcRun, SAY_PATH as SELF, SAY_SCRIPT as SCRIPT, setOn, useThread, getThread, setMeta, listThreads, terminal, label, mentions as resolveMentions, checkText, splitText, addToIndex, dropFromIndex, createThread, postMessage, renameTopic, changeOwner, removeThread, deliver,
 } from "./office-core.mjs";
 
 // The rpc, the reads and writes, names, Talk, mentions and delivery are in
@@ -258,7 +257,7 @@ function cmdCheck(o) {
   };
   console.log(`node ${process.version}, office-say at ${SELF}`);
   if (!who) fail("HC_TERMINAL_ID is not set in this shell, so messages cannot say who sent them (pass --from <address> to check anyway)");
-  const v = spawnSync(HC, ["--version"], { encoding: "utf8", timeout: 5000 });
+  const v = hcRun(["--version"], { timeout: 5000 });
   if (v.error || v.status !== 0) fail(`cannot run ${HC}: ${v.error ? v.error.code || v.error.message : String(v.stderr || "").trim().slice(0, 80)}`);
   let count = 0;
   try {

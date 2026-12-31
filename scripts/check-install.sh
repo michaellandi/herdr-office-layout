@@ -115,6 +115,40 @@ else
   [ "$(cat "$BK/$today/layouts/office.json")" != "$(git -C "$here" show "$last:layouts/office.json")" ] || fail "the edited layout was not the one backed up"
 fi
 
+# The app's command when ~/.local/bin is not on PATH (Herdr's installer links it
+# there and only prints a hint): found in the home, used for --reload and the hints.
+fresh
+mkdir -p "$T/fakehome/.local/bin"
+cat > "$T/fakehome/.local/bin/herdr-app" <<EOS
+#!/bin/sh
+echo "\$*" >> "$T/app-calls"
+[ "\$1" = status ] && echo '{"layout": "office"}'
+exit 0
+EOS
+chmod +x "$T/fakehome/.local/bin/herdr-app"
+: > "$T/home/layouts/main.json"
+rm -f "$T/app-calls"
+HOME="$T/fakehome" PATH=/usr/bin:/bin HERDR_APP_HOME="$T/home" sh "$here/scripts/install.sh" --reload > "$T/out" || fail "install --reload with the app only in ~/.local/bin failed"
+grep -q '^status' "$T/app-calls" || fail "--reload did not ask the app in ~/.local/bin"
+[ "$(grep -c 'layout.switch' "$T/app-calls")" = 2 ] || fail "--reload did not switch away and back through the app in ~/.local/bin"
+grep -q "reloaded the office" "$T/out" || fail "--reload did not say it reloaded"
+grep -q "$T/fakehome/.local/bin/herdr-app do layout.switch" "$T/out" || fail "the hint does not name the app by its path when it is not on PATH"
+grep -q "Settings > Look" "$T/out" || fail "the hint does not mention Settings > Look"
+# On PATH, it is named herdr-app and the one on PATH is used.
+mkdir -p "$T/onpath"
+cp "$T/fakehome/.local/bin/herdr-app" "$T/onpath/herdr-app"
+sed -i.bak "s#app-calls#app-calls-path#" "$T/onpath/herdr-app" && rm -f "$T/onpath/herdr-app.bak"
+HOME="$T/fakehome" PATH="$T/onpath:/usr/bin:/bin" HERDR_APP_HOME="$T/home" sh "$here/scripts/install.sh" --reload > "$T/out" || fail "install --reload with herdr-app on PATH failed"
+[ -s "$T/app-calls-path" ] || fail "the herdr-app on PATH was not the one used"
+grep -q "with: herdr-app do layout.switch" "$T/out" || fail "the hint does not say herdr-app when it is on PATH"
+# Nowhere at all: said plainly, pointing at Settings > Look (only where no Herdr app is installed system-wide).
+if [ ! -x /Applications/Herdr.app/Contents/MacOS/Herdr ]; then
+  mkdir -p "$T/emptyhome"
+  HOME="$T/emptyhome" PATH=/usr/bin:/bin HERDR_APP_HOME="$T/home" sh "$here/scripts/install.sh" --reload > "$T/out" || fail "install without the app command failed"
+  grep -q "herdr-app command was not found" "$T/out" || fail "no plain note when the app command is nowhere"
+  grep -q "Settings > Look" "$T/out" || fail "the note does not point at Settings > Look"
+fi
+
 # A checkout that is not this repo is refused.
 mkdir "$T/other"
 if HERDR_APP_HOME="$T/home" sh "$here/scripts/install.sh" "$T/other" > /dev/null 2>&1; then fail "a foreign checkout was accepted"; fi

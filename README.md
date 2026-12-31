@@ -36,8 +36,9 @@ Five minutes, from a fresh clone to a team of agents you can watch.
    git clone https://github.com/michaellandi/herdr-office-layout.git
    cd herdr-office-layout
    scripts/install.sh
-   herdr-app do layout.switch '{"name":"office"}'
    ```
+
+   Then pick **office** in Herdr's **Settings › Look**, or run `herdr-app do layout.switch '{"name":"office"}'` (see [Install](#install) if that command is not found).
 
    Your terminals keep running and appear as desks. To try it without touching anything real, switch to the made-up floor instead: `layouts/office-demo.json` (see [the demo floor](docs/details.md#testing)).
 
@@ -58,14 +59,21 @@ Next: share a draft or patch with [Artifacts](#artifacts), set a budget on [help
 
 ## Install
 
-You need the [Herdr desktop app](https://herdr.dev/download/). Open it once, so `~/.config/herdr-app` and the `herdr-app` command exist. Threads and the office tools need Node.js 16 or newer, here and on any other machine you use from Herdr.
+You need the [Herdr desktop app](https://herdr.dev/download/). Open it once, so `~/.config/herdr-app` exists. Threads and the office tools need Node.js 16 or newer, here and on any other machine you use from Herdr.
 
 ```sh
 git clone https://github.com/michaellandi/herdr-office-layout.git
 cd herdr-office-layout
 scripts/install.sh
+```
+
+Then pick **office** in Herdr's **Settings › Look**. Or, from a shell:
+
+```sh
 herdr-app do layout.switch '{"name":"office"}'
 ```
+
+If `herdr-app` is "command not found": Herdr's installer puts it in `~/.local/bin` but does not add that folder to your PATH. Add it once with `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` (then open a new terminal), or run it as `~/.local/bin/herdr-app`. `scripts/install.sh` finds it there, or in the app itself, on its own.
 
 The script links the checkout into `~/.config/herdr-app` (or `$HERDR_APP_HOME`): `layouts/office.json`, `layouts/office.svg`, `mods/office` and `mods/office-peek`. It never overwrites anything: a file or folder in the way is moved to `data/office-backups/<date>/` first, and it says so if a layout it moves aside had edits of your own. Run it again at any time.
 

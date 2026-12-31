@@ -92,7 +92,7 @@ edited_layout_notice() { # edited_layout_notice <moved-from> <moved-to> <why>
   say "* $3"
   say "* It was moved to: $2"
   say "* Your edits are NOT in the new layout. Redo them in a clone of it, which is yours"
-  say "* and is never updated: herdr-app do layout.clone '{\"name\":\"office\",\"as\":\"my-office\"}'"
+  say "* and is never updated: ${APP_WORD:-herdr-app} do layout.clone '{\"name\":\"office\",\"as\":\"my-office\"}'"
   say "* (do not copy the backup over the new file: it is a link into the checkout)."
   say "**********************************************************************"
   say ""
@@ -146,17 +146,32 @@ link_file() { # link_file <source> <dest> <kind>
 
 link_mod() { link_file "$CHECKOUT/mods/$1" "$HOME_DIR/mods/$1" mods; }
 
+# The Herdr app's command. Herdr's installer links ~/.local/bin/herdr-app to the
+# app but does not put ~/.local/bin on PATH, so look there and in the app itself
+# too: on PATH, ~/.local/bin, ~/Applications, /Applications. Empty when none is there.
+find_app() {
+  c=$(command -v herdr-app 2>/dev/null) && [ -n "$c" ] && { printf '%s\n' "$c"; return 0; }
+  for c in "$HOME/.local/bin/herdr-app" "$HOME/Applications/Herdr.app/Contents/MacOS/Herdr" "/Applications/Herdr.app/Contents/MacOS/Herdr"; do
+    [ -x "$c" ] && { printf '%s\n' "$c"; return 0; }
+  done
+  return 1
+}
+APP=$(find_app || true)
+# How the hints name it: herdr-app when that is on PATH, else its path.
+if command -v herdr-app >/dev/null 2>&1; then APP_WORD=herdr-app; else APP_WORD=$APP; fi
+NO_APP="the herdr-app command was not found (not on PATH, nor in ~/.local/bin or the Herdr app); open Herdr and pick the office in Settings > Look"
+
 # Load new code in the open window: show another layout, then the office again.
 reload_office() {
-  if ! command -v herdr-app >/dev/null 2>&1; then say "reload: herdr-app is not on PATH; switch layouts or restart Herdr to load the new code"; return; fi
-  cur=$(HERDR_APP_HOME="$HOME_DIR" herdr-app status 2>/dev/null | sed -n 's/.*"layout": *"\([^"]*\)".*/\1/p' | head -n 1)
+  if [ -z "$APP" ]; then say "reload: $NO_APP, or switch layouts or restart Herdr to load the new code"; return; fi
+  cur=$(HERDR_APP_HOME="$HOME_DIR" "$APP" status 2>/dev/null | sed -n 's/.*"layout": *"\([^"]*\)".*/\1/p' | head -n 1)
   if [ "$cur" != "office" ]; then say "reload: the office layout is not showing${cur:+ (showing $cur)}; the new code loads when you switch to it"; return; fi
   other=main
   [ -f "$HOME_DIR/layouts/main.json" ] || other=$(ls "$HOME_DIR/layouts" | sed -n 's/\.json$//p' | grep -v '^office' | head -n 1)
   [ -n "$other" ] || { say "reload: no other layout to switch through"; return; }
-  HERDR_APP_HOME="$HOME_DIR" herdr-app "do" layout.switch "{\"name\":\"$other\"}" >/dev/null
+  HERDR_APP_HOME="$HOME_DIR" "$APP" "do" layout.switch "{\"name\":\"$other\"}" >/dev/null
   sleep 1
-  HERDR_APP_HOME="$HOME_DIR" herdr-app "do" layout.switch '{"name":"office"}' >/dev/null
+  HERDR_APP_HOME="$HOME_DIR" "$APP" "do" layout.switch '{"name":"office"}' >/dev/null
   say "reloaded the office (switched to $other and back)"
 }
 
@@ -200,5 +215,10 @@ link_mod office
 link_mod office-peek
 version=$(sed -n 's/.*"version"[^"]*"\([^"]*\)".*/\1/p' "$CHECKOUT/mods/office/mod.json" | head -n 1)
 if [ "$RELOAD" = 1 ]; then reload_office; fi
-say "done (office ${version:-unversioned}). Check with: herdr-app check \"$HOME_DIR/mods/office\""
+if [ -n "$APP" ]; then
+  say "done (office ${version:-unversioned}). Switch to it in Herdr's Settings > Look, or with: $APP_WORD do layout.switch '{\"name\":\"office\"}'"
+  say "Check with: $APP_WORD check \"$HOME_DIR/mods/office\""
+else
+  say "done (office ${version:-unversioned}). Note: $NO_APP."
+fi
 say "To update: git pull in $CHECKOUT, then run: scripts/install.sh --reload"

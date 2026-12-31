@@ -7,6 +7,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 ### Fixed
 
 - **Light appearance.** The office layout follows Herdr's Appearance (System, Light, Dark) instead of pinning Ink and dark hex colours. On a light host the floor uses the office Light look until you pick another, Match Herdr maps Paper onto the Light palette so the lounge and chips stay readable, and Settings, terminals and panes switch with the host. Paper remains Herdr's only built-in light theme; choosing a dark theme while Appearance is Light still needs Appearance set to Dark, which is Herdr's own Look panel.
+- **`herdr-app` "command not found" after installing Herdr.** Herdr's installer links the command into `~/.local/bin` but does not add that folder to PATH, so the install steps' `herdr-app do layout.switch` failed on a stock Mac. The README and site now pick the office in Herdr's **Settings › Look** first, with the command as the alternative and how to add `~/.local/bin` to PATH. `scripts/install.sh` finds the command on PATH, in `~/.local/bin`, or in the Herdr app in `~/Applications` or `/Applications`, uses it for `--reload` and its hints, and says plainly when there is none.
 
 ## 1.7.0
 

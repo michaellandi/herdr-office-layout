@@ -56,10 +56,14 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
   const g = grants === undefined ? baseGrants(tree) : grants;
   if (settings) docs["office.settings"] = settingsDoc({ "office.catalog": cat, "office.mcpHires": false, ...shared }, g, names);
   writeFileSync(`${box.dir}/docs.json`, JSON.stringify(docs));
+  // The app home is in the world's folder: a Kiro hire takes its folder lock
+  // there, which a made-up /home/you could hold only where the tests run as root
+  // (so the lock, and kiro-session.mjs's coverage, differed by system).
+  const app = `${box.dir}/herdr-app`;
   Object.assign(process.env, {
     FAKE_HC_DIR: box.dir,
     FAKE_HC_TERMINALS: JSON.stringify(tree),
-    HERDR_APP_HOME: "/home/you/herdr-app",
+    HERDR_APP_HOME: app,
     OFFICE_HIRE_WAIT_MS: "4000",
     PATH: path ?? `${binDir}:/usr/bin:/bin:${dirname(process.execPath)}`,
   });
@@ -73,6 +77,7 @@ function world({ tree = baseTree(), grants, shared = {}, settings = true, cat = 
   const w = {
     dir: box.dir,
     bin: binDir,
+    app,
     runs: () => readLog(`${box.dir}/runs.log`),
     sent: () => readLog(`${box.dir}/sent.log`),
     kills: () => (existsSync(`${box.dir}/kills.log`) ? readFileSync(`${box.dir}/kills.log`, "utf8").trim().split("\n") : []),
@@ -606,7 +611,7 @@ test("helper_hire: starts a helper of the caller, the way + Hire does, and retur
   await w.typed(1);
   const [typed] = w.sent();
   assert.equal(typed.to, r.address);
-  assert.equal(typed.text, `Review src/cache.ts.\nLeave tests alone.\n\n${H.reportLine("/home/you/herdr-app/mods/office/office-say", r.thread)}\n`);
+  assert.equal(typed.text, `Review src/cache.ts.\nLeave tests alone.\n\n${H.reportLine(`${w.app}/mods/office/office-say`, r.thread)}\n`);
   assert.doesNotMatch(typed.text, /hc send/);
   await w.done();
 });
@@ -623,9 +628,9 @@ test("helper_hire: name and task are trimmed; a 32 character name is fine", asyn
 test("helper_hire: a Claude hire goes through claude-resume, with the command resolved inside the wrap", async () => {
   const w = world({ shared: { "office.mcpHires": true } });
   const r = H.helperHire("t2", { name: "rev-c", task: "x", agent: "claude" });
-  const plan = hirePlan(catalog[1], { mcp: true, appHome: "/home/you/herdr-app", space: { id: "harbor", machine: null }, startPaths: null });
+  const plan = hirePlan(catalog[1], { mcp: true, appHome: w.app, space: { id: "harbor", machine: null }, startPaths: null });
   const run = w.runs()[0];
-  assert.deepEqual(run.argv.slice(0, 3), ["sh", "/home/you/herdr-app/mods/office/claude-resume", `${w.bin}/claude`]);
+  assert.deepEqual(run.argv.slice(0, 3), ["sh", `${w.app}/mods/office/claude-resume`, `${w.bin}/claude`]);
   assert.deepEqual(run.argv.slice(3), plan.argv.slice(3), "the MCP flags after it");
   assert.ok(run.argv.some((a) => a.startsWith("--mcp-config=")));
   assert.equal(r.gets_server, true);
@@ -637,7 +642,7 @@ test("helper_hire: a Claude hire goes through claude-resume, with the command re
 test("helper_hire: with Office MCP off a Claude hire is wrapped but gets no server", async () => {
   const w = world({ shared: { "office.mcpHires": false } });
   const r = H.helperHire("t2", { name: "rev-c", task: "x", agent: "claude" });
-  assert.deepEqual(w.runs()[0].argv, ["sh", "/home/you/herdr-app/mods/office/claude-resume", `${w.bin}/claude`]);
+  assert.deepEqual(w.runs()[0].argv, ["sh", `${w.app}/mods/office/claude-resume`, `${w.bin}/claude`]);
   assert.equal(r.gets_server, false);
   await w.typed(1);
   await w.done();
@@ -970,7 +975,7 @@ test("helper_hire team: true makes a sub-coordinator with a team thread of its o
   assert.deepEqual([team.from, team.topic], [r.address, "lead's team"], "owned by the sub-coordinator, named after it");
   await w.typed(1);
   const [typed] = w.sent();
-  assert.equal(typed.text, `Cover the parser.\nLeave src alone.\n\n${H.teamLine(r.team_thread)}\n${H.reportLine("/home/you/herdr-app/mods/office/office-say", r.thread, true)}\n`);
+  assert.equal(typed.text, `Cover the parser.\nLeave src alone.\n\n${H.teamLine(r.team_thread)}\n${H.reportLine(`${w.app}/mods/office/office-say`, r.thread, true)}\n`);
   assert.match(typed.text, /Post one summary in thread /);
   // A plain hire after it reuses bo's team thread and gets no team thread of its own.
   const p = H.helperHire("t2", { name: "plain", task: "x" });
@@ -1139,7 +1144,7 @@ console.log(JSON.stringify([{ cwd: process.cwd(), sessions: s }]));`);
   assert.equal(w.labels()[r.address]["office.session"], `kiro:${truth[0].sessionId}`);
   assert.equal(existsSync(`${home}/data/office-kiro-locks`), true, "the folder lock lives in the app home");
   delete process.env.FAKE_KIRO_SESSIONS;
-  process.env.HERDR_APP_HOME = "/home/you/herdr-app";
+  process.env.HERDR_APP_HOME = w.app;
   await w.typed(1);
   await w.done();
   folder.cleanup();

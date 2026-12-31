@@ -115,6 +115,10 @@ test("a capture labels the one new session; none and two are not guessed", () =>
   assert.equal(w.labels().t998, undefined);
   assert.deepEqual(K.finishCapture(null, "t1"), { none: true });
   assert.equal(K.beginCapture("", w.root), null);
+  // A lock that can't be had (its folder would be under a file, which fails even
+  // for root): no capture, and kiro-cli is not asked.
+  writeFileSync(`${w.box.dir}/a-file`, "");
+  assert.equal(K.beginCapture(w.folder, `${w.box.dir}/a-file/locks`), null);
   // kiro-cli failing: no capture (and no lock left behind).
   process.env.FAKE_KIRO_FAIL = "1";
   assert.equal(K.beginCapture(w.folder, w.root), null);

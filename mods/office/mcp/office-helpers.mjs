@@ -17,6 +17,8 @@ import { spaceMachine } from "../src/startpath.js";
 import { sayPath, THREAD_LABEL, REPORT_LABEL, WIDE_TEAM, wideNote } from "../src/steering.js";
 import { DEPTH_CAP, freeHelpers, isFree } from "../src/subtree.js";
 import { LABEL, ownForm } from "../src/permissions.js";
+import { ENDED_LABEL } from "../src/rehire.js";
+import { beginCapture, finishCapture, releaseCapture, lockRoot } from "./kiro-session.mjs";
 
 const fail = (message, code = "refused", extra = {}) => new OfficeError(message, code, extra);
 const NAME = /^[a-z0-9_-]{1,32}$/;
@@ -219,6 +221,7 @@ export function diedDuringSettle(address, ms = settleMs()) {
 
 export function dropTerminal(address) {
   const d = terminalNow(address);
+  hcRun(["label", address, `${ENDED_LABEL}=1`], { timeout: 5000 });
   if (d && d.state === "live") hcRun(["kill", address], { timeout: 8000 });
   hcRun(["rm", address], { timeout: 8000 });
 }
@@ -338,18 +341,29 @@ export function helperHire(caller, args) {
   // --keep: like a desk the floor opens, the helper comes back after a core restart
   // (a Claude hire through claude-resume's OSC 7577 report, other agents through their own).
   const runArgs = ["run", "--bg", "--keep", "--name", name, "--parent", st.me.address, ...(cwd ? ["--cwd", cwd] : []), "--", ...argv];
-  const r = hcRun(runArgs, { timeout: 20000 });
+  // A Kiro hire records its session (kiro-session.mjs) so it can be re-hired
+  // after it is closed: the folder's lock is taken before it starts and let
+  // go once its new session is labelled, so helpers hired together in one
+  // folder never take each other's.
+  const capture = agent.key === "kiro" ? beginCapture(cwd || process.cwd(), lockRoot(home)) : null;
   let made = null;
+  let gone = null;
   try {
-    made = JSON.parse(r.stdout);
-  } catch {
-    made = null;
+    const r = hcRun(runArgs, { timeout: 20000 });
+    try {
+      made = JSON.parse(r.stdout);
+    } catch {
+      made = null;
+    }
+    if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
+    // --bg returns as soon as the terminal exists, before a missing node has
+    // exited it. Watch briefly. A helper already gone is removed and refused:
+    // no address, no budget, no team thread made for a process that never ran.
+    gone = diedDuringSettle(made.address);
+    if (capture && !gone) finishCapture(capture, made.address);
+  } finally {
+    releaseCapture(capture);
   }
-  if (r.status !== 0 || !made || !made.address) throw fail(`hc run failed: ${String(r.stderr || r.stdout || "").trim().slice(0, 200)}`, "error");
-  // --bg returns as soon as the terminal exists, before a missing node has
-  // exited it. Watch briefly. A helper already gone is removed and refused:
-  // no address, no budget, no team thread made for a process that never ran.
-  const gone = diedDuringSettle(made.address);
   if (gone) {
     const text = earlyExitText(agent.key, gone);
     const known = args.thread || (validId(st.label(st.me, THREAD_LABEL)) && loadThread(st.label(st.me, THREAD_LABEL)) ? st.label(st.me, THREAD_LABEL) : null);
@@ -469,6 +483,8 @@ export function helperDone(caller, args) {
     for (const x of mine) if (x.e.parent === a) { below.push(x.t.address); walk(x.t.address); }
   };
   walk(target);
+  // Ended by the office: never listed for Re-hire (rehire.js), even if the remove below fails.
+  for (const a of [target, ...below]) hcRun(["label", a, `${ENDED_LABEL}=1`], { timeout: 5000 });
   hcRun(["kill", target], { timeout: 15000 });
   const finished = (a) => (hcJson(["get", a, "--json"]) || {}).state !== "live";
   for (let i = 0; i < 20 && ![target, ...below].every(finished); i += 1) spawnSync("sleep", ["0.25"]);

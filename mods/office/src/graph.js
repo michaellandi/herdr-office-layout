@@ -25,6 +25,7 @@ import { readLabels } from "./labels.js";
 import { ts, threadsFrameView, iconButton, headButton, frameOf, bar, alpha, MONO, resizable } from "./draw.js";
 import { clampGraph } from "./winsize.js";
 import { VIEW_DOC } from "./view.js";
+import { SPACE_VIEW_DOC, ONE as ONE_SPACE, shownSpace, inView, needsYou, underHidden } from "./spaceview.js";
 import { ZOOM_MIN, ZOOM_MAX, clampZoom, clampPan, zoomAt, panBy, wheelZoom, pinchZoom, fitView, stepZoom, pressPan, movePan, cleanView, keptViews, withKeptView } from "./panzoom.js";
 
 const COLLAPSED_DOC = "office.graph.collapsed";
@@ -308,8 +309,11 @@ function graphData(view) {
   const casts = shared("office.cast") || {};
   const meta = shared("office.meta") || {};
   const helpers = shared("office.helpers") || {};
-  const deskList = withShells(agents(), paneList, spaceList)
-    .filter((a) => a && a.address && !hidden.has(a.space))
+  // The same spaces as the floor: the selected one, or all (spaceview.js).
+  const shownId = shownSpace(spaceList, shared(SPACE_VIEW_DOC), hidden);
+  const everyDesk = withShells(agents(), paneList, spaceList).filter((a) => a && a.address && !hidden.has(a.space));
+  const deskList = everyDesk
+    .filter((a) => inView(shownId, a.space))
     .sort((a, b) => ((spaceAt.get(a.space)?.i ?? 999) - (spaceAt.get(b.space)?.i ?? 999))
       || ((a.tab_index ?? 999) - (b.tab_index ?? 999)) || String(a.address).localeCompare(String(b.address)));
   const desks = deskList.map((a) => {
@@ -334,7 +338,12 @@ function graphData(view) {
   } catch {
     order = [];
   }
-  const forest = buildForest({ desks, terminals: terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
+  // With one space shown, the helpers of the other spaces' desks are left out
+  // too: without their desk they would be drawn as desk-less orphans, and the
+  // graph would show every space after all. They still count in the rail (away).
+  const offDesks = new Set(everyDesk.filter((a) => !inView(shownId, a.space)).map((a) => a.address));
+  const hiddenTerms = underHidden(terms, offDesks);
+  const forest = buildForest({ desks, terminals: hiddenTerms.size ? terms.filter((t) => t && !hiddenTerms.has(t.address) && !offDesks.has(t.address)) : terms, panes: paneList, machines: order, collapsed: view.graphCollapsed });
   // The labels each terminal carries (what the floor shows under a name). When
   // a drawn node has any, every node gets a row for them, so rows stay level.
   const labelsOf = new Map(terms.filter((t) => t && t.address).map((t) => [t.address, readLabels(t.labels)]));
@@ -398,9 +407,14 @@ function graphData(view) {
     const info = helpers[t.address] || {};
     folded.set(t.address, { address: t.address, desk: false, status, command: info.command || null, name: info.name || t.name || t.program?.name || t.address });
   }
+  // What needs you in the spaces not drawn: the rail lists every space either way.
+  const away = shownId == null ? [] : needsYou(everyDesk.map((a) => {
+    const cast = castByIndex(Number.isInteger(casts[a.address]) ? casts[a.address] : castIndex(a.address));
+    return { address: a.address, space: a.space, status: a.status === "shell" ? "shell" : officeStatus(a.status), name: personName(a, paneOf.get(a.address), cast) };
+  }), terms).filter((n) => n.space !== shownId).map((n) => ({ ...n, name: (helpers[n.address] || {}).name || n.name, away: spaceAt.get(n.space)?.s.name || "space" }));
   // Everyone live, folded or not.
   const total = layout.nodes.reduce((n, x) => n + 1 + (x.hidden || 0), 0);
-  return { layout, nodes, folded, byAddress, desks: desks.length, total, fitZ: Math.max(0.3, fitOf(layout)) };
+  return { layout, nodes, folded, byAddress, away, desks: desks.length, total, fitZ: Math.max(0.3, fitOf(layout)) };
 }
 
 // The room the graph has: the scroll area's size (measured on every layout,
@@ -623,7 +637,7 @@ function railEl(view, rail, list, byAddress, z, lk) {
   let used = 0;
   const shown = [];
   for (const n of list) {
-    const label = truncate(n.desk || !n.deskName ? n.name : `${n.name} · ${n.deskName}`, 28);
+    const label = truncate(n.away ? `${n.name} · ${n.away}` : n.desk || !n.deskName ? n.name : `${n.name} · ${n.deskName}`, 28);
     const w = 30 + label.length * 6.4;
     if (used + w > room) break;
     used += w + 6;
@@ -632,6 +646,13 @@ function railEl(view, rail, list, byAddress, z, lk) {
   const more = list.length - shown.length;
   const press = (n, e, cx) => {
     cx.stop_propagation();
+    // In a space not drawn: show that space (the floor follows), then it is on the graph.
+    if (n.away) {
+      setShared(SPACE_VIEW_DOC, ONE_SPACE);
+      run("space.select", { id: n.space });
+      if (cx) cx.notify();
+      return;
+    }
     if (n.folded) revealAgent(view, byAddress, n.address, cx);
     else clickNode(view, n, e, cx);
   };
@@ -640,7 +661,7 @@ function railEl(view, rail, list, byAddress, z, lk) {
     .child(div().flex_none().w(s(96)).child(text(lk, list.length ? `${list.length} need${list.length === 1 ? "s" : ""} you` : "Nothing needs you", "xs", z, 800, list.length ? amber : C.dim)))
     .children(shown.map(({ n, label }) => h_flex().id(`grail-${safeId(n.address)}`).flex_none().h(s(rail.h - 10)).px(s(8)).gap(s(5)).items_center().rounded(s(lk.f === "neon" ? 0 : (rail.h - 10) / 2))
       .bg(alpha(amber, "26")).border(1).border_color(amber).cursor_pointer()
-      .tooltip(n.folded ? `${n.name} is folded away: show it` : `${n.name} needs you`)
+      .tooltip(n.away ? `${n.name} needs you in ${n.away}: show that space` : n.folded ? `${n.name} is folded away: show it` : `${n.name} needs you`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((e, cx) => press(n, e, cx))
       .child(div().flex_none().w(s(7)).h(s(7)).rounded(s(3.5)).bg(amber))
@@ -704,6 +725,7 @@ export function drawGraph(view, opts = {}) {
       else if (d.folded.has(a)) hotList.push({ ...d.folded.get(a), folded: true, deskName: dn.name });
     }
   }
+  for (const n of d.away) hotList.push(n);
   const canvas = div().absolute().left(-vw.x).top(-vw.y).w(layout.width * z).h(layout.height * z)
     .children(lines)
     .children(layout.strips.map((st) => stripEl(st, statusAt, z, lk)))

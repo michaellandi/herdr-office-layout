@@ -90,6 +90,19 @@ export function rememberName(thread, address, name, helper = false) {
   return thread;
 }
 
+// A thread with re-hired agents in their old places (office-core
+// rejoinThreads): `map` is old address -> { address, name, helper }; the new
+// address replaces the old as member and as owner, and keeps its name. `keep`
+// settles the names afterwards. Null for a thread that is gone.
+export function rejoinThread(thread, map, keep = (t) => t) {
+  if (!thread) return null;
+  const t = thread;
+  t.members = [...new Set((t.members || []).map((m) => (map.has(m) ? map.get(m).address : m)))];
+  if (map.has(t.from)) t.from = map.get(t.from).address;
+  for (const p of map.values()) if (t.members.includes(p.address)) rememberName(t, p.address, p.name, p.helper === true);
+  return keep(t);
+}
+
 // The last name a member wrote on one of their messages, or null.
 // Worked out once per messages array (one pass, the last name per author
 // wins), since a view asks for every message it draws: walking a 500-message

@@ -2,7 +2,7 @@
 import { K, MIN_K, setScale, scaleNow } from "./scale.js";
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, Textarea } from "gpui-base";
-import { shared, props, layout, window as osWindow, openOverlay, home, appHome } from "herdr";
+import { shared, props, layout, window as osWindow, openOverlay, home, appHome, machines as machinesNow } from "herdr";
 import { START_DOC, hireStart, tildePath, cleanStartPaths, spaceMachine } from "./startpath.js";
 import { MCP_DOC, mcpOn } from "./mcp.js";
 import { REMOTES_DOC, nodeNotice, cardToolsLine, copyUsable } from "./remote.js";
@@ -22,6 +22,8 @@ import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
 import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
+import { pickable, spaceLabel, rehireTarget, intoText, landedNow } from "./hireinto.js";
+import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText, emptyClosedText } from "./rehire.js";
 import { floorToggleSpec, findNode } from "./collapse.js";
 import { threadState, savedName, savedLabel, helpersAfterParents, memberName, participantsLine, lastMessage, messageCount } from "./threads.js";
 import { refreshNote, REFRESH_NOTE } from "./threadsum.js";
@@ -32,6 +34,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, cleanSpaceView, shownSpace, needsYou, needsElsewhere, spaceButtonText, elsewhereText, menuWidth, nameRoom, textPx, MENU_CAP } from "./spaceview.js";
 import { UPDATE_SWITCH_DOC, checkOn } from "./update.js";
 import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
 
@@ -126,33 +129,91 @@ export function drawHeader(view) {
     .when(!!os?.buttons, (el) => el.child(windowButtons(os)));
 }
 
-// One button, the shown space's name, opening a list of every space.
+// What needs you outside the shown space (spaceview.js): every desk and
+// helper that needs you, with its space, then counted by space. Nothing when
+// every space is shown, since then nothing is out of view.
+export function elsewhereNow() {
+  const hidden = archivedIds(shared("office.archive"));
+  const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
+  if (shown == null) return { shown, count: 0, spaces: [] };
+  const desks = (agents() || []).filter((a) => a && a.address).map((a) => ({ address: a.address, space: a.space, status: officeStatus(a.status), name: a.address }));
+  return { shown, ...needsElsewhere(needsYou(desks, terminals() || []), shown, spaces(), hidden) };
+}
+
+// One button, the shown space's name ("All spaces" when every room is drawn),
+// opening a list of every space. With one space shown and someone in another
+// needing you, a second key beside it says so and takes you there.
 function spaceButton(view, max = 20) {
   const active = spaces().find((s) => s.active);
-  const full = active?.name || "space";
+  const full = spaceButtonText(shared(SPACE_VIEW_DOC), active);
   const name = truncate(full, max);
-  // A long name is cut short, with the whole name on hover.
-  return skinKey(h_flex().id("space-switch").flex_none().tooltip(name !== full ? `${full}: switch space` : "Switch space").on_click(() => view.openSpaces()), { on: true, px: 10 },
+  const away = elsewhereNow();
+  const first = away.spaces[0] ? spaces().find((s) => s.id === away.spaces[0].id) : null;
+  const main = skinKey(h_flex().id("space-switch").flex_none().tooltip(name !== full ? `${full}: switch space` : "Switch space").on_click(() => view.openSpaces()), { on: true, px: 10 },
     (sk) => [skinText(sk, name, "xs", 700), skinText(sk, "▾", "xs", 500)],
     (el) => el.px(10).h(24).gap(6).items_center().rounded(12).bg(C.chip).cursor_pointer().hover((s) => s.bg(C.hover))
       .child(div().text_size(ts("xs")).font_weight(600).text_color(C.ink).child(name))
       .child(div().text_size(ts("xs")).text_color(C.dim).child("▾")));
+  if (!away.count || !first) return main;
+  // A long name is cut short, with the whole name on hover.
+  const amber = statusOf("blocked").fg;
+  const words = elsewhereText(away.count, max < 20);
+  const where = away.spaces.map((sp) => `${spaces().find((s) => s.id === sp.id)?.name || "space"} (${sp.count})`).join(", ");
+  const alert = skinKey(h_flex().id("space-elsewhere").flex_none().tooltip(`Needs you in ${where}: show ${first.name || "it"}`).on_click(() => view.pickSpace(first.id)), { color: amber, px: 8 },
+    (sk) => [skinText(sk, words, "xs", 800)],
+    (el) => el.px(8).h(24).gap(5).items_center().rounded(12).bg(alpha(amber, "26")).border(1).border_color(amber).cursor_pointer().hover((s) => s.bg(alpha(amber, "40")))
+      .child(div().size(7).flex_none().rounded(4).bg(amber))
+      .child(div().text_size(ts("xs")).font_weight(800).text_color(amber).child(words)));
+  return h_flex().flex_none().gap(6).items_center().child(main).child(alert);
+}
+
+// The space menu's width: the widest name (shown or archived) with the gear,
+// archive key, shortcut and any "N needs you" mark beside it, in this look's
+// type, up to MENU_CAP or the window less a margin (spaceview.js menuWidth).
+// main.js openSpaces opens the popup at it; drawSpaces cuts only what is wider.
+function menuOpts() {
+  const f = frameOf()?.frame;
+  const counts = elsewhereNow().spaces.map((sp) => sp.count);
+  const most = counts.length ? Math.max(...counts) : 0;
+  return { mono: f === "neon" || f === "crt", mark: most ? `${most} need${most === 1 ? "s" : ""} you` : "" };
+}
+
+export function spacesMenuWidth(windowW) {
+  const cap = Math.min(MENU_CAP, Math.max(260, (Number(windowW) || 1200) - 40));
+  return menuWidth({ names: (spaces() || []).map((s) => s.name || "space"), ...menuOpts(), cap });
 }
 
 export function drawSpaces(view) {
+  // The width the popup was opened at (main.js openSpaces), so a name is cut only past it.
+  const room = nameRoom(Number(props()?.width) || 260, menuOpts());
   const archive = archiveList(shared("office.archive"));
   const hidden = archivedIds(archive);
+  const all = cleanSpaceView(shared(SPACE_VIEW_DOC)) === ALL_SPACES;
+  const away = new Map(elsewhereNow().spaces.map((sp) => [sp.id, sp.count]));
+  const amber = statusOf("blocked").fg;
+  // All spaces first: it is the view of every row below it, and on top it
+  // leaves the spaces in Herdr's order with their ⌃ numbers where they were.
+  const allRow = stop(h_flex().id("pick-space-all").h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .bg(all ? C.chip : "#00000000")
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => view.pickAllSpaces())
+    .child(div().w(7).flex_none().text_size(ts("xs")).text_color(C.dim).child("▦"))
+    .child(spaceName("space-name-all", "All spaces", all ? 700 : 500, C.ink))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("every room")));
   // Numbered from every space: Herdr's ⌃1-⌃9 count archived ones too.
   const rows = spaces().map((space, i) => [space, i]).filter(([space]) => !hidden.has(space.id)).map(([space, i]) => {
     const st = space.status ? statusOf(space.status) : null;
+    const need = away.get(space.id) || 0;
     return stop(h_flex().id(`pick-space-${safeId(space.id)}`).h(30).px(10).gap(8).items_center().rounded(6).cursor_pointer()
-      .bg(space.active ? C.chip : "#00000000")
+      .bg(space.active && !all ? C.chip : "#00000000")
       .hover((s) => s.bg(C.pick))
       .on_click(() => view.pickSpace(space.id))
       .child(div().size(7).flex_none().rounded(4).bg(st ? st.fg : C.faint))
       // The name takes what the row has left and is cut with "…" (the full
       // name on hover); the dot, gear, archive and key keep their places.
-      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink))
+      .child(spaceName(`space-name-${safeId(space.id)}`, space.name || "space", space.active ? 700 : 500, C.ink, room))
+      // Someone here needs you while another space is shown.
+      .when(need > 0, (el) => el.child(needMark(space.id, need, amber)))
       // Its settings: name and start folder for new hires.
       .child(stop(div().id(`rename-space-${safeId(space.id)}`).w(20).h(20).flex_none().flex().items_center().justify_center().rounded(4)
         .cursor_pointer().hover((s) => s.bg(C.hover)).tooltip("Space settings: name, start folder")
@@ -171,7 +232,7 @@ export function drawSpaces(view) {
   const live = new Map(spaces().map((sp) => [sp.id, sp]));
   const kept = archive.filter((e) => live.has(e.id));
   const archivedRows = kept.map((entry) => h_flex().id(`archived-${safeId(entry.id)}`).h(28).px(10).gap(6).items_center().rounded(6)
-    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft))
+    .child(spaceName(`archived-name-${safeId(entry.id)}`, live.get(entry.id).name || entry.name || "space", 400, C.soft, room))
     .child(div().text_size(ts("xs")).text_color(C.dim).child(`${daysLeft(entry, now)}d left`))
     .child(smallKey(`restore-space-${safeId(entry.id)}`, "restore", C.good, () => view.restoreSpace(entry.id)))
     .child(smallKey(`delete-space-${safeId(entry.id)}`, "delete", C.bad, () => view.deleteSpace(entry.id))));
@@ -184,6 +245,7 @@ export function drawSpaces(view) {
       .overflow_y_scrollbar().child(v_flex().w_full().gap(2).children(children));
   const card = v_flex().id("office-spaces").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .when(tall, (el) => el.max_h_full())
+    .child(allRow)
     .child(list("spaces-list", rows))
     .child(div().flex_none().h(1).mx(4).my(2).bg(C.line))
     .child(add)
@@ -198,11 +260,23 @@ export function drawSpaces(view) {
     .child(stop(card));
 }
 
+// "N needs you" beside a space in the menu: skinned like the archive key
+// beside it in a framed look (Cyberpunk, Starship, Retro), a pill otherwise.
+function needMark(id, need, amber) {
+  const words = `${need} need${need === 1 ? "s" : ""} you`;
+  return skinKey(div().id(`space-needs-${safeId(id)}`).tooltip(`${words} here`), { color: amber, under: C.card, h: 18, px: 5 },
+    (sk) => [skinText(sk, words, "xs", 800)],
+    (el) => el.flex_none().px(5).h(18).flex().items_center().rounded(9).bg(alpha(amber, "26")).border(1).border_color(amber)
+      .child(div().text_size(ts("xs")).font_weight(800).text_color(amber).child(words)));
+}
+
 // A space's name in a picker row: it fills what is left and ends in "…" when
-// it does not fit, with the full name as its tooltip.
-function spaceName(id, name, weight, color) {
+// it does not fit (only past the menu's widest), with the full name as its
+// tooltip. `room` is the width a name has in this menu, when known.
+function spaceName(id, name, weight, color, room = null) {
+  const long = room ? textPx(name, 13, { bold: true }) > room : textWidth(name) > 18;
   return div().id(id).flex_1().min_w(0).truncate().text_size(ts("sm")).font_weight(weight).text_color(color)
-    .when(textWidth(name) > 18, (el) => el.tooltip(name))
+    .when(long, (el) => el.tooltip(name))
     .child(name);
 }
 
@@ -437,11 +511,13 @@ export function drawTeam(view) {
   const row = (id, label, hint, color, action) => stop(v_flex().id(id).px(10).py(5).gap(1).rounded(6).cursor_pointer()
     .hover((s) => s.bg(C.pick))
     .on_click(() => action())
-    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).child(label))
-    .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)));
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).whitespace_nowrap().child(label))
+    .child(div().text_size(ts("xs")).text_color(C.dim).whitespace_nowrap().child(hint)));
   return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
     .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
-    .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()));
+    .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()))
+    .child(((count) => row("team-rehire", `Re-hire · ${count}`, "Bring an agent back in its conversation",
+      count === "none closed" ? C.dim : C.ink, () => view.teamRehire(active?.id || null)))(teamCountText(shared(CLOSED_DOC), active?.id || null)));
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
@@ -2044,6 +2120,10 @@ function deskArt(desk, person, view, helpers = [], space = null) {
     .on_click((e, cx) => { cx.stop_propagation(); if (view.consumeDragClick()) return; view.focusAgent(person.address, cx, (e && e.click_count >= 2) === true); })
     // Their pane has the keyboard: Herdr's own focus color, as on the pane
     // border below. On screen but not focused (a split tab): a faint outline.
+    // Just hired or re-hired (hireinto.js): a frame in the "go" colour for a few seconds.
+    .when(landedNow(view.landed, person.address, Date.now()), (el) => el.child(div().absolute().left(-16).top(-20).w(196).h(Math.min(deskH + 24, 166)).rounded(13)
+      .border(2).border_color(C.good).bg(alpha(C.good, "18"))
+      .child(div().absolute().right(6).top(4).px(5).h(14).flex().items_center().rounded(7).bg(C.good).text_size(9).font_weight(800).text_color(C.bg).child("NEW"))))
     .when(person.focused || person.shown, (el) => el.child(div().absolute().left(-14).top(-18).w(192).h(Math.min(deskH + 20, 162)).rounded(12)
       .border(person.focused ? 2 : 1).border_color(person.focused ? FOCUS : C.faint)
       .bg(person.focused ? "#e0a15a12" : "#00000000")))
@@ -2525,6 +2605,10 @@ function detailCard(model, view) {
       .child(cardClose(view)))
     .child(renameRow("name", person.name === person.castName ? person.name : `${person.name} (${person.castName})`, `rename-agent-${id}`,
       () => view.renameAgent(person.address)))
+    .child(h_flex().gap(8).items_center()
+      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("space"))
+      .child(div().flex_1().text_size(ts("xs")).text_color(C.ink).child(truncate(person.spaceName || "—", 22)))
+      .child(smallKey(`card-hire-${id}`, "+ Hire here", C.good, () => view.openHire(person.space))))
     .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
     .when(!!shift, (el) => el.child(line("clock", `${formatDuration(shift.onShift)} on shift`)))
     .child(labelsRow(person, view, id))
@@ -2941,6 +3025,12 @@ export function drawFloor(model, view) {
       }
     }
     world.child(div().absolute().left(rug.x + (consoleFrame() ? 24 : 12)).top(rug.y + (consoleFrame() ? 10 : 6)).text_size(10).font_weight(700).text_color(C.soft).child(truncate(String(rug.name || "space").toUpperCase(), 28)));
+    // + Hire into this room's space (hireinto.js: Hire opens on it).
+    if (!demoOn() && rug.id && rug.w >= 160) world.child(stop(div().id(`room-hire-${safeId(rug.id)}`).absolute().left(rug.x + rug.w - 62).top(rug.y + (consoleFrame() ? 8 : 4))
+      .px(6).h(16).flex().items_center().rounded(4).cursor_pointer().text_size(9).font_weight(700).text_color(C.dim)
+      .hover((x) => x.text_color(C.good).bg(C.hover)).tooltip(`Hire into ${rug.name || "this space"}`)
+      .on_click((_e, cx) => { cx.stop_propagation(); view.openHire(rug.id); })
+      .child("+ HIRE")));
     // A machine that cannot run the office tools (remote.js): one quiet line in its first room.
     const toolsNote = roomToolsNotice(rug, scene.rugs);
     if (toolsNote) {
@@ -3103,12 +3193,17 @@ export function drawHire(view) {
     .child(div().flex_1().child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
   // The agent first (what you will call it, then how to find it), then where
   // it goes, then what to start: one row of choices.
-  return v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
+  const head = v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
     .child(h_flex().items_center().justify_between()
       .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
       .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
-    .child(div().text_size(ts("sm")).text_color(C.soft).child(space ? `New tab in ${truncate(space.name || "this space", 32)} · ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}` : "New tab in the current space")
-        .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC)))))
+    .child(hireTabs(view));
+  if (view.hireTab === "closed") return head.child(drawClosed(view, space));
+  return head
+    .child(intoRow(view, space, `hire-into`, view.hireIntoOpen, () => view.toggleHireInto(), (id) => view.pickHireInto(id),
+      pickable(spaces(), archivedIds(shared("office.archive"))),
+      div().text_size(ts("sm")).text_color(C.dim).child(`· ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}`)
+        .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC))))))
     .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
     .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
       .child(div().pl(92).child(((typed) => labelHint(typed.bad,
@@ -3121,6 +3216,159 @@ export function drawHire(view) {
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
       .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
     .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
+}
+
+// "Into: harbor ▾" and, open, the spaces to pick from (hireinto.js): where a
+// hire or a re-hire goes. `after` is drawn beside the button (the folder).
+function intoRow(view, space, id, open, toggle, pick, choices, after = null, lead = "Into:") {
+  const button = stop(h_flex().id(`${id}-btn`).gap(4).items_center().px(8).h(24).rounded(6).cursor_pointer()
+    .bg(C.chip).border(1).border_color(open ? C.accent : C.line).hover((s) => s.border_color(C.accent))
+    .on_click((_e, cx) => { toggle(); cx.notify(); })
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(spaceLabel(space), 34)))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("▾")));
+  const head = h_flex().gap(8).items_center()
+    .child(div().text_size(ts("sm")).text_color(C.soft).child(lead))
+    .child(button)
+    .when(!!after, (el) => el.child(after));
+  if (!open) return head;
+  const list = v_flex().id(`${id}-list`).gap(1).p(4).rounded(8).bg(C.input).border(1).border_color(C.line)
+    .children(choices.map((sp) => stop(h_flex().id(`${id}-${safeId(sp.id)}`).gap(6).items_center().px(8).h(24).rounded(5).cursor_pointer()
+      .bg(sp.id === space?.id ? C.pick : "#00000000").hover((s) => s.bg(C.hover))
+      .on_click((_e, cx) => { pick(sp.id); cx.notify(); })
+      .child(div().text_size(ts("sm")).text_color(sp.id === space?.id ? C.ink : C.soft).child(truncate(spaceLabel(sp), 40)))
+      .when(!!sp.active, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("selected"))))));
+  return v_flex().gap(4).child(head).child(list);
+}
+
+// Hire's two tabs: New (start an agent) and Closed (re-hire one, rehire.js).
+function hireTabs(view) {
+  const closed = shared("office.closed");
+  const n = closed && Array.isArray(closed.list) ? closed.list.length : 0;
+  const tab = (id, label, on) => stop(div().id(`hire-tab-${id}`).px(10).py(5).cursor_pointer()
+    .border_b(2).border_color(on ? C.accent : "#00000000")
+    .text_size(ts("sm")).font_weight(700).text_color(on ? C.ink : C.dim).hover((s) => s.text_color(C.ink))
+    .on_click((_e, cx) => view.setHireTab(id, cx))
+    .child(label));
+  return h_flex().gap(4).border_b(1).border_color(C.line)
+    .child(tab("new", "New", view.hireTab !== "closed"))
+    .child(tab("closed", n ? `Closed · ${n}` : "Closed", view.hireTab === "closed"));
+}
+
+// The Closed tab: this space's closed agents, newest first (or every space's,
+// grouped, with their machine), each with what can be done about it.
+function drawClosed(view, space) {
+  const data = shared("office.closed") || {};
+  const store = { machines: { all: Array.isArray(data.list) ? data.list : [] } };
+  const here = space?.id || null;
+  const total = store.machines.all.length;
+  // Until the toggle is used: this space, or every space when this one has none.
+  const all = view.closedAll ?? (total > 0 && !entriesFor(store, { space: here }).length);
+  const rows = entriesFor(store, { space: here, all });
+  const ready = new Set((machinesNow() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+  const offline = new Set(store.machines.all.map((e) => e.machine).filter((m) => m && !ready.has(m)));
+  // Desks that show a plain shell now (an agent that quit can come back there).
+  const shells = new Set((panes() || []).filter((p) => p && p.terminal && !agentOf(p.terminal)).map((p) => p.terminal));
+  const ctx = { now: Date.now(), live: liveSessions(terminals()), offline, shells, busy: new Set(Array.isArray(data.busy) ? data.busy : []), folders: new Map(store.machines.all.filter((e) => e.folderGone).map((e) => [`${e.machine || ""}\n${e.cwd}`, "missing"])) };
+  const toggle = (id, label, on, action) => stop(div().id(id).px(8).h(22).flex().items_center().cursor_pointer()
+    .bg(on ? C.chip : "#00000000").text_size(ts("xs")).font_weight(600).text_color(on ? C.ink : C.dim)
+    .on_click((_e, cx) => action(cx)).child(label));
+  const bar = h_flex().items_center().gap(10).pt(4)
+    .child(h_flex().rounded(6).border(1).border_color(C.line).overflow_hidden()
+      .child(toggle("closed-here", truncate(space?.name || "this space", 18), !all, (cx) => view.setClosedAll(false, cx)))
+      .child(toggle("closed-all", `All spaces · ${total}`, all, (cx) => view.setClosedAll(true, cx))))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("Kept 30 days"));
+  const list = v_flex().gap(2);
+  let group = null;
+  for (const e of rows) {
+    const g = all ? `${e.spaceName || "no space"}${e.machine ? ` · on ${e.machine}` : ""}` : null;
+    if (g && g !== group) {
+      group = g;
+      list.child(div().pt(8).pb(2).px(4).text_size(ts("xs")).font_weight(700).text_color(C.faint).child(g.toUpperCase()));
+    }
+    list.child(closedRow(view, e, rowState(e, ctx)));
+  }
+  const empty = div().pt(16).text_size(ts("sm")).text_color(C.dim)
+    .child(total ? `Nothing closed in ${space?.name || "this space"}. All spaces shows the other ${total}.` : emptyClosedText(data.since, Date.now()));
+  return v_flex().flex_1().min_h(0).gap(4)
+    .child(bar)
+    .when(!!data.note, (el) => el.child(div().px(10).py(6).rounded(6).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(String(data.note))))
+    .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(rows.length ? list : empty))
+    .child(div().pt(6).border_t(1).border_color(C.line).text_size(ts("xs")).text_color(C.dim)
+      .child("Agents closed outside the office: a tab closed, a quit, a crash, Herdr stopped. Helpers the office ended are not kept."));
+}
+
+// A re-hire row's destination, with the picker to send it elsewhere (spaces on its machine).
+function rehireInto(view, e) {
+  const hidden = archivedIds(shared("office.archive"));
+  const picked = view.rehireInto ? view.rehireInto.get(e.id) || null : null;
+  const target = rehireTarget(e, { picked, spaces: spaces(), hidden });
+  const sp = spaces().find((x) => x.id === target.space) || null;
+  const open = view.rehireIntoOpen === e.id;
+  return div().pt(2).child(intoRow(view, sp, `rehire-into-${safeId(e.id)}`, open, () => view.toggleRehireInto(e.id), (id) => view.pickRehireInto(e.id, id),
+    pickable(spaces(), hidden, e.machine || null),
+    div().text_size(ts("xs")).text_color(target.moved ? statusOf("blocked").fg : C.dim).child(intoText(e, target, spaces()).replace(/^into [^›(]*/, "").trim()),
+    "Into:"));
+}
+
+const homeHere = () => {
+  try {
+    return home();
+  } catch {
+    return null;
+  }
+};
+
+function closedRow(view, e, st) {
+  const cast = castByIndex(Number.isInteger(e.cast) ? e.cast : castIndex(e.address));
+  const faded = st.action === "fresh" || st.action === "offline";
+  const can = resumableHelpers(e);
+  const skip = (view.closedSkip && view.closedSkip.get(e.id)) || new Set();
+  const picked = can.filter((h) => !skip.has(h.address)).length;
+  const key = (bid, text, go, action, off = false) => skinKey(div().id(bid).on_click((_e, cx) => { if (!off) action(cx); }), { go: go && !off, under: C.card, h: 26, px: 10 },
+    (sk) => [skinText(sk, text, "xs", 700)],
+    (el) => el.px(10).h(26).flex().items_center().rounded(6).bg(go && !off ? C.accent : C.chip).text_size(ts("xs")).font_weight(700)
+      .text_color(go && !off ? C.accentInk : off ? C.faint : C.ink).when(!off, (x) => x.cursor_pointer()).child(text));
+  const link = (bid, text, action) => stop(div().id(bid).text_size(ts("xs")).text_color(C.dim).cursor_pointer().hover((s) => s.text_color(C.ink))
+    .on_click((_e, cx) => action(cx)).child(text));
+  const acts = v_flex().flex_none().items_end().gap(4);
+  const sid = safeId(e.id);
+  if (st.action === "rehire" && st.here) {
+    acts.child(key(`closed-here-${sid}`, "Resume in its tab", true, () => view.rehireClosed(e.id, true, true)));
+    acts.child(key(`closed-go-${sid}`, "Re-hire in a new tab", false, () => view.rehireClosed(e.id, true)));
+  } else if (st.action === "rehire") {
+    if (can.length) acts.child(key(`closed-go-${sid}`, picked ? `Re-hire with ${picked} helper${picked === 1 ? "" : "s"}` : "Re-hire alone", true, () => view.rehireClosed(e.id, !picked)));
+    else acts.child(key(`closed-go-${sid}`, st.moved ? "Re-hire in another folder" : "Re-hire", true, () => view.rehireClosed(e.id, true)));
+    if (can.length && picked) acts.child(key(`closed-alone-${sid}`, "Re-hire alone", false, () => view.rehireClosed(e.id, true)));
+  } else if (st.action === "goto") acts.child(key(`closed-goto-${sid}`, "Go to it", false, () => view.gotoClosed(st.address)));
+  else if (st.action === "fresh") acts.child(key(`closed-fresh-${sid}`, "Hire fresh in the same folder", false, () => view.freshClosed(e.id)));
+  else if (st.action === "offline") acts.child(key(`closed-off-${sid}`, "Re-hire", false, () => {}, true));
+  else acts.child(div().text_size(ts("xs")).text_color(C.dim).child("Re-hiring…"));
+  if (st.action !== "busy") acts.child(link(`closed-forget-${sid}`, "Forget", (cx) => view.forgetClosed(e.id, cx)));
+  const where = [e.spaceName, e.parent ? `helper of ${e.parentName || e.parent}` : e.tab ? e.tabName : null].filter(Boolean).join(" › ");
+  const helperChip = (h) => {
+    const ok = can.includes(h);
+    const on = ok && !skip.has(h.address);
+    return stop(h_flex().id(`closed-h-${sid}-${safeId(h.address)}`).gap(4).items_center().px(6).h(20).rounded(10).bg(C.chip).border(1).border_color(C.line)
+      .when(ok, (el) => el.cursor_pointer().on_click((_ev, cx) => view.toggleClosedHelper(e.id, h.address, cx)))
+      .child(div().text_size(ts("xs")).text_color(on ? C.good : C.faint).child(ok ? (on ? "☑" : "☐") : "–"))
+      .child(div().text_size(ts("xs")).text_color(ok ? C.soft : C.faint).child(truncate(h.name || h.address, 18)))
+      .when(!ok, (el) => el.tooltip("No session was recorded for it: hire it fresh")));
+  };
+  const main = v_flex().flex_1().min_w(0).gap(2)
+    .child(h_flex().gap(8).items_center().min_w(0)
+      .child(div().flex_none().text_size(ts("sm")).font_weight(700).child(truncate(e.name || cast.name, 24)))
+      .child(div().flex_none().px(6).rounded(5).bg(C.chip).text_size(ts("xs")).text_color(C.soft).child(truncate(e.agentName || e.agent || "agent", 16)))
+      .when(!!where, (el) => el.child(div().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).child(where))))
+    .child(div().text_size(ts("xs")).text_color(C.dim)
+      .child(`${agoText(e.finished, Date.now())} · ${e.liveShell && !st.here ? "quit" : e.why}${e.helpers && e.helpers.length ? ` · ${e.helpers.length} helper${e.helpers.length === 1 ? "" : "s"}` : ""}${e.cwd ? ` · ${truncate(tildePath(e.cwd, homeHere()), 40)}` : ""}`))
+    .when(!!st.why, (el) => el.child(div().text_size(ts("xs")).text_color(st.action === "fresh" && e.failed ? C.bad : statusOf("blocked").fg).child(st.why)))
+    .when(st.action === "rehire" && !st.here, (el) => el.child(rehireInto(view, e)))
+    .when(!!(e.helpers && e.helpers.length), (el) => el.child(h_flex().flex_wrap().gap(4).pt(4).children(e.helpers.map(helperChip))));
+  return h_flex().id(`closed-row-${sid}`).gap(10).items_start().px(8).py(8).rounded(8)
+    .hover((s) => s.bg(C.input))
+    .child(div().flex_none().w(36).h(42).when(faded, (el) => el.opacity(0.45)).child(image(art(`${cast.id}-sit`)).w(36).h(42)))
+    .child(main)
+    .child(acts);
 }
 
 // What a hire can start, as one row of choices (it wraps when there are many):

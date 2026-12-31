@@ -11,7 +11,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
+  INDEX_DOC, threadDoc, KINDS, RESULT_STATES, MAX_TEXT, validId, newId, makeMessage, makeThread, rememberName, rejoinThread, learnNames, renameThread, setOwner, recreatedOwner, parseMentions, deliveryTargets, mentionAllowed, findRoot, qualifyParent, readThread, readIndex, indexValue,
   viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
 } from "../src/threads.js";
 import { makeStore, isPageDoc } from "../src/threadstore.js";
@@ -466,6 +466,26 @@ export function changeOwner({ id, owner, by }) {
   });
   stampIndex(id, version);
   return { thread, msg: thread.messages[thread.messages.length - 1], owner: address };
+}
+
+// Re-hired agents (rehire.js) take their old places: in every thread on this
+// core that names an old address, the new one replaces it as member and as
+// owner, and one note says who is back. pairs: [{ old, address, name, helper }].
+// Returns the ids of the threads changed.
+export function rejoinThreads({ pairs, text }) {
+  const map = new Map(pairs.filter((p) => p && p.old && p.address).map((p) => [String(p.old), p]));
+  const changed = [];
+  for (const id of map.size ? listThreads() : []) {
+    const back = (loadThread(id)?.members || []).filter((m) => map.has(m)).map((m) => map.get(m));
+    if (!back.length) continue;
+    const from = back[0].address;
+    const msg = makeMessage({ from, kind: "note", text: text(back), ...who(from) });
+    // Deleted meanwhile: rejoinThread gives null, and nothing is written.
+    const { version } = appendMessage(id, msg, (t) => rejoinThread(t, map, keepNames));
+    addToIndex(id, version);
+    changed.push(id);
+  }
+  return changed;
 }
 
 export function removeThread(id) {

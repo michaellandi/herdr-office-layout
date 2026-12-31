@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropdownAt, GAP } from "../../../mods/office/src/dropdown.js";
+import { dropdownAt, GAP, menuHeight, fitSize, LINE } from "../../../mods/office/src/dropdown.js";
 
 // The rail's Team ▾ button: 24 px high, its top at 380 in an 820 px window.
 const button = { x: 424, y: 380, h: 24 };
@@ -44,4 +44,27 @@ test("no usable anchor gives null (the caller opens at the pointer)", () => {
   assert.equal(dropdownAt({ x: 1, y: 2 }, 104, 820), null);
   assert.equal(dropdownAt({ x: NaN, y: 2, h: 3 }, 104, 820), null);
   assert.deepEqual(dropdownAt(button, -5, 820), { x: 424, y: 408 }, "a bad height counts as 0");
+});
+
+test("menuHeight: the Team menu's three rows with their hints, growing with the office's and the app's zoom", () => {
+  // Measured in the app at zoom 1 and K 1.15: the three-row menu is about 174 points.
+  assert.equal(menuHeight(3, 1.15, 1), 174);
+  assert.equal(menuHeight(3, 1.15, 1.25), Math.ceil((1.15 * 49 + 3 * 24 * LINE + 2) * 1.25));
+  assert.ok(menuHeight(3, 1.15, 1.25) > menuHeight(3, 1.15, 1));
+  assert.ok(menuHeight(2) < menuHeight(3));
+  assert.equal(menuHeight(0), menuHeight(1));
+  assert.equal(menuHeight(3, 1.15, 0), menuHeight(3, 1.15, 1), "an unknown zoom is 1");
+  // The flip uses it: a menu that would run past the window opens above.
+  const button = { x: 20, y: 700, h: 28 };
+  assert.ok(dropdownAt(button, menuHeight(3, 1.15, 1.25), 820).y < button.y);
+  assert.equal(dropdownAt(button, menuHeight(3, 1.15, 1), 1000).y, 700 + 28 + GAP);
+});
+
+test("fitSize: what a dialog wants, no wider than the window has room for", () => {
+  assert.equal(fitSize(640, 1600), 640);
+  assert.equal(fitSize(640, 600), 552, "24 points each side");
+  assert.equal(fitSize(640, 200), 280, "never under the least");
+  assert.equal(fitSize(200, 100), 200, "a small want stays");
+  assert.equal(fitSize(640, null), 640);
+  assert.equal(fitSize(640, 0), 640);
 });

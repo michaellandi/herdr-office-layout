@@ -12,7 +12,7 @@ import {
 } from "herdr";
 import { openCommand } from "./src/links.js";
 import { shownThread } from "./src/pick.js";
-import { dropdownAt } from "./src/dropdown.js";
+import { dropdownAt, menuHeight, fitSize } from "./src/dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
@@ -33,7 +33,9 @@ import { resolveSettings, sendAllowed, SEND_DOC, ENFORCE_DOC } from "./src/setti
 import { briefText, briefAction } from "./src/brief.js";
 import { MCP_DOC, mcpOn } from "./src/mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./src/update.js";
-import { hirePlan } from "./src/hire.js";
+import { hirePlan, agentFor, launchable } from "./src/hire.js";
+import { LANDED_DOC, LANDED_MS, hireTarget, rehireTarget, afterLanding } from "./src/hireinto.js";
+import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv, quitEntry, resumeLine, SESSION_LABEL } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
 import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./src/steering.js";
@@ -49,11 +51,11 @@ import { LABEL, HIRE, TALK, LIMIT_DOC, START_MAX_DOC, HIRE_DEFAULT_DOC, TALK_DEF
 import { PS_ARGS, parseProcessTable, paneProcesses } from "./src/ps.js";
 import { runningCommand } from "./src/process.js";
 import { notices } from "./src/notices.js";
-import { REMOTES_DOC, NODE_PROBE, REMOTE_FILES, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, installArgs, installedScript, needsInstall, stampOf, fnv, copyVersion, copyUsable } from "./src/remote.js";
+import { REMOTES_DOC, NODE_PROBE, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pickNode, probeDue, remoteRoot, remoteHome, stableSay, copyUsable } from "./src/remote.js";
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
+import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -65,6 +67,7 @@ import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, o
 import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
+import { SPACE_VIEW_DOC, ALL as ALL_SPACES, ONE as ONE_SPACE, shownSpace, inView } from "./src/spaceview.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
 
 const PUNCH_STORE = "office.punch.v1";
@@ -76,7 +79,22 @@ const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
-const TEAM_H = 126;
+// + Hire, Standup and Re-hire (always shown, so it can be found).
+const TEAM_ROWS = 3;
+// Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
+// on (Herdr can't resize an open dialog), fitted to the window.
+const HIRE_W = 640;
+const HIRE_H = 640;
+
+// The app's zoom (settings().zoom), 1 when unknown.
+function appZoom() {
+  try {
+    const z = Number(settings()?.zoom);
+    return Number.isFinite(z) && z > 0.3 && z < 4 ? z : 1;
+  } catch {
+    return 1;
+  }
+}
 const GRAPH_SIZE_STORE = "office.graphSize.v1";
 const ARTIFACTS_SIZE_STORE = "office.artifactsSize.v1";
 const GRANT_STORE = "office.grants.v1";
@@ -218,6 +236,9 @@ export default class Office extends View {
     this.pinnedThread = !!this.threadId;
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
+    this.hireTab = given.tab === "closed" ? "closed" : "new";
+    // Where Hire's New tab puts the agent (hireinto.js): the space it was opened from, else Herdr's selected one.
+    if (this.role === "hire") this.spaceId = hireTarget({ from: given.space || null, spaces: spaces(), hidden: archivedIds(shared("office.archive")) });
     this.width = 1200;
     this.height = 460;
     this.selected = null;
@@ -559,6 +580,8 @@ export default class Office extends View {
     const restored = loadArchive(savedText, shared("office.archive"));
     if (restored.replace) setShared("office.archive", restored.list);
     this.savedArchive = restored.snapshot;
+    // The closed agents Team ▾ › Re-hire lists (rehire.js), kept from last time.
+    this.publishClosed();
 
     const lounge = readJson(LOUNGE_STORE);
     if (lounge && Number.isFinite(lounge.w)) this.loungeW = lounge.w;
@@ -738,12 +761,15 @@ export default class Office extends View {
     const hidden = archivedIds(shared("office.archive"));
     const all = this.peopleNow().filter((person) => !hidden.has(person.space));
     const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
+    // Every space ("All spaces", the default), or the selected space alone
+    // once one is picked in the space menu (spaceview.js). Rooms keep the tint they have with all shown.
+    const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), hidden);
     // Labels being saved count already, so a label just added shows under its #filter.
-    const visible = all.filter((person) => matches({ ...person, labels: this.labelsOf(person) }, query, ""));
+    const visible = all.filter((person) => inView(shown, person.space) && matches({ ...person, labels: this.labelsOf(person) }, query, ""));
     const roomMap = assignRooms(spaces());
     let groups = groupsOf(visible, spaces(), roomMap);
     if (!groups.length) {
-      const active = spaces().find((s) => s.active) || spaces()[0];
+      const active = (shown && spaces().find((s) => s.id === shown)) || spaces().find((s) => s.active) || spaces()[0];
       const tint = active && roomMap.get(active.id) || null;
       groups = [{ id: active?.id || "", name: active?.name || "office", tint, people: [] }];
     }
@@ -803,6 +829,13 @@ export default class Office extends View {
     this.pruneStartFolders();
     this.nameHires();
     this.syncTabNames();
+    // Re-hire closed agents (rehire.js): who went, what the Closed tab asked for.
+    if (this.ticks % 2 === 0) this.watchClosed(cx);
+    this.takeRehires(cx);
+    this.takeLanded();
+    this.stepRehires(cx);
+    if (this.ticks % 2 === 1) this.captureKiro(cx);
+    if (this.ticks % 30 === 7) this.checkClosedFolders(cx);
     this.sendBriefs();
     this.mirrorSettings();
     this.remoteOffice();
@@ -1265,6 +1298,7 @@ export default class Office extends View {
     }
     this.ending = null;
     if (demoOn() || !cx) return;
+    this.markEnded(address);
     cx.spawn(async (cx2) => {
       try {
         await hc(["kill", String(address)]);
@@ -1332,6 +1366,8 @@ export default class Office extends View {
       return;
     }
     const plan = decision.plan;
+    // Exit is the office ending it: never listed for Re-hire.
+    this.markEnded(now.address);
     if (plan.kind === "pane") run("pane.close", { pane: plan.pane });
     if (plan.kind === "space") run("space.close", { id: plan.id, confirmed: true });
     if (plan.kind !== "terminal") {
@@ -1516,15 +1552,89 @@ export default class Office extends View {
     if (cx) cx.notify();
   }
 
-  openHire(space) {
+  // Hire, on its New tab (+ Hire) or its Closed tab (Re-hire), which needs the room for its rows.
+  openHire(space, tab = "new") {
+    const closed = tab === "closed";
+    let room = null;
+    try { room = window.viewport_size(); } catch { room = null; }
+    const z = appZoom();
     openOverlay({
       mod: "office",
-      props: { role: "hire", space: space || null },
+      props: { role: "hire", space: space || null, tab: closed ? "closed" : "new" },
       kind: "dialog",
-      width: 420,
-      height: 600,
+      width: fitSize(HIRE_W, room ? room.width / z : null),
+      height: fitSize(HIRE_H, room ? room.height / z : null),
       frame: "none",
     });
+  }
+
+  // The Closed tab (drawClosed): which list, which rows are open, which
+  // helpers are left out, and what each button asks the floor to do.
+  toggleHireInto() {
+    this.hireIntoOpen = !this.hireIntoOpen;
+  }
+
+  pickHireInto(id) {
+    this.spaceId = id;
+    this.hireIntoOpen = false;
+  }
+
+  toggleRehireInto(id) {
+    this.rehireIntoOpen = this.rehireIntoOpen === id ? null : id;
+  }
+
+  pickRehireInto(entryId, spaceId) {
+    if (!this.rehireInto) this.rehireInto = new Map();
+    this.rehireInto.set(entryId, spaceId);
+    this.rehireIntoOpen = null;
+  }
+
+  setHireTab(tab, cx) {
+    this.hireTab = tab === "closed" ? "closed" : "new";
+    if (cx) cx.notify();
+  }
+
+  setClosedAll(on, cx) {
+    this.closedAll = !!on;
+    if (cx) cx.notify();
+  }
+
+  toggleClosedOpen(id, cx) {
+    this.closedOpen = this.closedOpen === id ? null : id;
+    if (cx) cx.notify();
+  }
+
+  toggleClosedHelper(id, address, cx) {
+    if (!this.closedSkip) this.closedSkip = new Map();
+    const set = new Set(this.closedSkip.get(id) || []);
+    if (set.has(address)) set.delete(address);
+    else set.add(address);
+    this.closedSkip.set(id, set);
+    if (cx) cx.notify();
+  }
+
+  askFloor(req) {
+    setShared(REHIRE_DOC, [...(Array.isArray(shared(REHIRE_DOC)) ? shared(REHIRE_DOC) : []), { ...req, at: Date.now() }]);
+  }
+
+  rehireClosed(id, alone, here = false) {
+    this.askFloor({ op: "rehire", id, alone: !!alone, here: !!here, space: (this.rehireInto && this.rehireInto.get(id)) || null, skip: [...((this.closedSkip && this.closedSkip.get(id)) || [])] });
+    this.closeHire();
+  }
+
+  freshClosed(id) {
+    this.askFloor({ op: "fresh", id, space: (this.rehireInto && this.rehireInto.get(id)) || null });
+    this.closeHire();
+  }
+
+  forgetClosed(id, cx) {
+    this.askFloor({ op: "forget", id });
+    if (cx) cx.notify();
+  }
+
+  gotoClosed(address) {
+    run("agent.focus", { terminal: address });
+    this.closeHire();
   }
 
   // Hire's not-installed agents: show all of them, and for one, where to get it.
@@ -1559,8 +1669,12 @@ export default class Office extends View {
   // height and the list scrolls (drawSpaces, props.tall).
   openSpaces() {
     const folder = typeof props()?.spaceFolder === "string" ? props().spaceFolder : null;
-    const tall = spaceMenuRows(spaces(), shared("office.archive")) > SPACE_ROWS;
-    openOverlay({ mod: "office", props: { role: "spaces", folder, tall }, kind: "popup", width: 260, frame: "none", ...(tall ? { height: 0.8 } : {}) });
+    // One more row on top: All spaces.
+    const tall = spaceMenuRows(spaces(), shared("office.archive")) + 1 > SPACE_ROWS;
+    // As wide as the longest name needs, with the gear, archive key, shortcut
+    // and any "N needs you" mark (draw.js spacesMenuWidth), up to a cap that fits the window.
+    const width = spacesMenuWidth(this.width || osWindow()?.width);
+    openOverlay({ mod: "office", props: { role: "spaces", folder, tall, width }, kind: "popup", width, frame: "none", ...(tall ? { height: 0.8 } : {}) });
   }
 
   closePicker() {
@@ -2182,12 +2296,13 @@ export default class Office extends View {
     this.teamAnchor = pos && local ? { x: pos.x - local.x, y: pos.y - local.y, h: 24 * K } : null;
   }
 
+  // No height: the popup is as big as its three rows, in any theme and at any
+  // zoom. menuHeight is only the estimate that decides below or above.
   openTeam() {
-    const height = Math.round(TEAM_H * K);
     let room = null;
     try { room = window.viewport_size().height; } catch { room = null; }
-    const at = dropdownAt(this.teamAnchor, height, room) || "pointer";
-    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 250, height, frame: "none", at });
+    const at = dropdownAt(this.teamAnchor, menuHeight(TEAM_ROWS, K, appZoom()), room) || "pointer";
+    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 290, frame: "none", at });
   }
 
   teamHire(space) {
@@ -2195,13 +2310,27 @@ export default class Office extends View {
     this.openHire(space);
   }
 
+  teamRehire(space) {
+    this.closePicker();
+    this.openHire(space, "closed");
+  }
+
   teamStandup() {
     this.closePicker();
     this.openStandup();
   }
 
+  // A space from the menu: the floor and the graph show it alone. "All
+  // spaces" (pickAllSpaces) draws every room, as before this menu had it.
   pickSpace(id) {
+    setShared(SPACE_VIEW_DOC, ONE_SPACE);
     run("space.select", { id });
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
+  pickAllSpaces() {
+    setShared(SPACE_VIEW_DOC, ALL_SPACES);
     const overlay = props()?.overlay;
     if (overlay) closeOverlay(overlay);
   }
@@ -2268,7 +2397,11 @@ export default class Office extends View {
   hire(args, space, brief) {
     const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);
+    // Into another space than the selected one: no focus, so Herdr stays where
+    // it is (the office never switches spaces on its own); the floor shows where it went.
+    if (space && !space.active) args.focus = false;
     run("tab.new", args);
+    if (space?.id && !demoOn()) setShared(LANDED_DOC, [...(Array.isArray(shared(LANDED_DOC)) ? shared(LANDED_DOC) : []), { space: space.id, tabs, at: Date.now() }]);
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
       setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now(), mcp: mcpOn(shared(MCP_DOC)) }]);
     }
@@ -2357,34 +2490,6 @@ export default class Office extends View {
   }
 
   // The files' stamp (version and a hash of their text), read once per start.
-  async localStamp() {
-    if (this.remoteStamp) return this.remoteStamp;
-    const dir = `${appHome()}/mods/office`;
-    // The files' checksum from the system's cksum: hashing their text here (fnv)
-    // ran past the script's time budget once the list grew ("interrupted"), and
-    // then no copy was ever made. fnv of the text read here is the fallback.
-    let sum = null;
-    try {
-      const r = await exec("sh", ["-c", 'cd "$1" && shift && cat -- "$@" | cksum', "stamp", dir, ...REMOTE_FILES], { timeout: 8000 });
-      const m = /^(\d+)\s+(\d+)/.exec(String(r.stdout || "").trim());
-      if (m && (r.code === 0 || r.code === undefined)) sum = `${Number(m[1]).toString(16)}${Number(m[2]).toString(16)}`;
-    } catch {
-      sum = null;
-    }
-    let text = "";
-    if (!sum) for (const f of REMOTE_FILES) text += `\n${f}\n${(await readTextFile(`${dir}/${f}`)) ?? ""}`;
-    let version = "0";
-    try {
-      version = String(JSON.parse((await readTextFile(`${dir}/mod.json`)) || "{}").version || "0");
-    } catch {
-      version = "0";
-    }
-    // The copy's version carries the storage format (remote.js copyVersion).
-    const copy = copyVersion(version.replace(/[^0-9A-Za-z._-]/g, "") || "0");
-    this.remoteStamp = { version: copy, stamp: stampOf(copy, sum || fnv(text)), dir };
-    return this.remoteStamp;
-  }
-
   remoteOffice() {
     if (demoOn() || checking()) return;
     let list = [];
@@ -2482,37 +2587,41 @@ export default class Office extends View {
     }
   }
 
-  // The files are copied again when the office's files changed, the node
-  // changed, after each probe (to see they are still there), and after a
-  // failure once RETRY_MS has gone by.
+  // The copy is looked at again every VERIFY_MS (office-say remote-copy then
+  // copies only when the files on disk changed or one is missing there), when
+  // the node changed, after each probe, and after a failure once RETRY_MS has gone by.
   installDue(st, now) {
     const i = st.install;
-    if (!i || !this.remoteStamp || i.stamp !== this.remoteStamp.stamp || i.node !== st.node.path) return true;
+    if (!i || i.node !== st.node.path) return true;
     if (i.state === "error") return now - (i.at || 0) > RETRY_MS;
     return (i.at || 0) < (st.node.at || 0) || now - (i.at || 0) > VERIFY_MS;
   }
 
+  // The copy itself is office-say's (mcp/remote-copy.mjs), read from disk each
+  // time: the files to copy come from the files, never from this running code,
+  // which may be older than them (a git pull before the office reloads). It
+  // copies into a staging folder, checks it there and only then switches.
   async installRemote(name, st) {
     try {
-      const { version, stamp, dir } = await this.localStamp();
       if (!st.data) throw new Error("no home folder");
       const root = remoteRoot(st.data);
-      const done = { state: "ok", version, stamp, node: st.node.path, root, home: remoteHome(root, version), say: stableSay(root) };
-      const have = await exec("sh", ["-c", installedScript(root, version)], { on: name, timeout: 20000 });
-      if (needsInstall(have && have.stdout, stamp, version)) {
-        // It was there and is gone (a new core under the same name, a cleaned home):
-        // ask the machine again first, since its home and node may differ now.
-        const was = st.install;
-        if (was && was.state === "ok" && was.stamp === stamp && was.node === st.node.path) {
-          this.setRemote(name, { node: { ...st.node, at: 0 }, install: { ...was, state: "gone", at: Date.now() } });
-          return;
-        }
-        const r = await exec("sh", installArgs({ machine: name, stamp, node: st.node.path, version, root, localDir: dir }), { timeout: 180000 });
-        if (!r || r.code !== 0) throw new Error(String((r && (r.stderr || r.stdout)) || "hc file write failed").trim().split("\n").pop().slice(0, 120));
+      const r = await exec("sh", [sayPath(appHome()), "remote-copy", name, st.node.path, root], { timeout: 300000 });
+      let got = null;
+      try {
+        got = JSON.parse(String((r && r.stdout) || "").trim().split("\n").pop() || "null");
+      } catch {
+        got = null;
       }
-      this.setRemote(name, { install: { ...done, at: Date.now() } });
+      if (!got) throw new Error(String((r && (r.stderr || r.stdout)) || "office-say remote-copy gave no answer").trim().split("\n").pop().slice(0, 120));
+      if (got.state !== "ok") throw Object.assign(new Error(String(got.error || "the copy failed").slice(0, 160)), { stamp: got.stamp });
+      // It was there and was gone (a new core under the same name, a cleaned
+      // home): it is copied again, and the machine is asked for its node again,
+      // since that may differ now (a different node is copied for next time).
+      const was = st.install;
+      if (got.had === "none" && was && was.state === "ok" && was.stamp === got.stamp) this.setRemote(name, { node: { ...st.node, at: 0 } });
+      this.setRemote(name, { install: { state: "ok", version: got.version, stamp: got.stamp, node: st.node.path, root, home: remoteHome(root, got.version), say: stableSay(root), at: Date.now() } });
     } catch (e) {
-      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 120), stamp: this.remoteStamp && this.remoteStamp.stamp, node: st.node.path, at: Date.now() } });
+      this.setRemote(name, { install: { state: "error", error: String((e && e.message) || e).slice(0, 160), stamp: (e && e.stamp) || null, node: st.node.path, at: Date.now() } });
     }
   }
 
@@ -2775,6 +2884,549 @@ export default class Office extends View {
       if (!done && now - (pending.at || 0) < 30000) left.push(pending);
     }
     setShared("office.hireNames", left);
+  }
+
+  // ---- Re-hire closed agents (src/rehire.js) ----
+  // The closed list lives in the floor's local storage, one list per machine;
+  // the newest 200 of all of them are shared (office.closed) for the Closed
+  // tab, with the counts Team ▾ shows (office.closedCount).
+  closedStore() {
+    if (!this.closed) {
+      const saved = readJson(CLOSED_STORE);
+      this.closed = withSince(pruneStore(saved, Date.now()), Date.now());
+      // The first run of this version: the list starts now (the Closed tab says so).
+      if (!saved || !Number.isFinite(saved.since)) writeJson(CLOSED_STORE, this.closed);
+    }
+    return this.closed;
+  }
+
+  saveClosed(store) {
+    this.closed = withSince(store, (this.closed && this.closed.since) || Date.now());
+    writeJson(CLOSED_STORE, this.closed);
+    this.publishClosed();
+  }
+
+  publishClosed() {
+    const store = this.closedStore();
+    const list = Object.values(store.machines).flat().sort((a, b) => b.finished - a.finished).slice(0, 200);
+    const busy = (this.rehiring || []).map((j) => j.id);
+    setShared("office.closed", { list, busy, note: this.rehireNote || null, since: store.since ?? null });
+    setShared(CLOSED_DOC, { ...closedCounts(store), at: Date.now() });
+  }
+
+  // The office ends this terminal itself (End helper, enforcement, Exit, a
+  // re-hire's retry): label it so it is never listed as closed.
+  markEnded(address) {
+    if (!this.officeEnded) this.officeEnded = new Set();
+    this.officeEnded.add(String(address));
+    hc(["label", String(address), `${ENDED_LABEL}=1`]).catch(() => {});
+  }
+
+  // Floor copy, every other tick: what every live agent looks like now (desks
+  // and helpers, on every machine), and which ones are no longer live.
+  watchClosed(cx) {
+    if (checking() || demoOn()) return;
+    const now = Date.now();
+    if (!this.seenAgents) {
+      this.seenAgents = new Map();
+      this.goneAgents = new Map();
+    }
+    const catalog = cachedCatalog() || [];
+    const live = new Set();
+    const onPane = new Set();
+    for (const pane of panes()) if (pane && pane.terminal) onPane.add(pane.terminal);
+    for (const person of this.peopleNow()) {
+      if (!person.programKey || person.programKey === "shell" || person.status === "shell") continue;
+      const term = termOf(person.address);
+      if (!term || (term.state && term.state !== "live")) continue;
+      live.add(person.address);
+      this.seenAgents.set(person.address, { rec: deskRecord(person, term, (this.casts || {})[person.address], this.claimArgv && this.claimArgv.get(person.address)), pane: true });
+    }
+    for (const t of terminals()) {
+      if (!t || !t.parent || onPane.has(t.address) || (t.state && t.state !== "live")) continue;
+      const agent = agentFor(catalog, [t.agent, ...((t.foreground && t.foreground.argv) || []), ...(Array.isArray(t.argv) ? t.argv : [])]);
+      if (!agent) continue;
+      live.add(t.address);
+      const i = String(t.address).lastIndexOf("/");
+      this.seenAgents.set(t.address, { rec: helperRecord(t, { machine: i > 0 ? t.address.slice(0, i) : null, agentKey: agent.key, agentName: agent.name, known: this.claimArgv && this.claimArgv.get(t.address) }) });
+    }
+    for (const [address, seen] of this.seenAgents) {
+      if (live.has(address)) this.goneAgents.delete(address);
+      else if (!this.goneAgents.has(address)) this.goneAgents.set(address, { at: now, seen, paneGone: !onPane.has(address) });
+    }
+    this.confirmGone(cx);
+  }
+
+  // A few seconds after an agent went: hc get says how it ended. Leads first,
+  // so a helper that closed with its lead finds the lead's entry.
+  confirmGone(cx) {
+    if (this.confirming || !this.goneAgents.size) return;
+    const now = Date.now();
+    const due = [...this.goneAgents.entries()].filter(([, g]) => now - g.at >= GONE_WAIT_MS)
+      .sort((a, b) => (a[1].seen.rec.parent ? 1 : 0) - (b[1].seen.rec.parent ? 1 : 0)).slice(0, 16);
+    if (!due.length) return;
+    this.confirming = true;
+    cx.spawn(async (cx2) => {
+      let store = this.closedStore();
+      let changed = false;
+      try {
+        for (const [address, g] of due) {
+          let fin = null;
+          let missing = false;
+          try {
+            const r = await hc(["get", address, "--json"]);
+            if (r && r.code === 0) fin = JSON.parse(r.stdout || "null");
+            else missing = !!r && /not_found/.test(String(r.stderr || r.stdout || ""));
+          } catch {
+            fin = null;
+          }
+          // A machine that can't be asked: try again, for an hour.
+          if (!fin && !missing) {
+            if (now - g.at > 3600000) this.forgetSeen(address);
+            continue;
+          }
+          if (fin && fin.state === "live") {
+            this.goneAgents.delete(address);
+            // Its agent quit and the terminal lives on as a shell (kiro-cli
+            // typed at a prompt, then /quit): listed as quit, once. Its session
+            // label goes, so a Kiro started there next is told apart.
+            if (g.seen.pane && this.isShellDesk(address)) {
+              this.forgetSeen(address);
+              const rec = { ...g.seen.rec, session: sessionOf({ labels: fin.labels, argv: g.seen.rec.argv }) || g.seen.rec.session };
+              store = addEntry(store, quitEntry(rec, Date.now()), Date.now());
+              changed = true;
+              if (fin.labels && fin.labels[SESSION_LABEL]) hc(["label", address, `${SESSION_LABEL}=`]).catch(() => {});
+              if (this.claimArgv) this.claimArgv.delete(address);
+              if (this.claimTries) this.claimTries.delete(address);
+            }
+            continue;
+          }
+          this.forgetSeen(address);
+          if (!fin || (this.officeEnded && this.officeEnded.has(address)) || !keepClosed(fin)) continue;
+          const rec = { ...g.seen.rec };
+          if (Array.isArray(fin.argv) && fin.argv.length) rec.argv = programArgv(fin.argv);
+          if (fin.cwd) rec.cwd = String(fin.cwd);
+          rec.labels = { ...rec.labels, ...officeLabels(fin.labels) };
+          rec.session = sessionOf({ labels: fin.labels, argv: rec.argv }) || rec.session;
+          if (rec.parent) {
+            const with_ = attachHelper(store, rec, fin);
+            if (with_) {
+              store = with_;
+              changed = true;
+              continue;
+            }
+          }
+          store = addEntry(store, closedEntry(rec, fin, closeWhy(fin, { paneGone: g.paneGone })), Date.now());
+          changed = true;
+        }
+      } finally {
+        this.confirming = false;
+      }
+      if (changed) this.saveClosed(store);
+      cx2.notify();
+    });
+  }
+
+  // Floor copy, every tick: a hire the dialog started has a pane now: mark it.
+  takeLanded() {
+    const list = shared(LANDED_DOC);
+    if (!Array.isArray(list) || !list.length) return;
+    const left = [];
+    for (const p of list) {
+      const pane = newHirePane(spaces(), panes(), p);
+      const terminal = pane ? (paneById(pane) || {}).terminal : null;
+      if (terminal) this.markLanded(terminal, p.space);
+      else if (Date.now() - (p.at || 0) < 30000) left.push(p);
+    }
+    setShared(LANDED_DOC, left);
+  }
+
+  // A new desk landed in `space`: highlight it, or, with one space shown and
+  // this one not it, a note that shows that space when clicked (hireinto.js).
+  markLanded(address, space) {
+    const shown = shownSpace(spaces(), shared(SPACE_VIEW_DOC), archivedIds(shared("office.archive")));
+    const what = afterLanding(space, { view: shared(SPACE_VIEW_DOC), shown, spaces: spaces() });
+    if (what.highlight) this.landed = { address, until: Date.now() + LANDED_MS };
+    if (what.note) notify({ title: what.note.title, body: what.note.body, level: "info", timeout: 8000, action: { name: "space.select", args: { id: what.note.space } } });
+  }
+
+  // A desk whose pane shows a plain shell now (its agent quit).
+  isShellDesk(address) {
+    const p = this.peopleNow().find((x) => x.address === address);
+    return !!p && (p.programKey === "shell" || p.status === "shell" || !p.programKey);
+  }
+
+  forgetSeen(address) {
+    this.goneAgents.delete(address);
+    this.seenAgents.delete(address);
+  }
+
+  // Floor copy, every 20 seconds: a live Kiro the office did not start has no
+  // session recorded yet; ask office-say there to claim one (kiro-session.mjs),
+  // which only does so when nothing else could be it. A few tries each, as
+  // its title can settle it once it has had a turn.
+  captureKiro(cx) {
+    if (this.claiming || checking() || demoOn() || !this.seenAgents) return;
+    const now = Date.now();
+    if (!this.claimTries) this.claimTries = new Map();
+    const want = [];
+    for (const [address, seen] of this.seenAgents) {
+      const rec = seen.rec;
+      if (rec.agent !== "kiro" || rec.session || (this.goneAgents && this.goneAgents.has(address))) continue;
+      const tries = this.claimTries.get(address) || { n: 0, next: 0 };
+      if (tries.n >= 40 || now < tries.next) continue;
+      want.push(address);
+    }
+    if (!want.length) return;
+    this.claiming = true;
+    cx.spawn(async () => {
+      try {
+        for (const address of want.slice(0, 3)) {
+          const i = address.lastIndexOf("/");
+          const machine = i > 0 ? address.slice(0, i) : null;
+          const install = machine ? this.remoteInstall(machine) : null;
+          const tries = this.claimTries.get(address) || { n: 0 };
+          // Soon at first (Kiro writes its session a few seconds after it starts,
+          // and a quick /quit must still find it), then every 30 seconds.
+          this.claimTries.set(address, { n: tries.n + 1, next: Date.now() + (tries.n < 15 ? 4000 : 30000) });
+          if (machine && !install) continue;
+          try {
+            const r = await exec("sh", [sayPath(machine ? install.home : appHome()), "kiro-claim", machine ? address.slice(i + 1) : address], { on: machine || undefined, timeout: 60000 });
+            const got = JSON.parse(String((r && r.stdout) || "").trim().split("\n").pop() || "null");
+            if (got && Array.isArray(got.argv)) {
+              if (!this.claimArgv) this.claimArgv = new Map();
+              this.claimArgv.set(address, got.argv.map(String));
+            }
+            if (got && got.id) this.claimTries.set(address, { n: 99, next: Infinity });
+          } catch {
+            /* tried again later */
+          }
+        }
+      } finally {
+        this.claiming = false;
+      }
+    });
+  }
+
+  // Floor copy, every minute: is each entry's folder still there? A row whose
+  // folder is gone says so (rowState); Kiro can come back in another folder.
+  checkClosedFolders(cx) {
+    if (this.folderChecking || checking() || demoOn()) return;
+    const list = Object.values(this.closedStore().machines).flat().slice(0, 24);
+    if (!list.length) return;
+    this.folderChecking = true;
+    cx.spawn(async (cx2) => {
+      let store = this.closedStore();
+      let changed = false;
+      try {
+        const up = new Set((machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+        for (const e of list) {
+          if (!e.cwd || (e.machine && !up.has(e.machine))) continue;
+          const st = await this.folderCheck(e.cwd, e.machine);
+          if (st === "unknown") continue;
+          const gone = st !== "dir";
+          if (!!e.folderGone !== gone) {
+            store = updateEntry(store, e.id, { folderGone: gone });
+            changed = true;
+          }
+        }
+      } finally {
+        this.folderChecking = false;
+      }
+      if (changed) this.saveClosed(store);
+      cx2.notify();
+    });
+  }
+
+  offlineMachines() {
+    const up = new Set((machines() || []).filter((m) => m && m.name && m.layout === "ready").map((m) => m.name));
+    const all = new Set(Object.values(this.closedStore().machines).flat().map((e) => e.machine).filter(Boolean));
+    return new Set([...all].filter((m) => !up.has(m)));
+  }
+
+  // The Closed tab's buttons come here as office.rehire requests (the dialog
+  // closes at once; the floor keeps going).
+  takeRehires(cx) {
+    const asked = shared(REHIRE_DOC);
+    if (!Array.isArray(asked) || !asked.length || demoOn()) return;
+    setShared(REHIRE_DOC, []);
+    for (const req of asked) {
+      if (!req || typeof req.id !== "string") continue;
+      if (req.op === "forget") {
+        this.saveClosed(forgetEntry(this.closedStore(), req.id));
+        continue;
+      }
+      if (req.op === "forget-all") {
+        this.saveClosed({ machines: {} });
+        continue;
+      }
+      const entry = findEntry(this.closedStore(), req.id);
+      if (!entry) continue;
+      if (req.op === "fresh") this.hireFresh(entry, req.space || null);
+      else this.startRehire(entry, req, cx);
+    }
+  }
+
+  rehireState(entry) {
+    const folders = new Map();
+    if (entry.folderGone) folders.set(`${entry.machine || ""}\n${entry.cwd}`, "missing");
+    return rowState(entry, { now: Date.now(), live: liveSessions(terminals()), offline: this.offlineMachines(), folders, busy: new Set((this.rehiring || []).map((j) => j.id)), shells: this.shellDesks() });
+  }
+
+  // Desks that show a plain shell now.
+  shellDesks() {
+    return new Set(this.peopleNow().filter((p) => p.programKey === "shell" || p.status === "shell" || !p.programKey).map((p) => p.address));
+  }
+
+  startRehire(entry, req, cx) {
+    const state = this.rehireState(entry);
+    if (state.action === "goto") {
+      this.focusAgent(state.address, cx);
+      return;
+    }
+    if (state.action !== "rehire") {
+      this.rehireNote = state.why;
+      this.publishClosed();
+      return;
+    }
+    // Back in the shell it quit to: the resume command is typed there.
+    if (req.here && state.here) {
+      const line = resumeLine(resumeArgv(entry.argv, entry.session));
+      hc(["send", entry.address, line]).catch(() => {});
+      this.focusAgent(entry.address, cx);
+      this.rehireNote = `${entry.name} is resuming in its tab.`;
+      this.saveClosed(forgetEntry(this.closedStore(), entry.id));
+      return;
+    }
+    const skip = new Set(Array.isArray(req.skip) ? req.skip : []);
+    const helpers = req.alone ? [] : resumableHelpers(entry).filter((h) => !skip.has(h.address));
+    if (!this.rehiring) this.rehiring = [];
+    this.rehiring.push({ id: entry.id, entry, helpers, into: req.space || null, step: "folder", at: Date.now(), next: 0, pairs: [] });
+    this.rehireNote = null;
+    this.publishClosed();
+  }
+
+  // The space a re-hire goes back to: its own, else the one shown (on the same machine).
+  rehireSpace(entry, picked = null) {
+    const t = rehireTarget(entry, { picked, spaces: spaces(), hidden: archivedIds(shared("office.archive")) });
+    return spaces().find((sp) => sp.id === t.space) || null;
+  }
+
+  finishRehire(job, note, failed = null) {
+    this.rehiring = (this.rehiring || []).filter((j) => j !== job);
+    let store = this.closedStore();
+    store = failed ? updateEntry(store, job.id, { failed }) : forgetEntry(store, job.id);
+    // Helpers left out of a re-hire that worked stay in the list, each as a
+    // helper of the new lead, so they can still come back under it.
+    if (!failed && job.address && job.step === "threads") {
+      const started = new Set(job.pairs.map((p) => p.old));
+      for (const h of job.entry.helpers || []) {
+        if (started.has(h.address)) continue;
+        store = addEntry(store, { ...h, parent: job.address, parentName: job.entry.name, tab: null, space: job.entry.space, spaceName: job.entry.spaceName, tabName: job.entry.tabName, id: `${h.machine || ""}|${h.address}|${h.finished || job.entry.finished}`, finished: h.finished || job.entry.finished, why: job.entry.why, reason: job.entry.reason, helpers: [] }, Date.now());
+      }
+    }
+    this.rehireNote = note;
+    if (note) this.note = note;
+    this.saveClosed(store);
+  }
+
+  // Floor copy, every tick: one step of each re-hire under way. A desk comes
+  // back first (its folder, Kiro's lock, a new tab in its space, its name,
+  // look and labels); once it runs, its helpers start under it; then each
+  // thread they were in gets the new addresses and one note.
+  stepRehires(cx) {
+    if (!this.rehiring || !this.rehiring.length || this.rehireBusy) return;
+    const now = Date.now();
+    const job = this.rehiring.find((j) => now >= j.next);
+    if (!job) return;
+    this.rehireBusy = true;
+    cx.spawn(async (cx2) => {
+      try {
+        await this.rehireStep(job, Date.now());
+      } catch (e) {
+        this.finishRehire(job, `Could not re-hire ${job.entry.name}: ${String((e && e.message) || e).slice(0, 120)}`, null);
+      } finally {
+        this.rehireBusy = false;
+      }
+      this.publishClosed();
+      cx2.notify();
+    });
+  }
+
+  async rehireStep(job, now) {
+    const e = job.entry;
+    const on = e.machine || undefined;
+    if (job.step === "folder") {
+      const st = e.cwd ? await this.folderCheck(e.cwd, e.machine) : "missing";
+      if (st === "dir" || st === "unknown") job.folder = e.cwd || null;
+      else if (e.agent === "kiro") {
+        const space = this.rehireSpace(e, job.into);
+        job.folder = withStartFolder({}, space, shared(START_DOC)).folder || null;
+      } else return this.finishRehire(job, `${e.name}'s folder ${e.cwd} is gone, so it can't be re-hired. Hire it fresh.`, null);
+      job.step = "wait";
+      job.next = Math.max(now, e.finished + (e.agent === "kiro" ? LOCK_WAIT_MS : 0));
+      return;
+    }
+    if (job.step === "wait" || job.step === "start") {
+      const argv = resumeArgv(e.argv, e.session);
+      if (!argv) return this.finishRehire(job, `${e.name} has no session to resume.`, null);
+      if (e.parent && !e.tab) {
+        // A helper closed on its own: back under its lead, if the lead is live.
+        const lead = termOf(e.parent);
+        if (!lead || (lead.state && lead.state !== "live")) return this.finishRehire(job, `${e.name}'s lead is gone; hire it fresh.`, null);
+        const i = e.parent.lastIndexOf("/");
+        const r = await hc(["run", "--bg", "--keep", "--name", e.name, "--parent", i > 0 ? e.parent.slice(i + 1) : e.parent, ...(on ? ["--on", on] : []), ...(job.folder ? ["--cwd", job.folder] : []), "--", ...argv]);
+        const made = JSON.parse((r && r.stdout) || "null");
+        if (!made || !made.address) return this.finishRehire(job, `Could not start ${e.name} again.`, null);
+        job.address = on && !String(made.address).includes("/") ? `${on}/${made.address}` : made.address;
+        job.step = "labels";
+        return;
+      }
+      const space = this.rehireSpace(e, job.into);
+      if (!space) return this.finishRehire(job, `No space to bring ${e.name} back to${e.machine ? ` on ${e.machine}` : ""}.`, null);
+      // Focus only when it goes into the selected space: the office never switches spaces on its own.
+      const args = { argv, focus: !!space.active, space: space.id };
+      if (e.tabName && !/^\d+$/.test(e.tabName) && space.id === e.space) args.name = e.tabName;
+      if (job.folder) args.folder = job.folder;
+      job.space = space.id;
+      job.tabs = (space.tabs || []).map((t) => t.id);
+      job.started = now;
+      run("tab.new", args);
+      job.step = "pane";
+      job.next = now + 500;
+      return;
+    }
+    if (job.step === "pane") {
+      const pane = newHirePane(spaces(), panes(), { space: job.space, tabs: job.tabs });
+      const terminal = pane ? (paneById(pane) || {}).terminal : null;
+      if (!terminal) {
+        if (now - job.started > 30000) return this.finishRehire(job, `${e.name}'s new tab did not open.`, null);
+        job.next = now + 1000;
+        return;
+      }
+      job.pane = pane;
+      job.address = terminal;
+      this.markLanded(terminal, job.space);
+      if (e.name && e.name !== e.castName) run("pane.rename", { pane, name: e.name });
+      if (Number.isInteger(e.cast)) this.pickLook(terminal, e.cast);
+      job.step = "labels";
+      return;
+    }
+    if (job.step === "labels") {
+      const pairs = Object.entries(e.labels || {}).map(([k, v]) => `${k}=${v}`);
+      if (!e.parent) pairs.push(`${LABEL.root}=${job.address.split("/").pop()}`);
+      if (pairs.length) await hc(["label", job.address, ...pairs]);
+      job.pairs.push({ old: e.address, address: job.address, name: e.name, helper: !!e.parent });
+      job.step = "check";
+      job.checkFrom = now;
+      job.next = now + 6000;
+      return;
+    }
+    if (job.step === "check") {
+      // Kiro on a session still held, or one that is gone, says so on screen.
+      const r = await hc(["read", job.address, "--lines", "60"]);
+      const trouble = e.agent === "kiro" ? kiroStartTrouble(r && r.stdout) : null;
+      const t = termOf(job.address);
+      if (trouble === "locked") {
+        this.markEnded(job.address);
+        if (job.pane) run("pane.close", { pane: job.pane });
+        else await hc(["kill", job.address]);
+        if (now - e.finished > LOCK_GIVE_UP_MS) return this.finishRehire(job, `${e.name}'s session is still open somewhere; try again in a minute.`, null);
+        job.pairs = [];
+        job.step = "start";
+        job.next = now + 10000;
+        return;
+      }
+      if (trouble === "not_found") {
+        this.markEnded(job.address);
+        if (job.pane) run("pane.close", { pane: job.pane });
+        return this.finishRehire(job, `Kiro could not find ${e.name}'s session.`, "not_found");
+      }
+      if (!t || (t.state && t.state !== "live")) return this.finishRehire(job, `${e.name} stopped as it started.`, null);
+      // Wait until it reports how it is doing (or 20 seconds), then the helpers.
+      if (!agentOf(job.address) && now - job.checkFrom < 20000) {
+        job.next = now + 2000;
+        return;
+      }
+      job.step = "helpers";
+      return;
+    }
+    if (job.step === "helpers") {
+      const h = job.helpers.shift();
+      if (h) {
+        const argv = resumeArgv(h.argv, h.session);
+        const i = job.address.lastIndexOf("/");
+        const parent = i > 0 ? job.address.slice(i + 1) : job.address;
+        const labels = Object.entries(h.labels || {}).flatMap(([k, v]) => ["--label", `${k}=${v}`]);
+        const r = await hc(["run", "--bg", "--keep", "--name", h.name, "--parent", parent, ...(on ? ["--on", on] : []), ...(h.cwd ? ["--cwd", h.cwd] : []), ...labels, "--", ...argv]);
+        let made = null;
+        try {
+          made = JSON.parse((r && r.stdout) || "null");
+        } catch {
+          made = null;
+        }
+        if (made && made.address) {
+          const addr = on && !String(made.address).includes("/") ? `${on}/${made.address}` : made.address;
+          await hc(["label", addr, `${LABEL.root}=${parent}`]);
+          job.pairs.push({ old: h.address, address: addr, name: h.name, helper: true });
+        }
+        job.next = now + (h.agent === "kiro" ? 1500 : 300);
+        return;
+      }
+      job.step = "threads";
+      return;
+    }
+    if (job.step === "threads") {
+      // Threads on this computer name another machine's agents in full
+      // ("studio/t5"); that machine's own threads name them bare.
+      const word = (p, bare) => {
+        const a = (x) => (bare ? String(x).split("/").pop() : String(x));
+        return `${a(p.old)}=${a(p.address)}:${String(p.name || "").replace(/[:\s]+/g, "-")}${p.helper ? ":helper" : ""}`;
+      };
+      const why = e.why || "it was closed";
+      try {
+        await exec("sh", [sayPath(appHome()), "rejoin", ...job.pairs.map((p) => word(p, false)), "--why", why], { timeout: 30000 });
+      } catch {
+        /* the agents are back; only the threads' notes are missing */
+      }
+      const there = on ? this.remoteInstall(on) : null;
+      if (there) {
+        try {
+          await exec("sh", [sayPath(there.home), "rejoin", ...job.pairs.map((p) => word(p, true)), "--why", why], { on, timeout: 30000 });
+        } catch {
+          /* as above */
+        }
+      }
+      const n = job.pairs.length - 1;
+      return this.finishRehire(job, `${e.name} is back${n ? ` with ${n} helper${n === 1 ? "" : "s"}` : ""}.`, null);
+    }
+  }
+
+  // Hire fresh in the same folder: the agent's own command (as + Hire starts
+  // it), in a new tab of its space named like the old one.
+  hireFresh(entry, picked = null) {
+    const catalog = cachedCatalog() || [];
+    const agent = launchable(catalog).find((a) => a.key === entry.agent) || agentFor(catalog, entry.argv || []);
+    const space = this.rehireSpace(entry, picked);
+    if (!agent || !space) {
+      this.rehireNote = !agent ? `The office can't start ${entry.agentName || entry.agent} here.` : "No space to hire it in.";
+      this.publishClosed();
+      return;
+    }
+    const machine = spaceMachine(space.id) || space.machine || null;
+    const install = machine ? this.remoteInstall(machine) : null;
+    const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
+    const args = { argv: plan.argv, focus: !!space.active, space: space.id };
+    if (entry.tabName && !/^\d+$/.test(entry.tabName) && space.id === entry.space) args.name = entry.tabName;
+    const folder = entry.folderGone ? plan.folder : entry.cwd || plan.folder;
+    if (folder) args.folder = folder;
+    const tabs = (space.tabs || []).map((t) => t.id);
+    run("tab.new", args);
+    setShared(LANDED_DOC, [...(Array.isArray(shared(LANDED_DOC)) ? shared(LANDED_DOC) : []), { space: space.id, tabs, at: Date.now() }]);
+    if (entry.name && entry.name !== entry.castName) {
+      setShared("office.hireNames", [...(shared("office.hireNames") || []), { space: space.id, tabs, name: entry.name, labels: [], at: Date.now() }]);
+    }
+    this.saveClosed(forgetEntry(this.closedStore(), entry.id));
   }
 
   // Herdr's own rename prompt for that person's pane: the name the floor,
@@ -3347,6 +3999,7 @@ export default class Office extends View {
     for (const [address, reason] of this.violations) {
       if (this.ended.has(address) || !byLabels.has(address)) continue;
       this.ended.add(address);
+      this.markEnded(address);
       cx.spawn(async (cx2) => {
         try { await hc(["kill", String(address)]); } catch { /* already gone */ }
         try { await hc(["rm", String(address)]); } catch { /* already gone */ }

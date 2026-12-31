@@ -21,6 +21,10 @@
       "lines": 93,
       "branches": 33.3
     },
+    "mods/office/mcp/kiro-session.mjs": {
+      "lines": 99,
+      "branches": 85.9
+    },
     "mods/office/mcp/office-core.mjs": {
       "lines": 99.1,
       "branches": 96.1
@@ -40,6 +44,10 @@
     "mods/office/mcp/office-say.mjs": {
       "lines": 100,
       "branches": 95.1
+    },
+    "mods/office/mcp/remote-copy.mjs": {
+      "lines": 95.5,
+      "branches": 79
     },
     "mods/office/src/access.js": {
       "lines": 100,
@@ -133,6 +141,10 @@
       "lines": 100,
       "branches": 100
     },
+    "mods/office/src/hireinto.js": {
+      "lines": 100,
+      "branches": 94.5
+    },
     "mods/office/src/identity.js": {
       "lines": 100,
       "branches": 100
@@ -209,6 +221,10 @@
       "lines": 62.1,
       "branches": 52.1
     },
+    "mods/office/src/rehire.js": {
+      "lines": 100,
+      "branches": 96.5
+    },
     "mods/office/src/remote.js": {
       "lines": 99.1,
       "branches": 81.1
@@ -260,6 +276,10 @@
     "mods/office/src/spaces-machine.js": {
       "lines": 100,
       "branches": 100
+    },
+    "mods/office/src/spaceview.js": {
+      "lines": 100,
+      "branches": 93
     },
     "mods/office/src/startpath.js": {
       "lines": 100,

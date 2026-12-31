@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cleanTheme, registerThemes, themeIds, themeSpec, themeLabel, hasTheme, fromApp, applyTheme, C, STATUS, COLOR_KEYS, STATUS_KEYS,
+  luminance, hostIsLight, defaultThemeId,
   roleArt, isFlat, labelFor, threadsFrame, aftOn, servesNow, propsOn, arrangement, arcDepthNow, hasArt, roomColor, rugFill, art,
   statusOf, clockStatus, officeStatus,
 } from "../../../mods/office/src/theme.js";
@@ -203,6 +204,48 @@ test("applyTheme: auto maps Herdr's own colours; with none it is dark", () => {
   assert.equal(STATUS.blocked.fg, DARK_STATUS.blocked, "what the app lacks keeps dark's value");
   assert.equal(applyTheme("auto", null), "dark");
   assert.equal(applyTheme("auto", "nope"), "dark");
+  reset();
+});
+
+test("luminance and hostIsLight: settings.dark wins; a pale canvas is light", () => {
+  assert.equal(luminance("#000000"), 0);
+  assert.ok(luminance("#ffffff") > 0.99);
+  assert.equal(luminance("nope"), null);
+  assert.equal(luminance("#fff"), null);
+  assert.equal(hostIsLight(null, { dark: false }), true);
+  assert.equal(hostIsLight({ canvas: "#fafafa" }, { dark: true }), false);
+  assert.equal(hostIsLight({ canvas: "#f4f1ea" }, null), true);
+  assert.equal(hostIsLight({ background: "#12161d" }, null), false);
+  assert.equal(hostIsLight({ surface: "#eeeeee" }, {}), true);
+  assert.equal(hostIsLight({}, null), false);
+  assert.equal(hostIsLight("paper", null), false);
+});
+
+test("defaultThemeId: a saved look wins; otherwise Light on a light host", () => {
+  reset();
+  assert.equal(defaultThemeId(undefined, false), "dark");
+  assert.equal(defaultThemeId(undefined, true), "dark", "Light is used only once it is registered");
+  registerThemes([cleanTheme({ name: "Light", light: true, colors: { floor: "#f3f5f9", desk: "#b9966a" } }, "light")]);
+  assert.equal(defaultThemeId(undefined, true), "light");
+  assert.equal(defaultThemeId("dark", true), "dark");
+  assert.equal(defaultThemeId("auto", true), "auto");
+  assert.equal(defaultThemeId("gone", true), "light");
+  assert.equal(defaultThemeId("gone", false), "dark");
+  reset();
+});
+
+test("applyTheme: auto on a light host fills missing keys from Light, not Dark", () => {
+  registerThemes([
+    cleanTheme({ name: "Light", light: true, colors: { bg: "#e9edf3", floor: "#f3f5f9", desk: "#b9966a", ink: "#1c2433", lounge: "#e6e9f0" }, status: { blocked: "#c77d00" }, assets: ["backdrop"] }, "light", "mods/office/themes/light"),
+  ]);
+  const paper = { canvas: "#f7f4ee", surface: "#ffffff", foreground: "#25272c", raised: "#f6f6f6", border: "#e4e0d8" };
+  assert.equal(applyTheme("auto", paper), "auto");
+  assert.equal(C.bg, "#f7f4ee");
+  assert.equal(C.ink, "#25272c");
+  assert.equal(C.lounge, "#f6f6f6");
+  assert.equal(C.desk, "#b9966a", "desk is not in the host theme, so Light's desk is used");
+  assert.equal(STATUS.blocked.fg, "#c77d00");
+  assert.equal(applyTheme("auto", null), "dark", "no host colours stays dark");
   reset();
 });
 

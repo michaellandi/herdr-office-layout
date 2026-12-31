@@ -1947,6 +1947,8 @@ import("../mods/office/src/people.js").then(({ withShells }) => {
   assert.equal(T.C.ink, "#e7eef8");
   assert.equal(T.applyTheme("auto", { foreground: "#101010", canvas: "#fafafa" }), "auto");
   assert.equal(T.C.ink, "#101010");
+  assert.equal(T.C.desk, T.themeSpec("light").c.desk, "a light host fills desk from Light");
+  assert.equal(T.defaultThemeId(undefined, true), "light");
   assert.equal(T.applyTheme("auto", null), "dark");
 }
 console.log("themes ok");

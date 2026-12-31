@@ -7,28 +7,21 @@
     16
   ],
   "preview": "layouts/office.svg",
-  "theme": "ink",
+  "theme": {
+    "light": "paper",
+    "dark": "ink"
+  },
   "font": "Geist Mono",
   "font_size": 13,
   "ui_font": "Geist",
-  "background": "#12161d",
+  "background": "canvas",
   "resizable": false,
   "terminal_padding": [
     10,
     12
   ],
   "colors": {
-    "background": "#10141b",
-    "foreground": "#e7eef8",
-    "accent": "#e0a15a",
-    "border": "#2c3548",
-    "canvas": "#12161d",
-    "chrome": "#161b24",
-    "surface": "#1c2433",
-    "working": "#5ce08a",
-    "blocked": "#ffc14d",
-    "done": "#4fd6e8",
-    "idle": "#8b97aa"
+    "accent": "#e0a15a"
   },
   "children": [
     {
@@ -50,8 +43,8 @@
       "type": "row",
       "divider": {
         "width": 4,
-        "color": "#0e131a",
-        "hover": "#2c3548"
+        "color": "canvas",
+        "hover": "border"
       },
       "size": {
         "weight": 1
@@ -66,7 +59,7 @@
           },
           "min": 300,
           "max": 800,
-          "background": "#0e131a",
+          "background": "canvas",
           "padding": [
             10,
             10
@@ -81,7 +74,7 @@
               "radius": 10,
               "border": {
                 "width": 1,
-                "color": "#2c3548"
+                "color": "border"
               },
               "content": {
                 "mod": "office",
@@ -99,7 +92,7 @@
           "resizable": true,
           "divider": {
             "width": 4,
-            "color": "#12161d"
+            "color": "canvas"
           },
           "size": {
             "weight": 1
@@ -154,21 +147,21 @@
                     0,
                     10
                   ],
-                  "background": "#0e131a",
+                  "background": "canvas",
                   "content": {
                     "tab": "active",
                     "pane": {
                       "gap": 10,
                       "radius": 10,
                       "lone": true,
-                      "background": "#10141b",
+                      "background": "background",
                       "border": {
                         "width": 1,
-                        "color": "#2c3548"
+                        "color": "border"
                       },
                       "focus": {
                         "width": 2,
-                        "color": "#e0a15a"
+                        "color": "accent"
                       },
                       "header": {
                         "content": {
@@ -193,7 +186,7 @@
                   "size": {
                     "px": 10
                   },
-                  "background": "#0e131a",
+                  "background": "canvas",
                   "content": {
                     "mod": "office",
                     "props": {
@@ -214,7 +207,7 @@
           },
           "min": 280,
           "max": 900,
-          "background": "#0e131a",
+          "background": "canvas",
           "padding": [
             10,
             10
@@ -227,7 +220,7 @@
               "radius": 10,
               "border": {
                 "width": 1,
-                "color": "#2c3548"
+                "color": "border"
               },
               "children": [
                 {

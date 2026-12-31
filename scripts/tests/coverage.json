@@ -6,32 +6,28 @@
       "branches": 0
     },
     "mods/office/main.js": {
-      "lines": 0,
-      "branches": 0
-    },
-    "mods/office/pi-office.js": {
-      "lines": 100,
-      "branches": 100
+      "lines": 22.7,
+      "branches": 80.3
     },
     "mods/office/mcp/artifact-core.mjs": {
       "lines": 96.7,
-      "branches": 89.6
+      "branches": 89.7
     },
     "mods/office/mcp/hire-wait.mjs": {
-      "lines": 93,
-      "branches": 33.3
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/mcp/kiro-session.mjs": {
-      "lines": 99,
-      "branches": 85.9
+      "lines": 99.3,
+      "branches": 87.2
     },
     "mods/office/mcp/office-core.mjs": {
-      "lines": 99.1,
-      "branches": 96.1
+      "lines": 100,
+      "branches": 98
     },
     "mods/office/mcp/office-helpers.mjs": {
-      "lines": 99.6,
-      "branches": 89.8
+      "lines": 99.8,
+      "branches": 91.5
     },
     "mods/office/mcp/office-mcp.mjs": {
       "lines": 98.9,
@@ -43,11 +39,15 @@
     },
     "mods/office/mcp/office-say.mjs": {
       "lines": 100,
-      "branches": 95.1
+      "branches": 95.4
     },
     "mods/office/mcp/remote-copy.mjs": {
-      "lines": 95.5,
-      "branches": 79
+      "lines": 96.1,
+      "branches": 84.4
+    },
+    "mods/office/pi-office.js": {
+      "lines": 100,
+      "branches": 100
     },
     "mods/office/src/access.js": {
       "lines": 100,
@@ -71,11 +71,11 @@
     },
     "mods/office/src/artifactui.js": {
       "lines": 98.8,
-      "branches": 88.9
+      "branches": 89.2
     },
     "mods/office/src/artifactview.js": {
-      "lines": 73.4,
-      "branches": 66.8
+      "lines": 74.1,
+      "branches": 72.1
     },
     "mods/office/src/ask.js": {
       "lines": 100,
@@ -102,8 +102,8 @@
       "branches": 50
     },
     "mods/office/src/draw.js": {
-      "lines": 21.3,
-      "branches": 66.6
+      "lines": 21.7,
+      "branches": 76
     },
     "mods/office/src/dropdown.js": {
       "lines": 100,
@@ -126,12 +126,12 @@
       "branches": 100
     },
     "mods/office/src/graph.js": {
-      "lines": 0,
-      "branches": 0
+      "lines": 21.6,
+      "branches": 100
     },
     "mods/office/src/head.js": {
-      "lines": 91.7,
-      "branches": 65.3
+      "lines": 92.2,
+      "branches": 69.2
     },
     "mods/office/src/helperorder.js": {
       "lines": 100,
@@ -143,7 +143,7 @@
     },
     "mods/office/src/hireinto.js": {
       "lines": 100,
-      "branches": 94.5
+      "branches": 94.8
     },
     "mods/office/src/identity.js": {
       "lines": 100,
@@ -195,7 +195,7 @@
     },
     "mods/office/src/permissions.js": {
       "lines": 100,
-      "branches": 98.1
+      "branches": 98.4
     },
     "mods/office/src/pick.js": {
       "lines": 100,
@@ -223,11 +223,11 @@
     },
     "mods/office/src/rehire.js": {
       "lines": 100,
-      "branches": 96.5
+      "branches": 97.2
     },
     "mods/office/src/remote.js": {
-      "lines": 99.1,
-      "branches": 81.1
+      "lines": 99.3,
+      "branches": 88.5
     },
     "mods/office/src/resume.js": {
       "lines": 100,
@@ -270,8 +270,8 @@
       "branches": 100
     },
     "mods/office/src/source.js": {
-      "lines": 74.8,
-      "branches": 68.4
+      "lines": 78.7,
+      "branches": 70.8
     },
     "mods/office/src/spaces-machine.js": {
       "lines": 100,
@@ -279,7 +279,7 @@
     },
     "mods/office/src/spaceview.js": {
       "lines": 100,
-      "branches": 93
+      "branches": 93.9
     },
     "mods/office/src/startpath.js": {
       "lines": 100,
@@ -291,7 +291,7 @@
     },
     "mods/office/src/subtree.js": {
       "lines": 100,
-      "branches": 94.5
+      "branches": 94.6
     },
     "mods/office/src/text.js": {
       "lines": 100,
@@ -299,7 +299,7 @@
     },
     "mods/office/src/theme.js": {
       "lines": 100,
-      "branches": 97.1
+      "branches": 97.5
     },
     "mods/office/src/threads.js": {
       "lines": 99.8,

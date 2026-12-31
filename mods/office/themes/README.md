@@ -86,7 +86,7 @@ The Starship theme's people and starfield are generated from the stock ones by `
 
 ## Match Herdr
 
-The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto these keys, so the office follows light and dark in the app.
+The **Match Herdr** entry is not a folder. It maps Herdr's own theme colors onto these keys, so the office follows light and dark in the app. On a light host it starts from the Light palette (and Light's backdrop) and then overlays the host colours, so keys Herdr does not name stay readable. Until you pick a look, the office itself uses Light or Dark to match Herdr's appearance.
 
 ## Back wall and room names
 

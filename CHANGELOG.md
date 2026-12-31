@@ -2,6 +2,12 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### Fixed
+
+- **Light appearance.** The office layout follows Herdr's Appearance (System, Light, Dark) instead of pinning Ink and dark hex colours. On a light host the floor uses the office Light look until you pick another, Match Herdr maps Paper onto the Light palette so the lounge and chips stay readable, and Settings, terminals and panes switch with the host. Paper remains Herdr's only built-in light theme; choosing a dark theme while Appearance is Light still needs Appearance set to Dark, which is Herdr's own Look panel.
+
 ## 1.7.0
 
 Re-hire closed agents in their own conversation, one space at a time on the floor, hire into the space you pick, and a copy on other machines that is never half new.

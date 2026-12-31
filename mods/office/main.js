@@ -25,7 +25,7 @@ import { INDEX_DOC, threadDoc, readIndex, readStamps, readThread, sortThreads, t
 import { pageDoc, readPage, joinOlder, pageBefore } from "./src/threadstore.js";
 import { summarize, planFetch, batches, fitShared, failReason, shownFull, needsLoad } from "./src/threadsum.js";
 import { ARCHIVE_STORE, SPACE_ROWS, archivedIds, loadArchive, persistArchive, planArchive, planRestore, planSweep, spaceMenuRows } from "./src/archive.js";
-import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds } from "./src/theme.js";
+import { officeStatus, C, applyTheme, cleanTheme, registerThemes, hasTheme, themeIds, defaultThemeId, hostIsLight } from "./src/theme.js";
 import { assignCasts, castByIndex, castIndex, helperCast, pickCast } from "./src/identity.js";
 import { assignSeats, moveSeat, swallowsClick } from "./src/seats.js";
 import { assignRooms } from "./src/rooms.js";
@@ -2060,8 +2060,11 @@ export default class Office extends View {
   }
 
   themeId() {
-    const id = shared("office.theme");
-    return typeof id === "string" && hasTheme(id) ? id : "dark";
+    let app = null;
+    let set = null;
+    try { app = appTheme(); } catch { /* no app theme to follow */ }
+    try { set = settings(); } catch { /* no settings to read */ }
+    return defaultThemeId(shared("office.theme"), hostIsLight(app, set));
   }
 
   // The next look in the menu's order (the command `office.theme-next`).

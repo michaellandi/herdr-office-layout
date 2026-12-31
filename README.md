@@ -209,7 +209,7 @@ Claude hires also come back after a Herdr restart, in the same conversation (Cla
 
 ## Themes
 
-Pick a look from the **◐** menu in the header, or **Match Herdr** to follow the app. Make your own with a `theme.json` and a few SVGs ([guide](mods/office/themes/README.md)).
+Pick a look from the **◐** menu in the header, or **Match Herdr** to follow the app. Until you pick one, the office uses Light when Herdr's appearance is light and Dark when it is dark. The layout itself follows that appearance too (Paper in light, Ink in dark), so Settings, the terminals and the floor stay in the same mode. Make your own with a `theme.json` and a few SVGs ([guide](mods/office/themes/README.md)).
 
 | | | |
 | --- | --- | --- |

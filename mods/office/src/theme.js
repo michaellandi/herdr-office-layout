@@ -153,6 +153,33 @@ export const themeSpec = (id) => STORE.list[id] || null;
 export const themeLabel = (id) => (id === "auto" ? "Match Herdr" : STORE.list[id]?.name || "Dark");
 export const hasTheme = (id) => id === "auto" || !!STORE.list[id];
 
+// Relative luminance of a #rrggbb colour, or null when it is not one.
+export function luminance(hex) {
+  if (typeof hex !== "string" || !HEX.test(hex)) return null;
+  const lin = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+// Whether Herdr is in a light appearance. settings.dark wins when it is a
+// boolean; otherwise the host canvas (or background) is read.
+export function hostIsLight(appTheme, settings) {
+  if (settings && typeof settings.dark === "boolean") return settings.dark === false;
+  if (!appTheme || typeof appTheme !== "object") return false;
+  const bg = ["canvas", "background", "surface"].map((k) => appTheme[k]).find((v) => typeof v === "string" && HEX.test(v));
+  const L = luminance(bg);
+  return L !== null && L > 0.45;
+}
+
+// The look in force: a saved office.theme, else Light on a light host and Dark
+// on a dark one. Light is used only once that theme is registered.
+export function defaultThemeId(saved, hostLight) {
+  if (typeof saved === "string" && hasTheme(saved)) return saved;
+  return hostLight && STORE.list.light ? "light" : "dark";
+}
+
 // The app's colors mapped onto ours; anything it lacks keeps the dark value.
 export function fromApp(t) {
   if (!t || typeof t !== "object") return null;
@@ -185,6 +212,16 @@ export function fromApp(t) {
   return { c, s, assets: [], dir: null };
 }
 
+// The office palette Match Herdr starts from: Light when the host is light
+// and that theme is registered, else Dark. Mapped host colours then overlay it,
+// so keys the host does not name (desk, bubble, couch) stay readable.
+function autoBase(appTheme) {
+  const mapped = fromApp(appTheme);
+  const light = hostIsLight(appTheme) || (mapped && luminance(mapped.c.bg || mapped.c.floor) > 0.45);
+  if (light && STORE.list.light) return STORE.list.light;
+  return STORE.list.dark;
+}
+
 // Put a theme's colors into C and STATUS, and point the art at its folder.
 // Returns the id actually used.
 export function applyTheme(id, appTheme) {
@@ -192,12 +229,18 @@ export function applyTheme(id, appTheme) {
   let used = spec ? id : "dark";
   if (id === "auto") {
     const mapped = fromApp(appTheme);
-    spec = mapped || STORE.list.dark;
-    used = mapped ? "auto" : "dark";
+    const base = autoBase(appTheme);
+    if (mapped) {
+      spec = { ...base, c: { ...base.c, ...mapped.c }, s: { ...base.s, ...mapped.s } };
+      used = "auto";
+    } else {
+      spec = base;
+      used = base && base.id === "light" ? "light" : "dark";
+    }
   }
   spec = spec || STORE.list.dark;
   Object.assign(C, DARK, spec.c);
-  for (const key of STATUS_KEYS) STATUS[key].fg = spec.s[key] || DARK_STATUS[key];
+  for (const key of STATUS_KEYS) STATUS[key].fg = (spec.s && spec.s[key]) || DARK_STATUS[key];
   STORE.art = { dir: spec.dir, rules: (spec.assets || []).map(ruleOf), rugAlpha: typeof spec.rugAlpha === "number" ? spec.rugAlpha : 1, arrange: ["arc", "bridge"].includes(spec.arrange) ? spec.arrange : "grid", arcDepth: typeof spec.arcDepth === "number" ? spec.arcDepth : 26, props: spec.props !== false, flat: Array.isArray(spec.flat) ? spec.flat : [], roomMix: spec.roomMix || null, aft: spec.aft === true, serves: SERVES.includes(spec.serves) ? spec.serves : "coffee", labels: spec.labels || {}, threads: spec.threads && ["console", "neon", "crt"].includes(spec.threads.frame) ? spec.threads : null };
   return used;
 }

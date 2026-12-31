@@ -141,6 +141,10 @@
       "lines": 100,
       "branches": 100
     },
+    "mods/office/src/hireinto.js": {
+      "lines": 100,
+      "branches": 94.5
+    },
     "mods/office/src/identity.js": {
       "lines": 100,
       "branches": 100

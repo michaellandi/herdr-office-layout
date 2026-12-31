@@ -34,6 +34,7 @@ import { briefText, briefAction } from "./src/brief.js";
 import { MCP_DOC, mcpOn } from "./src/mcp.js";
 import { UPDATE_DOC, UPDATE_SWITCH_DOC, UPDATE_RUN_DOC, RELEASES_URL, CURL_TIMEOUT_S, checkOn, checkDue, curlArgs, parseCurl, nextDoc, noticeOf, seenDoc, updatePlan, updateCommands, gatherFacts, modVersion, setRunningVersion, runningVersion } from "./src/update.js";
 import { hirePlan, agentFor, launchable } from "./src/hire.js";
+import { LANDED_DOC, LANDED_MS, SPACE_VIEW_DOC, hireTarget, rehireTarget, afterLanding } from "./src/hireinto.js";
 import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv, quitEntry, resumeLine, SESSION_LABEL } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
@@ -235,6 +236,8 @@ export default class Office extends View {
     this.paneId = given.pane || null;
     this.spaceId = given.space || null;
     this.hireTab = given.tab === "closed" ? "closed" : "new";
+    // Where Hire's New tab puts the agent (hireinto.js): the space it was opened from, else Herdr's selected one.
+    if (this.role === "hire") this.spaceId = hireTarget({ from: given.space || null, spaces: spaces(), hidden: archivedIds(shared("office.archive")) });
     this.width = 1200;
     this.height = 460;
     this.selected = null;
@@ -825,6 +828,7 @@ export default class Office extends View {
     // Re-hire closed agents (rehire.js): who went, what the Closed tab asked for.
     if (this.ticks % 2 === 0) this.watchClosed(cx);
     this.takeRehires(cx);
+    this.takeLanded();
     this.stepRehires(cx);
     if (this.ticks % 10 === 5) this.captureKiro(cx);
     if (this.ticks % 30 === 7) this.checkClosedFolders(cx);
@@ -1562,6 +1566,25 @@ export default class Office extends View {
 
   // The Closed tab (drawClosed): which list, which rows are open, which
   // helpers are left out, and what each button asks the floor to do.
+  toggleHireInto() {
+    this.hireIntoOpen = !this.hireIntoOpen;
+  }
+
+  pickHireInto(id) {
+    this.spaceId = id;
+    this.hireIntoOpen = false;
+  }
+
+  toggleRehireInto(id) {
+    this.rehireIntoOpen = this.rehireIntoOpen === id ? null : id;
+  }
+
+  pickRehireInto(entryId, spaceId) {
+    if (!this.rehireInto) this.rehireInto = new Map();
+    this.rehireInto.set(entryId, spaceId);
+    this.rehireIntoOpen = null;
+  }
+
   setHireTab(tab, cx) {
     this.hireTab = tab === "closed" ? "closed" : "new";
     if (cx) cx.notify();
@@ -1591,12 +1614,12 @@ export default class Office extends View {
   }
 
   rehireClosed(id, alone, here = false) {
-    this.askFloor({ op: "rehire", id, alone: !!alone, here: !!here, skip: [...((this.closedSkip && this.closedSkip.get(id)) || [])] });
+    this.askFloor({ op: "rehire", id, alone: !!alone, here: !!here, space: (this.rehireInto && this.rehireInto.get(id)) || null, skip: [...((this.closedSkip && this.closedSkip.get(id)) || [])] });
     this.closeHire();
   }
 
   freshClosed(id) {
-    this.askFloor({ op: "fresh", id });
+    this.askFloor({ op: "fresh", id, space: (this.rehireInto && this.rehireInto.get(id)) || null });
     this.closeHire();
   }
 
@@ -2357,7 +2380,11 @@ export default class Office extends View {
   hire(args, space, brief) {
     const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);
+    // Into another space than the selected one: no focus, so Herdr stays where
+    // it is (the office never switches spaces on its own); the floor shows where it went.
+    if (space && !space.active) args.focus = false;
     run("tab.new", args);
+    if (space?.id && !demoOn()) setShared(LANDED_DOC, [...(Array.isArray(shared(LANDED_DOC)) ? shared(LANDED_DOC) : []), { space: space.id, tabs, at: Date.now() }]);
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
       setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now(), mcp: mcpOn(shared(MCP_DOC)) }]);
     }
@@ -2983,6 +3010,29 @@ export default class Office extends View {
     });
   }
 
+  // Floor copy, every tick: a hire the dialog started has a pane now: mark it.
+  takeLanded() {
+    const list = shared(LANDED_DOC);
+    if (!Array.isArray(list) || !list.length) return;
+    const left = [];
+    for (const p of list) {
+      const pane = newHirePane(spaces(), panes(), p);
+      const terminal = pane ? (paneById(pane) || {}).terminal : null;
+      if (terminal) this.markLanded(terminal, p.space);
+      else if (Date.now() - (p.at || 0) < 30000) left.push(p);
+    }
+    setShared(LANDED_DOC, left);
+  }
+
+  // A new desk landed in `space`: highlight it, or, with one space shown and
+  // this one not it, a note that shows that space when clicked (hireinto.js).
+  markLanded(address, space) {
+    const shown = (spaces().find((sp) => sp.active) || {}).id || null;
+    const what = afterLanding(space, { view: shared(SPACE_VIEW_DOC) === "one" ? "one" : "all", shown, spaces: spaces() });
+    if (what.highlight) this.landed = { address, until: Date.now() + LANDED_MS };
+    if (what.note) notify({ title: what.note.title, body: what.note.body, level: "info", timeout: 8000, action: { name: "space.select", args: { id: what.note.space } } });
+  }
+
   // A desk whose pane shows a plain shell now (its agent quit).
   isShellDesk(address) {
     const p = this.peopleNow().find((x) => x.address === address);
@@ -3094,7 +3144,7 @@ export default class Office extends View {
       }
       const entry = findEntry(this.closedStore(), req.id);
       if (!entry) continue;
-      if (req.op === "fresh") this.hireFresh(entry);
+      if (req.op === "fresh") this.hireFresh(entry, req.space || null);
       else this.startRehire(entry, req, cx);
     }
   }
@@ -3133,16 +3183,15 @@ export default class Office extends View {
     const skip = new Set(Array.isArray(req.skip) ? req.skip : []);
     const helpers = req.alone ? [] : resumableHelpers(entry).filter((h) => !skip.has(h.address));
     if (!this.rehiring) this.rehiring = [];
-    this.rehiring.push({ id: entry.id, entry, helpers, step: "folder", at: Date.now(), next: 0, pairs: [] });
+    this.rehiring.push({ id: entry.id, entry, helpers, into: req.space || null, step: "folder", at: Date.now(), next: 0, pairs: [] });
     this.rehireNote = null;
     this.publishClosed();
   }
 
   // The space a re-hire goes back to: its own, else the one shown (on the same machine).
-  rehireSpace(entry) {
-    const same = (sp) => (spaceMachine(sp.id) || sp.machine || null) === (entry.machine || null);
-    const list = spaces();
-    return list.find((sp) => sp.id === entry.space) || list.find((sp) => sp.active && same(sp)) || list.find(same) || null;
+  rehireSpace(entry, picked = null) {
+    const t = rehireTarget(entry, { picked, spaces: spaces(), hidden: archivedIds(shared("office.archive")) });
+    return spaces().find((sp) => sp.id === t.space) || null;
   }
 
   finishRehire(job, note, failed = null) {
@@ -3193,7 +3242,7 @@ export default class Office extends View {
       const st = e.cwd ? await this.folderCheck(e.cwd, e.machine) : "missing";
       if (st === "dir" || st === "unknown") job.folder = e.cwd || null;
       else if (e.agent === "kiro") {
-        const space = this.rehireSpace(e);
+        const space = this.rehireSpace(e, job.into);
         job.folder = withStartFolder({}, space, shared(START_DOC)).folder || null;
       } else return this.finishRehire(job, `${e.name}'s folder ${e.cwd} is gone, so it can't be re-hired. Hire it fresh.`, null);
       job.step = "wait";
@@ -3215,10 +3264,11 @@ export default class Office extends View {
         job.step = "labels";
         return;
       }
-      const space = this.rehireSpace(e);
+      const space = this.rehireSpace(e, job.into);
       if (!space) return this.finishRehire(job, `No space to bring ${e.name} back to${e.machine ? ` on ${e.machine}` : ""}.`, null);
-      const args = { argv, focus: true, space: space.id };
-      if (e.tabName && !/^\d+$/.test(e.tabName)) args.name = e.tabName;
+      // Focus only when it goes into the selected space: the office never switches spaces on its own.
+      const args = { argv, focus: !!space.active, space: space.id };
+      if (e.tabName && !/^\d+$/.test(e.tabName) && space.id === e.space) args.name = e.tabName;
       if (job.folder) args.folder = job.folder;
       job.space = space.id;
       job.tabs = (space.tabs || []).map((t) => t.id);
@@ -3238,6 +3288,7 @@ export default class Office extends View {
       }
       job.pane = pane;
       job.address = terminal;
+      this.markLanded(terminal, job.space);
       if (e.name && e.name !== e.castName) run("pane.rename", { pane, name: e.name });
       if (Number.isInteger(e.cast)) this.pickLook(terminal, e.cast);
       job.step = "labels";
@@ -3335,10 +3386,10 @@ export default class Office extends View {
 
   // Hire fresh in the same folder: the agent's own command (as + Hire starts
   // it), in a new tab of its space named like the old one.
-  hireFresh(entry) {
+  hireFresh(entry, picked = null) {
     const catalog = cachedCatalog() || [];
     const agent = launchable(catalog).find((a) => a.key === entry.agent) || agentFor(catalog, entry.argv || []);
-    const space = this.rehireSpace(entry);
+    const space = this.rehireSpace(entry, picked);
     if (!agent || !space) {
       this.rehireNote = !agent ? `The office can't start ${entry.agentName || entry.agent} here.` : "No space to hire it in.";
       this.publishClosed();
@@ -3347,12 +3398,13 @@ export default class Office extends View {
     const machine = spaceMachine(space.id) || space.machine || null;
     const install = machine ? this.remoteInstall(machine) : null;
     const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
-    const args = { argv: plan.argv, focus: true, space: space.id };
-    if (entry.tabName && !/^\d+$/.test(entry.tabName)) args.name = entry.tabName;
+    const args = { argv: plan.argv, focus: !!space.active, space: space.id };
+    if (entry.tabName && !/^\d+$/.test(entry.tabName) && space.id === entry.space) args.name = entry.tabName;
     const folder = entry.folderGone ? plan.folder : entry.cwd || plan.folder;
     if (folder) args.folder = folder;
     const tabs = (space.tabs || []).map((t) => t.id);
     run("tab.new", args);
+    setShared(LANDED_DOC, [...(Array.isArray(shared(LANDED_DOC)) ? shared(LANDED_DOC) : []), { space: space.id, tabs, at: Date.now() }]);
     if (entry.name && entry.name !== entry.castName) {
       setShared("office.hireNames", [...(shared("office.hireNames") || []), { space: space.id, tabs, name: entry.name, labels: [], at: Date.now() }]);
     }

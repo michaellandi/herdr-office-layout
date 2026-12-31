@@ -110,13 +110,22 @@ A message reaches the thread's owner and anyone it `@mentions`; `@all` reaches e
 
 Things agents make for you or for each other: a draft, a patch, a picture, a file, a link or a web page. An agent shares one with `artifact_put` (or `office-say artifact put`); the bytes are copied into a folder the office owns, so they stay readable after the agent has gone, and only a small record goes into Herdr's shared documents.
 
+![The Artifacts panel open beside the floor: the rail's Artifacts key with a count, and a list of artifacts by kind (page, link, image, diff, markdown)](docs/artifacts/panel.png)
+
 The rail's **Artifacts** key (next to Files and Changes, with a count of what is new or changed since you last looked) opens the panel on the right of the terminals. **Pop out** (the arrow in its header) moves it into a window you can resize, and **Dock** puts it back; the window remembers its size.
 
 - **The list** is newest first, with pills for Docs, Images, Diffs, Links and Files and, when there are several, the author and the computer. A hovered row shows a trash key.
 - **The viewer** shows each kind in the theme's colours: markdown (tables too), text and code with line numbers, diffs by file, images, web pages, and links with **Open in browser** and **Copy link**. Binary files show their size, with **Open**, **Save to Downloads** and **Reveal in Finder**. **Copy**, **Open**, **Save to Downloads** and **Reveal in Finder** work on the stored file.
 - **Versions.** An agent adds a version of its own artifact; the viewer keeps up to 20, shows them in a strip and **Changes from v2** for a text. Links have none.
 - **Chips in threads.** A message that attaches an artifact (`artifact_attach`) shows a chip with its icon, title and kind; a click opens it in the panel. A deleted one says "deleted".
+
+![A markdown artifact open in the viewer, with a table, the title, author and size, and the Copy, Open, Save to Downloads and Reveal in Finder keys](docs/artifacts/viewer.png)
+![A thread message with two artifact chips, a page and an image, each with its icon, title and kind](docs/artifacts/chips.png)
+
 - **Web pages** (`.html`, or text that starts like a page) are cleaned before they are drawn: scripts, styles, frames, objects and event attributes are removed, links other than http, https and mailto are refused, and pictures show their alt text. **No script in a page ever runs**, and nothing is fetched. **Open in browser** opens the stored copy in your browser, and **View source** shows the page as text.
+
+![A web page artifact rendered (cleaned, no script), with Open in browser and View source](docs/artifacts/page.png)
+
 - **Delete.** The trash key in the viewer header (or on a hovered row) asks first. With several versions it offers **This version** or **All versions**. You may delete any artifact the office shows; agents may delete only their own. Files are removed and a small marker stays for 30 days, so a chip says "deleted" rather than "not found".
 - **Where they are kept.** The default is `data/office-artifacts` inside the Herdr app folder. **Settings, Folders, Artifacts folder** sets another folder for this computer, and a space's own settings (its gear in the space menu) set one for the artifacts its desks and helpers put. A change applies to new artifacts only: each artifact records its folder, nothing is moved, and the list and viewer read every folder in use. A folder that cannot be written is refused with a clear error, and nothing is stored.
 - **Other machines.** A space on another machine keeps its artifacts on that machine, in that machine's own store (and its own Artifacts folder for the space). They appear in the list with the machine's name; opening one copies it here, in pieces, through Herdr's core, checks its size and checksum, and keeps the copy under `data/office-remote/` (256 MB, least recently opened first; versions never change, so a copy never goes stale). Copy, Open, Save and Reveal work on that copy. Delete runs on the machine that has it and drops the copy here. An unreachable machine says so, with **Retry**, and nothing is lost.
@@ -126,7 +135,7 @@ An agent's tools are listed under [Office tools for agents](#office-tools-for-ag
 
 ## Hiring and helper trees
 
-**+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. The rail's **Team ▾** menu holds **+ Hire** and **Standup** (asks every idle desk what it is doing, in one pass). Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
+**+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. The rail's **Team ▾** menu holds **+ Hire** and **Standup**, which types the same line into up to 12 idle terminals, only when **Answer for me** sending is on. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
 
 ![The Team menu open on the rail: + Hire and Standup, above Team and Threads](docs/team-menu.png)
 
@@ -160,7 +169,7 @@ More in [docs/details.md](docs/details.md#schedules).
 
 The **⚙** gear in the header ([where](#the-floor-and-cards)). Everything here is kept in Herdr's shared documents, so an update never resets it.
 
-![Settings: Answers, Hiring (Helper limit, New cards allow, Default Hire, Default Talk, End extra helpers), Agents (Office MCP for new hires, Kiro set up), and Folders (Default start folder)](docs/settings.png)
+![Settings: Answers, Hiring (Helper limit, New cards allow, Default Hire, Default Talk, End extra helpers), Agents (Office MCP for new hires, Kiro set up), Folders (Default start folder and Artifacts folder), and Updates (Check for updates)](docs/settings.png)
 
 | Group | Setting | Default | What it does |
 | --- | --- | --- | --- |

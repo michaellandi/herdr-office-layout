@@ -15,13 +15,15 @@ node scripts/test.mjs --only=threads     # while you work: syntax, then only the
 
 1. `node --check` on every `.js` and `.mjs` under `mods/`, in subfolders too (`mods/office/src/`, `mods/office/mcp/`), but not in a theme's folder.
 2. Every `scripts/check-*` file, each the way it has always run: a `.sh` with `sh`, a file that imports `node:test` with `node --test`, any other with `node --experimental-default-type=module`. A new `scripts/check-*` file is picked up by itself.
-3. `node --test` over every `scripts/tests/**/*.test.mjs`.
+3. `node --test` over every `scripts/tests/**/*.test.mjs`, then the draw tests (`*.draw.test.mjs`) in a pass of their own.
 
 Steps 2 and 3 run at the same time: the checks start beside the suite, and each check's output is printed in one piece, in file order, when the suite is done. Every step prints how long it took, and the run ends with its total.
 
 With `--coverage`, the node checks and the suite run once together under `--experimental-test-coverage`. The table lists every module in `mods/`, with its line and branch coverage, its minimum from `scripts/tests/coverage.json`, and **FAIL** on a module under its minimum. A module that no test loads reads **not loaded** (the views that import Herdr's `herdr` module cannot load in plain node). In CI the table also goes in the job summary.
 
 A branch minimum allows one branch of slack in the total found, never in the branches hit. When node merges coverage from several processes (tests that spawn office-say or the MCP server), it sometimes counts one uncovered range as two, so the same run can read 86 of 111 or 86 of 112.
+
+Draw tests (`*.draw.test.mjs`) draw the floor, the card or the Agent Graph and run outside coverage, because drawing runs many functions of `src/draw.js` and `src/graph.js` once each, which lowers their branch percent as it proves more (the runner's tests fail a test that draws without that name).
 
 The minimums only go up. `--update-coverage` raises each one to what was measured, rounded down to one decimal, and never lowers one; commit the changed `coverage.json` with the tests that raised it. A new module has no minimum, so the suite fails until it gets one; `--update-coverage` starts it at 0 before the run and raises it to what was measured. If a change really has to lower one (a module split in two, say), edit the number by hand and say why in the commit.
 

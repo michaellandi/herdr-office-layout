@@ -2218,13 +2218,23 @@ function cardClose(view) {
     (el) => el.px(6).cursor_pointer().text_color(C.dim).child("×"));
 }
 
+// While a card is open, the floor (or the graph in its place) takes the
+// keyboard when pressed, so Esc there closes the card (view.floorKey).
+export function withFloorKeys(el, model, view) {
+  return el.when(!!(model && model.selected) && !!view.floorFocus, (e2) => e2.track_focus(view.floorFocus).on_key_down((e, cx) => view.floorKey(e, cx)));
+}
+
 function cardFrame(view, body, top = 12) {
   return div().absolute().right(12).top(top).bottom(12).w(268)
     .child(div().id("office-detail-scroll").size_full().overflow_y_scrollbar()
       .child(div().id("office-detail").w_full().rounded(12)
         .when(!!view.cardFocus, (el) => el.track_focus(view.cardFocus).on_key_down((e, cx) => view.cardKey(e, cx)))
+        // Only × and Esc put it away (and a click on empty floor, drawFloor):
+        // a press outside it (a divider, a pane border, a terminal, the header
+        // or the rail) leaves it open. A press on it goes no further, so the
+        // floor or graph under it neither drags nor pans.
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => cx.stop_propagation())
-        .on_mouse_down_out((_e, cx) => view.clear(cx))
         .bg(C.card).border(1).border_color(C.line)
         .when(!!crt(), (el) => el.relative().overflow_hidden().child(scanlines(220, bar(0))))
         .when(!!frameOf(), (el) => frameBox(el.relative(), 1, C.floor))
@@ -2598,8 +2608,8 @@ function detailCard(model, view) {
   const id = safeId(person.address);
   // A desk on another machine: whether the office tools run there (remote.js).
   const tools = person.machine && !demoOn() ? cardToolsLine(person.machine, (shared(REMOTES_DOC) || {})[person.machine]) : null;
-  // A press anywhere else, including a terminal pane below, puts it away
-  // (cardFrame). Pressing a person reopens it on release, so that still works.
+  // It stays open while you work elsewhere (cardFrame); pressing another
+  // person switches it to them (focusAgent).
   return cardShell()
     .child(h_flex().items_center().gap(8)
       .child(image(art(`${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}`)).w(36).h(42))
@@ -3144,7 +3154,7 @@ export function drawFloor(model, view) {
   }
 
   // Clicking empty floor puts the card away; people and desks stop the click.
-  const root = div().id("office-floor").relative().size_full().bg(C.floor)
+  const root = withFloorKeys(div().id("office-floor").relative().size_full().bg(C.floor), model, view)
     .on_size_change((size, cx) => view.resized(size, cx))
     .on_click((_e, cx) => {
       // Both are consumed on every click, so neither carries over to the next.

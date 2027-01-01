@@ -55,13 +55,16 @@ export function makeRecorder() {
   return el;
 }
 
-export function registerHostStub() {
+// `herdr`: source text for herdr calls that must answer something, by name
+// (e.g. { spaces: "() => []" }); every other herdr call gives null.
+export function registerHostStub({ herdr = {} } = {}) {
   globalThis.__el = makeRecorder();
   globalThis.__shared = globalThis.__shared || {};
   const names = hostNames();
   const sources = {};
   for (const h of HOSTS) {
     const lines = [...names[h]].map((n) => {
+      if (h === "herdr" && herdr[n]) return `export const ${n} = ${herdr[n]};`;
       if (h === "herdr" && n === "shared") return "export const shared = (k) => globalThis.__shared[k];";
       if (h === "herdr") return `export const ${n} = () => null;`;
       if (n === "TextView") return "export const TextView = { html: (...a) => globalThis.__el('TextView.html', a), markdown: (...a) => globalThis.__el('TextView.markdown', a) };";

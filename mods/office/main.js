@@ -55,7 +55,7 @@ import { REMOTES_DOC, NODE_PROBE, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pic
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay } from "./src/draw.js";
+import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -255,6 +255,10 @@ export default class Office extends View {
     this.scene = null;
     // The card's own keyboard target: Y / N / S / A answer, Esc closes.
     this.cardFocus = this.role === "floor" && cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
+    // The floor's own, tracked while a card is open: a press on the floor (or
+    // the graph in its place) gives it the keyboard, so Esc there closes the
+    // card. Esc in a terminal stays the agent's.
+    this.floorFocus = this.role === "floor" && cx && typeof cx.focus_handle === "function" ? cx.focus_handle() : null;
     // An edge drag (edgedrag.js), and whether the current press began on an edge.
     this.drag = null;
     this.edgePressed = false;
@@ -1522,6 +1526,15 @@ export default class Office extends View {
     const kind = key === "y" ? "approve" : key === "n" ? "deny" : key === "s" ? "s" : null;
     if (kind) { cx.stop_propagation(); this.answer(address, kind, cx); return; }
     if (key === "shift-a" || key === "A") { cx.stop_propagation(); if (this.trust) this.confirmTrust(cx); else this.armTrust(address, cx); }
+  }
+
+  // Esc on the floor while a card is open closes it (cardKey has the card's own keys).
+  floorKey(e, cx) {
+    const key = e?.keystroke || e?.key || "";
+    if (key !== "escape" || !this.selected) return;
+    if (this.labelFor) { cx.stop_propagation(); this.cancelLabel(cx); return; }
+    cx.stop_propagation();
+    this.clear(cx);
   }
 
   // A click focuses the agent and shows no card, which was getting in the
@@ -5962,7 +5975,7 @@ export default class Office extends View {
         // Below the graph's bar, so Fit and the pop-out stay in reach.
         card = cardOverlay(this.model, this, 40);
       }
-      return drawGraph(this, { embedded: true, card });
+      return drawGraph(this, { embedded: true, card, keys: (el) => withFloorKeys(el, this.selected ? this.model : null, this) });
     }
     this.model = this.floorModel();
     return drawFloor(this.model, this);

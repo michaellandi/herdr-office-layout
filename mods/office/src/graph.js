@@ -157,10 +157,14 @@ function moveBackground(view, e, cx) {
   if (step.view) setView(view, step.view, cx, false);
 }
 
+// A press on empty graph that did not pan is the graph's "empty floor" click:
+// in the floor's place it puts the desk card away, as a click on empty floor does.
 function releaseBackground(view, cx) {
   if (!view.graphPan) return;
+  const still = !view.graphPan.moved;
   view.graphPan = null;
   saveView(view, cx);
+  if (still && view.role === "floor" && view.selected && typeof view.clear === "function") view.clear(cx);
 }
 
 // The wheel and the trackpad scroll the view both ways; with Cmd or Ctrl held
@@ -758,7 +762,7 @@ export function drawGraph(view, opts = {}) {
     const bar2 = h_flex().flex_none().h(30).px(12).gap(8).items_center().bg(C.header).border_b(1).border_color(lk.f ? lk.line : C.line)
       .children(left).child(div().flex_1()).child(fitKey)
       .child(iconButton("graph-popout", "mods/office/assets/icons/popout.svg", "Move to a window", (cx) => popOutGraph(view, cx)));
-    return v_flex().id("office-graph-view").relative().size_full().bg(C.floor)
+    return (opts.keys ? opts.keys(v_flex().id("office-graph-view")) : v_flex().id("office-graph-view")).relative().size_full().bg(C.floor)
       .on_size_change((size, cx) => view.resized(size, cx))
       .child(bar2).child(body)
       // The floor's card for the selected desk, floating over the graph.

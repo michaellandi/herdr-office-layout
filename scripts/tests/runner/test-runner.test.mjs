@@ -11,6 +11,7 @@ import { ROOT, tempDir, writeTree } from "./fixtures.mjs";
 import {
   parseArgs, pick, nodeProblem, checkCommands, testFiles, modFiles, parseLcov, floor1,
   coverageRows, underThreshold, ratchet, coverageTable, THRESHOLDS, BRANCH_SLACK, withNewModules,
+  DRAW_SUFFIX, isDrawTest, splitDraw, drawerNames, drawersCalled,
 } from "../../test.mjs";
 
 const NODE = "/opt/node/bin/node";
@@ -272,4 +273,33 @@ test("CI runs scripts/test.mjs --coverage on node 22 with read-only permissions"
   assert.match(yml, /node scripts\/test\.mjs --coverage/);
   assert.match(yml, /node-version: 22\b/);
   assert.match(yml, /permissions:\s*\n\s*contents: read/);
+});
+
+test("splitDraw: *.draw.test.mjs files go to the draw pass, the rest to the coverage pass, each in order", () => {
+  const files = ["scripts/tests/a.test.mjs", "scripts/tests/floor/card.draw.test.mjs", "scripts/tests/b.test.mjs", "scripts/tests/x.draw.test.mjs"];
+  assert.deepEqual(splitDraw(files), {
+    covered: ["scripts/tests/a.test.mjs", "scripts/tests/b.test.mjs"],
+    draw: ["scripts/tests/floor/card.draw.test.mjs", "scripts/tests/x.draw.test.mjs"],
+  });
+  assert.equal(DRAW_SUFFIX, ".draw.test.mjs");
+  assert.equal(isDrawTest("draw.test.mjs"), false, "a file named draw.test.mjs is not one");
+  assert.deepEqual(splitDraw([]), { covered: [], draw: [] });
+});
+
+test("drawersCalled: a call by name or through a module, not a longer name or a mention", () => {
+  const names = new Set(["drawFloor", "drawGraph", "cardOverlay"]);
+  assert.deepEqual(drawersCalled("const r = D.drawFloor(model, view); drawGraph (v);", names), ["drawFloor", "drawGraph"]);
+  assert.deepEqual(drawersCalled("redrawFloor(x); const drawFloorish = 1; // cardOverlay is drawn", names), []);
+});
+
+test("on this repo: every test that draws the floor, the card or the graph is a draw test, so none runs under coverage", () => {
+  const names = drawerNames(ROOT);
+  for (const n of ["drawFloor", "drawGraph", "cardOverlay", "withFloorKeys"]) assert.ok(names.has(n), n);
+  const files = testFiles(ROOT);
+  const { covered, draw } = splitDraw(files);
+  // This file names drawers only in sample text (drawersCalled above).
+  const wrong = covered.filter((f) => f !== "scripts/tests/runner/test-runner.test.mjs").map((f) => ({ f, calls: drawersCalled(readFileSync(join(ROOT, f), "utf8"), names) })).filter((x) => x.calls.length);
+  assert.deepEqual(wrong, [], `rename these to *${DRAW_SUFFIX}: they draw through src/draw.js or src/graph.js`);
+  assert.ok(draw.includes("scripts/tests/floor/card-open.draw.test.mjs"));
+  for (const f of draw) assert.ok(drawersCalled(readFileSync(join(ROOT, f), "utf8"), names).length, `${f} draws nothing: a plain *.test.mjs`);
 });

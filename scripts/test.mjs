@@ -6,6 +6,8 @@
 //                                            failing when a module drops under scripts/tests/coverage.json
 //   node scripts/test.mjs --update-coverage  as --coverage, then raises the minimums to what was
 //                                            measured (never lowers one) and writes the file
+//   Draw tests (scripts/tests/**/*.draw.test.mjs) draw the office's views and run
+//   their handlers; they run in a pass of their own, never under coverage.
 //   node scripts/test.mjs --only=TEXT        while you work: the syntax pass, then only the checks and
 //                                            test files whose path contains TEXT (repeat to add more).
 //                                            A partial run; run the whole thing before a PR.
@@ -88,6 +90,34 @@ export function testFiles(root = ROOT) {
   };
   walk(base);
   return out;
+}
+
+// Draw tests draw the floor's views for real (the floor, the card, the Agent
+// Graph: src/draw.js and src/graph.js) through the host stand-in and call their
+// handlers. They run in their own pass without coverage: drawing runs many
+// functions of those big modules once each, and the branches of every function
+// run are counted, so their branch percent would drop as more of them is
+// proved. A draw test is named *.draw.test.mjs.
+export const DRAW_SUFFIX = ".draw.test.mjs";
+export const isDrawTest = (file) => String(file).endsWith(DRAW_SUFFIX);
+// The suite split into the coverage pass and the draw pass, each in order.
+export function splitDraw(files) {
+  return { covered: files.filter((f) => !isDrawTest(f)), draw: files.filter(isDrawTest) };
+}
+// The view drawers of src/draw.js and src/graph.js: their exported functions
+// named draw..., plus cardOverlay and withFloorKeys.
+export function drawerNames(root = ROOT) {
+  const names = new Set();
+  for (const f of ["mods/office/src/draw.js", "mods/office/src/graph.js"]) {
+    const p = join(root, f);
+    if (!existsSync(p)) continue;
+    for (const m of readFileSync(p, "utf8").matchAll(/^export function (\w+)/gm)) if (/^draw[A-Z]/.test(m[1]) || m[1] === "cardOverlay" || m[1] === "withFloorKeys") names.add(m[1]);
+  }
+  return names;
+}
+// The drawers a test's source calls (name( or X.name().
+export function drawersCalled(src, names) {
+  return [...names].filter((n) => new RegExp(`(^|[^\\w$])${n}\\s*\\(`).test(String(src))).sort();
 }
 
 // Every module under mods/ (.js and .mjs in each mod, its subfolders too, such
@@ -289,8 +319,8 @@ async function main() {
   if (bad.length) failed.push("syntax");
 
   const checks = checkCommands().filter((c) => pick([c.file], opts.only).length);
-  const tests = pick(testFiles(), opts.only);
-  if (opts.only) console.log(`\n--only ${opts.only.join(", ")}: ${checks.length} check(s) and ${tests.length} test file(s). A partial run.`);
+  const { covered: tests, draw: drawTests } = splitDraw(pick(testFiles(), opts.only));
+  if (opts.only) console.log(`\n--only ${opts.only.join(", ")}: ${checks.length} check(s) and ${tests.length + drawTests.length} test file(s). A partial run.`);
   // The checks start now, beside the suite, and are printed when it is done.
   // With coverage, the node checks run inside the one covered node --test run
   // below (the same files and flags), so they are not run twice.
@@ -348,6 +378,15 @@ async function main() {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  }
+
+  // The draw tests, in every run, never under coverage (DRAW_SUFFIX says why).
+  if (drawTests.length) {
+    const cmd = [process.execPath, "--test", MODULE_FLAG, ...drawTests];
+    console.log(`\n=== draw tests (*${DRAW_SUFFIX}), outside coverage\n$ ${shown(cmd)}`);
+    const r = await run(cmd, true);
+    console.log(`=== draw tests, outside coverage: ${r.ok ? "passed" : "FAILED"} (${secs(r.ms)})`);
+    if (!r.ok) failed.push("draw tests");
   }
 
   for (const { c, r } of side) {

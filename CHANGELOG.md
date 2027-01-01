@@ -4,6 +4,10 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+### Changed
+
+- **Ten more lounge conversations** (flaky tests, LGTM, regex, prod, a vintage TODO, DNS, sudo, estimates, naming, approvals).
+
 ### Fixed
 
 - **Light: dark name pills, helper labels and pane bar.** In the Light look the name pills, the labels under helpers and the pane's title bar kept the dark fills they were drawn with, so their text was close to unreadable (1.1 to 3.2:1). They now take light fills from the look, which a theme can set with the new `tag`, `tagFocus`, `label`, `paneBar`, `alertInk`, `conflict` and `head*` keys (see [themes](mods/office/themes/README.md)). Status colours, secondary text and room outlines are darker in Light, so labels meet about 4.5:1 and rooms stand off the floor. Dark is unchanged.

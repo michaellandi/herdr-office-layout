@@ -107,6 +107,96 @@
         { "by": 0, "text": "which one?" },
         { "by": 1, "text": "...all of them" }
       ]
+    },
+    {
+      "id": "flaky-test",
+      "lines": [
+        { "by": 0, "text": "is that test flaky?" },
+        { "by": 1, "text": "only when it fails" },
+        { "by": 0, "text": "so, always?" },
+        { "by": 1, "text": "only on CI" }
+      ]
+    },
+    {
+      "id": "lgtm",
+      "lines": [
+        { "by": 0, "text": "did you read my PR?" },
+        { "by": 1, "text": "LGTM" },
+        { "by": 0, "text": "that's not a yes" },
+        { "by": 1, "text": "LGTM" }
+      ]
+    },
+    {
+      "id": "regex",
+      "lines": [
+        { "by": 0, "text": "I wrote a regex" },
+        { "by": 1, "text": "now you have two problems" },
+        { "by": 0, "text": "three. it's greedy" },
+        { "by": 1, "text": "classic" }
+      ]
+    },
+    {
+      "id": "is-this-prod",
+      "lines": [
+        { "by": 0, "text": "is this prod?" },
+        { "by": 1, "text": "hope not" },
+        { "by": 0, "text": "" },
+        { "by": 1, "text": "it's prod" }
+      ]
+    },
+    {
+      "id": "vintage-todo",
+      "lines": [
+        { "by": 0, "text": "found a TODO from 2019" },
+        { "by": 1, "text": "leave it, it's vintage" },
+        { "by": 0, "text": "it says fix soon" },
+        { "by": 1, "text": "soon is relative" }
+      ]
+    },
+    {
+      "id": "dns",
+      "lines": [
+        { "by": 0, "text": "is it DNS?" },
+        { "by": 1, "text": "it's never DNS" },
+        { "by": 0, "text": "..." },
+        { "by": 1, "text": "it was DNS" }
+      ]
+    },
+    {
+      "id": "just-sudo",
+      "lines": [
+        { "by": 0, "text": "just add sudo" },
+        { "by": 1, "text": "that's how it started" },
+        { "by": 0, "text": "how what started?" },
+        { "by": 1, "text": "the incident" }
+      ]
+    },
+    {
+      "id": "estimate",
+      "lines": [
+        { "by": 0, "text": "how long will this take?" },
+        { "by": 1, "text": "five minutes" },
+        { "by": 0, "text": "human or agent?" },
+        { "by": 1, "text": "yes" }
+      ]
+    },
+    {
+      "id": "naming",
+      "lines": [
+        { "by": 0, "text": "what do we call it?" },
+        { "by": 1, "text": "utils" },
+        { "by": 0, "text": "we have utils" },
+        { "by": 1, "text": "utils2" }
+      ]
+    },
+    {
+      "id": "approval",
+      "lines": [
+        { "by": 0, "text": "needs approval" },
+        { "by": 1, "text": "from who?" },
+        { "by": 0, "text": "the human" },
+        { "by": 1, "text": "they're at lunch" }
+      ]
     }
   ]
 }

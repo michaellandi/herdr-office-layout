@@ -57,7 +57,7 @@ import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
 import { drawTour, spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, SETTING_ROW, settingsHeight } from "./src/draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, settingsHeight } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";

@@ -597,21 +597,22 @@ export function drawTour(view) {
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
-// arrows are the last to give way: first the filter box shrinks, then it
-// becomes an icon; Team and Threads go icon-only; then the space / tab name
-// goes; only then does the Artifacts key lose its word, then the keys sit
-// closer, then Team, the filter icon, Threads and the arrows go in turn. Thresholds are the
-// rail's width in design points (drawRail measures it, view.railResized).
+// arrows are the last to give way: first the filter box shrinks, then Team
+// and Threads go icon-only and the filter box becomes an icon; only then
+// does the Artifacts key lose its word, then the keys sit closer, then Team,
+// the filter icon, Threads and the arrows go in turn. There is no space / tab
+// name: the header's space menu and Herdr's tab bar show both, so the filter
+// box has that room. Thresholds are the rail's width in design points
+// (drawRail measures it, view.railResized).
 export const RAIL_STEPS = [
   { level: 0, min: 780 }, // everything, the filter box between 80 and 280 wide
-  { level: 1, min: 670 }, // Team and Threads icon only
-  { level: 2, min: 580 }, // the filter box is an icon
-  { level: 3, min: 450 }, // no space / tab name
-  { level: 4, min: 345 }, // Artifacts: icon and badge only
-  { level: 5, min: 305 }, // the keys sit closer
-  { level: 6, min: 235 }, // no filter icon and no Team
-  { level: 7, min: 190 }, // no Threads key either (the dock has its own close button)
-  { level: 8, min: 0 }, // not even the arrows: only Artifacts, Files and Changes are left
+  { level: 1, min: 520 }, // Team and Threads icon only (the filter box has the room a space / tab name took)
+  { level: 2, min: 450 }, // the filter box is an icon
+  { level: 3, min: 345 }, // Artifacts: icon and badge only
+  { level: 4, min: 305 }, // the keys sit closer
+  { level: 5, min: 235 }, // no filter icon and no Team
+  { level: 6, min: 190 }, // no Threads key either (the dock has its own close button)
+  { level: 7, min: 0 }, // not even the arrows: only Artifacts, Files and Changes are left
 ];
 export function railLevel(width) {
   if (!Number.isFinite(width) || width <= 0) return 0;
@@ -631,28 +632,25 @@ function railIconKey(id, icon, tip, onClick, extra = null, on = false, tight = f
 }
 
 export function drawRail(view) {
-  const active = spaces().find((s) => s.active);
-  const tab = active?.tabs?.find((t) => t.active);
   const level = railLevel(view.railW);
   const filter = Input.new(view.filterInput).id("office-filter").h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
-  // With the filter asked for on a narrow rail it takes the room of the name and the two buttons.
+  // With the filter asked for on a narrow rail it takes the room of the two buttons.
   const filtering = level >= 2 && view.filterOpen;
   const live = threadsShared().filter((t) => ["open", "waiting"].includes(threadState(t))).length;
   const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-  const tight = level >= 5;
+  const tight = level >= 4;
   const row = h_flex().id("office-rail").size_full().items_center().px(tight ? 6 : 10).gap(tight ? 3 : 8).bg(C.header).overflow_hidden()
     .on_size_change((size, cx) => view.railResized(size, cx));
   if (filtering) {
     row.child(filter.flex_1().min_w(60))
       .child(railIconKey("filter-close", "mods/office/assets/icons/close.svg", "Close the filter", () => view.toggleRailFilter()));
   } else {
-    if (level < 3) row.child(div().flex_shrink(1).min_w(0).truncate().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`));
     if (level < 2) row.child(filter.flex_1().min_w(80).max_w(280));
-    else if (level < 6) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
-    if (level < 6) row.child(level < 1
+    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
+    if (level < 5) row.child(level < 1
       ? railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e))
       : railIconKey("team-btn", "mods/office/assets/icons/team.svg", "Team: hire or ask for a standup", () => view.openTeam(), div().text_size(ts("xs")).text_color(C.soft).child("▾"), false, tight).on_mouse_down("left", (e) => view.teamAt(e)));
-    if (level < 7) row.child(level < 1
+    if (level < 6) row.child(level < 1
       ? threadsButton(view)
       : railIconKey("threads-btn", "mods/office/assets/icons/threads.svg", threadsDock().on ? "Hide Threads" : "Conversations between agents", () => view.toggleThreads(),
         live > 0 ? div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)) : null, threadsDock().on, tight));
@@ -663,9 +661,9 @@ export function drawRail(view) {
   if (view.access?.verdict === "blocked") row.child(accessWarning(view));
   // Artifacts, Files, Changes: the panel's keys together, then the arrows.
   row.child(h_flex().flex_none().gap(tight ? 3 : 4).items_center()
-    .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view, level >= 4)))
+    .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view, level >= 3)))
     .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons())));
-  if (level < 8) row.child(div().flex_none().child(floorToggle(view)));
+  if (level < 7) row.child(div().flex_none().child(floorToggle(view)));
   return row;
 }
 

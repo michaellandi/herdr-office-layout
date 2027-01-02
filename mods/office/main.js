@@ -101,12 +101,11 @@ const DEMO_TEAM_AT = { x: 11, up: 34, h: 22 };
 // opens it again (setHireTab).
 const HIRE_W = 640;
 const HIRE_H = 604;
-// The New tab: the header, the Name and Labels rows (30 high, 10 apart),
-// room for the labels' red line (shown only while what is typed breaks the
-// rule, so the tiles do not move out of view then), the tiles in rows of
-// about four, and the not-installed line. A warning or the opened
-// not-installed list scrolls.
-export const hireNewHeight = (tiles) => 216 + 54 * Math.max(1, Math.ceil(Math.max(1, tiles) / 4));
+// The New tab, as tall as its content: the header, the Name and Labels rows
+// (30 high, 10 apart; an error in the labels shows inside their box), the
+// tiles in rows of about four, and, with agents that are not installed, the
+// "N more agents" line. A warning or the opened list scrolls.
+export const hireNewHeight = (tiles, fold = false) => 194 + 54 * Math.max(1, Math.ceil(Math.max(1, tiles) / 4)) + (fold ? 30 : 0);
 
 // The app's zoom (settings().zoom), 1 when unknown.
 function appZoom() {
@@ -1651,7 +1650,7 @@ export default class Office extends View {
       props: { role: "hire", space: space || null, tab: closed ? "closed" : "new" },
       kind: "dialog",
       width: fitSize(HIRE_W, room ? room.width / z : null),
-      height: fitSize(closed ? HIRE_H : hireNewHeight(1 + (demoOn() ? demoCatalog(null) : cachedCatalog() || []).filter((a) => a && a.installed).length), room ? room.height / z : null),
+      height: fitSize(closed ? HIRE_H : ((list) => hireNewHeight(1 + list.filter((a) => a && a.installed).length, list.some((a) => a && !a.installed && (a.name || a.key))))(demoOn() ? demoCatalog(null) : cachedCatalog() || []), room ? room.height / z : null),
       frame: "none",
     });
   }

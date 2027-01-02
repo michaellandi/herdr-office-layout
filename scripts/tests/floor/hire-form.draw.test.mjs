@@ -56,12 +56,30 @@ describe("the New tab", () => {
     assert.ok(order.indexOf("hire-agent-name") < order.indexOf("hire-labels") && order.indexOf("hire-labels") < order.indexOf("hire-terminal"), "name, labels, then the tiles");
   });
 
-  test("the labels' rule is a tooltip, and a red line only while what is typed breaks it", () => {
+  test("the labels' rule is a tooltip; what is typed that breaks it turns the box red with a short message inside it, and no row is added", () => {
+    const rowsOf = (root) => ids(root).filter((i) => /^hire-(agent-name|labels)(-box)?$/.test(i)).length;
+    const borderOf = (root) => byId(root, "hire-labels-box").calls.filter((c) => c.m === "border_color").map((c) => c.a[0]);
     const ok = D.drawHire(hireView({ hireLabelsInput: field("auth, ui") }));
-    assert.ok(!texts(ok).some((x) => /commas for several|Only /.test(x)), "no hint row while it is fine");
-    assert.match(byId(ok, "hire-labels-box").calls.find((c) => c.m === "tooltip").a[0], /commas for several/);
+    assert.ok(!byId(ok, "hire-labels-error"), "no message while it is fine");
+    assert.match(byId(ok, "hire-labels-box").calls.find((c) => c.m === "tooltip").a[0], /commas for several, at most 8/);
     const bad = D.drawHire(hireView({ hireLabelsInput: field("auth, bad label!") }));
-    assert.ok(texts(bad).some((x) => /^Only /.test(x)), JSON.stringify(texts(bad)));
+    const err = byId(bad, "hire-labels-error");
+    assert.ok(err, "the message sits inside the box");
+    assert.ok(texts(bad).includes("bad label"));
+    assert.match(byId(bad, "hire-labels-box").calls.find((c) => c.m === "tooltip").a[0], /^Left out: bad label!/);
+    assert.notDeepEqual(borderOf(bad), borderOf(ok), "the border turns red");
+    assert.equal(rowsOf(bad), rowsOf(ok), "no extra row");
+    assert.ok(!texts(bad).some((x) => /^Only /.test(x)), "no line under the field");
+    const many = D.drawHire(hireView({ hireLabelsInput: field("a, b, c, d, e, f, g, h, i") }));
+    assert.ok(texts(many).includes("8 at most"), "too many has its own word");
+  });
+
+  test("hireLabelsError: which rule broke, or null", () => {
+    assert.equal(D.hireLabelsError({ labels: ["auth"], bad: [] }), null);
+    assert.deepEqual(D.hireLabelsError({ labels: [], bad: ["x y", "z!"] }), { text: "bad label", tip: "Left out: x y and 1 more" });
+    assert.deepEqual(D.hireLabelsError({ labels: "abcdefghi".split(""), bad: [] }), { text: "8 at most", tip: "Only the first 8 are kept" });
+    assert.equal(D.hireLabelsError({ labels: ["A", "a", "b"], bad: [] }), null, "the same label twice counts once");
+    assert.equal(D.hireLabelsError(null), null);
   });
 
   test("the tiles: Terminal and each installed agent; the rest folded behind 2 more agents ▾", () => {
@@ -152,9 +170,10 @@ describe("the tabs", () => {
     globalThis.__app.opened.length = 0;
     const view = hireView({ hireTab: "closed" });
     view.setHireTab("new", cx());
-    assert.ok(globalThis.__app.opened[0].height < 300, "header, tiles and one line");
+    assert.equal(globalThis.__app.opened[0].height, 248, "no agent list cached here: Terminal's one row, no not-installed line");
     const { hireNewHeight } = await import("../../../mods/office/main.js");
-    assert.deepEqual([1, 4, 5, 9].map(hireNewHeight), [270, 270, 324, 378], "two field rows and room for the labels' red line, and a row of tiles per four");
+    assert.equal(hireNewHeight(4, true), 278, "the N more agents line when some are not installed");
+    assert.deepEqual([1, 4, 5, 9].map((n) => hireNewHeight(n)), [248, 248, 302, 356], "as tall as its content: two field rows, and a row of tiles per four");
     globalThis.__app.opened.length = 0;
     hireView().setHireTab("new", cx());
     assert.equal(globalThis.__app.opened.length, 0);

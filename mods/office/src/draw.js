@@ -3406,29 +3406,43 @@ export function drawHire(view) {
   const choicesNow = pickable(spaces(), archivedIds(shared("office.archive")));
   // One header row: the New tab is "Hire into SPACE ▾" (where it goes, a
   // dropdown), then Closed, then ×. No title: the tab says it.
-  // A field in one row, its label beside its box.
-  const row = (title, state, id, tip) => h_flex().items_center().gap(8)
+  // A field in one row, its label beside its box. `err`: a short message
+  // drawn inside the box's right end, with a red border; the text is cut
+  // before it, never under it.
+  const row = (title, state, id, tip, err = null) => h_flex().items_center().gap(8)
     .child(div().w(60).flex_none().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title))
-    .child(div().id(`${id}-box`).flex_1().tooltip(tip).child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
+    .child(h_flex().id(`${id}-box`).flex_1().min_w(0).h(30).items_center().rounded(6).border(1).border_color(err ? C.bad : C.line).bg(C.input).tooltip(tip)
+      .child(div().flex_1().min_w(0).child(Input.new(state).id(id).h(28).px(8).border(0).bg(C.input).text_size(ts("sm")).text_color(C.ink)))
+      .when(!!err, (el) => el.child(div().id(`${id}-error`).flex_none().pr(8).text_size(ts("xs")).font_weight(700).text_color(C.bad).child(err))));
   const typed = view.hireLabelsInput ? parseLabels(view.hireLabelsInput.value() || "") : { labels: [], bad: [] };
-  const tooMany = new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX;
+  const labelsErr = hireLabelsError(typed);
   const root = v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(hireHeader(view, space, folder, from))
     .when(view.hireIntoOpen && view.hireTab !== "closed", (el) => el.child(spaceList(view, space, "hire-into", choicesNow, (id) => view.pickHireInto(id))));
   if (view.hireTab === "closed") return root.child(drawClosed(view, space));
   return root
     // Name and labels, set when it starts (the card changes them later).
-    // The labels' rule is the tooltip, and a red line only while what is
-    // typed breaks it.
+    // The labels' rule is the tooltip; what is typed that breaks it turns
+    // the box red with a short message inside it (hireLabelsError).
     .when(!!view.agentNameInput, (el) => el.child(row("Name", view.agentNameInput, "hire-agent-name", "What to call it, on the floor and its card")))
-    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels", `${LABEL_RULE}; commas for several`))
-      .when(typed.bad.length > 0 || tooMany, (e2) => e2.child(div().pl(68).child(labelHint(typed.bad, tooMany ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null)))))
+    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels",
+      labelsErr ? `${labelsErr.tip}. ${LABEL_RULE}; commas for several, at most ${LABEL_MAX}` : `${LABEL_RULE}; commas for several, at most ${LABEL_MAX}`, labelsErr ? labelsErr.text : null)))
     .when(!!nodeWarn, (el) => el.child(div().id("hire-node-warning").px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))
     .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
       .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
     .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(catalogBody(catalog, view)));
+}
+
+// What is wrong with the labels typed in Hire, or null: { text, tip }.
+// A label that breaks the rule is left out; past LABEL_MAX, the first ones
+// are kept. Each has its own short word, so the person knows which rule.
+export function hireLabelsError(typed) {
+  const t = typed || { labels: [], bad: [] };
+  if (t.bad && t.bad.length) return { text: "bad label", tip: `Left out: ${truncate(t.bad[0], 16)}${t.bad.length > 1 ? ` and ${t.bad.length - 1} more` : ""}` };
+  if (new Set((t.labels || []).map((l) => l.toLowerCase())).size > LABEL_MAX) return { text: `${LABEL_MAX} at most`, tip: `Only the first ${LABEL_MAX} are kept` };
+  return null;
 }
 
 // Hire's header, one row: the New tab, "Hire into SPACE ▾" (the space is a

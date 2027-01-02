@@ -19,10 +19,10 @@ describe("ids and documents", () => {
     for (const bad of ["", "-th", "TH-1", "th_1", "th 1", "th.1", "th/1", "../x", "x".repeat(42), null, undefined, 7, {}, ["th-1"]]) assert.equal(T.validId(bad), false, String(bad));
   });
 
-  test("newId: th- then base-36 seconds then two random characters, a valid id and document name", () => {
-    assert.equal(T.newId(0, () => 0), "th-000");
-    assert.equal(T.newId(36_000, () => 0.9999), "th-10zz");
-    assert.equal(T.newId(1_700_000_000_000, () => 0.5), `th-${Math.floor(1_700_000_000).toString(36)}i0`);
+  test("newId: th- then base-36 seconds then three random characters, a valid id and document name", () => {
+    assert.equal(T.newId(0, () => 0), "th-0000");
+    assert.equal(T.newId(36_000, () => 0.99999), "th-10zzz");
+    assert.equal(T.newId(1_700_000_000_000, () => 0.5), `th-${Math.floor(1_700_000_000).toString(36)}i00`);
     // Far in the future the id stays short enough for a core document name.
     for (const now of [0, Date.UTC(2026, 0, 1), Date.UTC(2100, 0, 1), Date.UTC(2999, 11, 31)]) {
       const id = T.newId(now, () => 0.99);

@@ -20,9 +20,11 @@ export const MAX_TEXT = 4000;
 const ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const validId = (id) => typeof id === "string" && ID.test(id);
 
-// A new thread id from the time and a little randomness, short enough to type.
+// A new thread id from the time and a little randomness, short enough to type:
+// th-, the seconds in base 36, then three random characters (46656 a second;
+// createThread picks another on the rare clash).
 export function newId(now = Date.now(), rand = Math.random) {
-  return `th-${Math.floor(now / 1000).toString(36)}${Math.floor(rand() * 1296).toString(36).padStart(2, "0")}`;
+  return `th-${Math.floor(now / 1000).toString(36)}${Math.floor(rand() * 46656).toString(36).padStart(3, "0")}`;
 }
 
 const clean = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, max);

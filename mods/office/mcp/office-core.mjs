@@ -7,6 +7,7 @@
 // threads.js stays the pure rules (kinds, ids, names, who gets what).
 
 import { spawn, spawnSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -392,7 +393,6 @@ export const listIds = () => listThreads();
 // It is kept where its members are: on this computer, or on the one other
 // machine they are on (threadMachine); two other machines are refused.
 export function createThread({ topic, from, to = [] }) {
-  const id = newId();
   const members = to.map(resolve);
   if (!ON) {
     try {
@@ -402,12 +402,27 @@ export function createThread({ topic, from, to = [] }) {
     }
   }
   sameMachine([from, ...members]);
-  const thread = { ...makeThread({ id, topic, from, members }), base: 0, pages: [], paged: PAGED };
-  keepNames(thread);
-  const r = setDoc(threadDoc(id), thread, 0);
-  addToIndex(id, r?.version);
-  return thread;
+  // Written as version 0, so an id already taken (two threads in the same
+  // second with the same random part) is a conflict: try a fresh id, drawn
+  // from crypto after the first, so a second clash is as unlikely as the first.
+  for (let i = 0; i < CREATE_TRIES; i += 1) {
+    const id = newId(Date.now(), i === 0 ? Math.random : () => randomInt(RAND_SPAN) / RAND_SPAN);
+    const thread = { ...makeThread({ id, topic, from, members }), base: 0, pages: [], paged: PAGED };
+    keepNames(thread);
+    let r;
+    try {
+      r = setDoc(threadDoc(id), thread, 0);
+    } catch (e) {
+      if (e.kind === "conflict") continue;
+      throw e;
+    }
+    addToIndex(id, r?.version);
+    return thread;
+  }
+  throw new OfficeError(`could not find a free thread id after ${CREATE_TRIES} tries (every one was already taken); nothing was created, try again`, "id_taken");
 }
+const CREATE_TRIES = 5;
+const RAND_SPAN = 46656;
 
 // Add a message. `resolved` is what mentions() gave, when the caller already
 // ran it; `extra` are addresses to treat as mentioned (they join the thread).

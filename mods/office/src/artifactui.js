@@ -36,10 +36,15 @@ export const filterOf = (id) => FILTERS.find((f) => f.id === id) || FILTERS[0];
 // that machine names them, so they are qualified with the machine here.
 // `ctx` tells what the entries do not: { spaceOf(deskKey) -> space id or
 // null (where the desk is now, for an artifact made before spaces were
-// recorded), spaceName(id), deskName(key) }.
+// recorded), spaceName(id), deskName(key), threadName(key) (the name a
+// thread kept for that address) }. A desk or space nobody can name is "a
+// closed desk" or "a closed space", never its address or id.
 export const NO_FILTERS = Object.freeze({ type: "all", desk: null, author: null, space: null });
 // The space of an artifact no space is known for.
 export const NO_SPACE = "-";
+export const CLOSED_DESK = "a closed desk";
+export const CLOSED_HELPER = "a closed helper";
+export const CLOSED_SPACE = "a closed space";
 const qualify = (e, a) => (a && e.machine && !String(a).includes("/") ? `${e.machine}/${a}` : a || null);
 export const authorKeyOf = (e) => qualify(e, e.by);
 export const deskKeyOf = (e) => qualify(e, e.root || e.by);
@@ -88,6 +93,8 @@ export function filterChoices(entries, f = {}, ctx = {}) {
   const byType = live.filter((e) => passes(e, f, ctx, "type"));
   const type = FILTERS.map((t) => ({ id: t.id, label: t.label, count: byType.filter((e) => t.kinds.includes(viewKind(e))).length }))
     .filter((t) => t.id === "all" || t.count || t.id === f.type);
+  // The floor's name for a desk, else the name saved on its artifacts, else the name a thread kept, else "a closed desk".
+  const threadName = (key) => (typeof ctx.threadName === "function" && ctx.threadName(key)) || null;
   const byDesk = live.filter((e) => passes(e, f, ctx, "desk"));
   const desks = new Map();
   for (const e of byDesk) {
@@ -98,13 +105,13 @@ export function filterChoices(entries, f = {}, ctx = {}) {
     const by = authorKeyOf(e);
     if (by === key) d.name = d.name || e.name || null;
     else {
-      const h = d.helpers.get(by) || { key: by, name: e.name || by, count: 0 };
+      const h = d.helpers.get(by) || { key: by, name: e.name || threadName(by) || CLOSED_HELPER, count: 0 };
       h.count += 1;
       d.helpers.set(by, h);
     }
     desks.set(key, d);
   }
-  const deskName = (key, fallback) => (typeof ctx.deskName === "function" && ctx.deskName(key)) || fallback || key;
+  const deskName = (key, fallback) => (typeof ctx.deskName === "function" && ctx.deskName(key)) || fallback || threadName(key) || CLOSED_DESK;
   const byName = (a, b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
   const desk = [...desks.values()].map((d) => ({ key: d.key, name: deskName(d.key, d.name), count: d.count, helpers: [...d.helpers.values()].sort(byName) })).sort(byName);
   // A pick with nothing under the other two stays listed with 0, named as its
@@ -115,7 +122,7 @@ export function filterChoices(entries, f = {}, ctx = {}) {
     if (k === "desk") { desk.push({ key: want, name: deskName(want, savedName(want, authorKeyOf)), count: 0, helpers: [] }); continue; }
     const own = live.find((e) => authorKeyOf(e) === want);
     const home = own ? deskKeyOf(own) : want;
-    desk.push({ key: null, name: deskName(home, savedName(home, authorKeyOf)), count: 0, helpers: [{ key: want, name: savedName(want, authorKeyOf) || want, count: 0 }] });
+    desk.push({ key: null, name: deskName(home, savedName(home, authorKeyOf)), count: 0, helpers: [{ key: want, name: savedName(want, authorKeyOf) || threadName(want) || CLOSED_HELPER, count: 0 }] });
   }
   const bySpace = live.filter((e) => passes(e, f, ctx, "space"));
   const spaces = new Map();
@@ -124,8 +131,14 @@ export function filterChoices(entries, f = {}, ctx = {}) {
     spaces.set(id, (spaces.get(id) || 0) + 1);
   }
   if (f.space && !spaces.has(f.space)) spaces.set(f.space, 0);
-  const spaceName = (id) => (id === NO_SPACE ? "No space" : (typeof ctx.spaceName === "function" && ctx.spaceName(id)) || id);
-  const space = [...spaces].map(([id, count]) => ({ id, name: spaceName(id), count })).sort((a, b) => (a.id === NO_SPACE) - (b.id === NO_SPACE) || a.name.localeCompare(b.name));
+  // A space on another machine is "machine/id"; it is named as the floor names it, and where two
+  // spaces share a name the remote one says which machine it is on.
+  const machineOfSpace = (id) => (id !== NO_SPACE && String(id).includes("/") ? String(id).slice(0, String(id).indexOf("/")) : null);
+  const spaceName = (id) => (id === NO_SPACE ? "No space" : (typeof ctx.spaceName === "function" && ctx.spaceName(id)) || CLOSED_SPACE);
+  const named = [...spaces].map(([id, count]) => ({ id, name: spaceName(id), count }));
+  const seenNames = new Map();
+  for (const x of named) seenNames.set(x.name, (seenNames.get(x.name) || 0) + 1);
+  const space = named.map((x) => (seenNames.get(x.name) > 1 && machineOfSpace(x.id) ? { ...x, name: `${x.name} · ${machineOfSpace(x.id)}` } : x)).sort((a, b) => (a.id === NO_SPACE) - (b.id === NO_SPACE) || a.name.localeCompare(b.name));
   return { type, desk, space };
 }
 
@@ -135,11 +148,11 @@ export function filterLabel(which, f, choices) {
   if (which === "desk") {
     if (f.author) {
       for (const d of choices.desk) { const h = d.helpers.find((x) => x.key === f.author); if (h) return `Desk: ${d.name} › ${h.name}`; }
-      return `Desk: ${f.author}`;
+      return `Desk: ${CLOSED_HELPER}`;
     }
-    return `Desk: ${f.desk ? (choices.desk.find((d) => d.key === f.desk) || { name: f.desk }).name : "All"}`;
+    return `Desk: ${f.desk ? (choices.desk.find((d) => d.key === f.desk) || { name: CLOSED_DESK }).name : "All"}`;
   }
-  return `Space: ${f.space ? (choices.space.find((x) => x.id === f.space) || { name: f.space }).name : "All"}`;
+  return `Space: ${f.space ? (choices.space.find((x) => x.id === f.space) || { name: CLOSED_SPACE }).name : "All"}`;
 }
 
 // What a filter's key shows: "Type: All" while it is not set, else only the

@@ -109,6 +109,37 @@ describe("three dropdowns: Type, Desk and Space", () => {
     assert.ok(texts(V.drawArtifacts(view)).includes("Kit ▾"), "a helper's key shows the helper");
   });
 
+  test("a desk that is gone is named by its artifacts or a thread, never by its address; the Space list has the remote spaces too", () => {
+    const more = [
+      { ...base, id: "ar-g1", kind: "text", title: "Old notes", by: "t53", root: "t53", space: "sp-harbor", created: at(9), updated: at(9) },
+      { ...base, id: "ar-g2", kind: "text", title: "Older notes", by: "t7w", root: "t7w", space: "sp-harbor", created: at(10), updated: at(10) },
+      { ...base, id: "ar-g3", kind: "text", title: "Far notes", by: "t4", root: "t4", space: "sp-two", machine: "attic", created: at(11), updated: at(11) },
+      { ...base, id: "ar-g4", kind: "text", title: "Far notes 2", by: "t5", name: "Fen", root: "t5", space: "sp-harbor", machine: "attic", created: at(12), updated: at(12) },
+    ];
+    globalThis.__shared["office.artifacts"] = [...ENTRIES, ...more];
+    globalThis.__shared["office.threads"] = [{ id: "th-1", names: { t7w: { name: "Rue" } } }];
+    // The floor lists a space on studio and one on attic; attic's is also called harbor.
+    globalThis.__spaces = [{ id: "sp-harbor", name: "harbor" }, { id: "sp-reef", name: "reef" }, { id: "sp-far", name: "dock", machine: "studio" }, { id: "sp-harbor", name: "harbor", machine: "attic" }];
+    try {
+      const view = makeView();
+      click(view, "art-filter-desk");
+      const t = texts(V.drawArtifacts(view));
+      assert.ok(t.includes("Rue"), "the thread's name for t7w");
+      assert.ok(t.includes("a closed desk"), "a desk nobody named");
+      for (const address of ["t53", "t7w", "t4", "attic/t4"]) assert.ok(!t.includes(address), `${address} is not a name`);
+      click(view, "art-filter-desk");
+      click(view, "art-filter-space");
+      const s = texts(V.drawArtifacts(view));
+      assert.ok(s.includes("dock"), "studio's space, named as the floor names it");
+      assert.ok(s.includes("harbor") && s.includes("harbor · attic"), "two spaces called harbor: the remote one says its machine");
+      assert.ok(s.includes("a closed space"), "attic's sp-two is not on the floor");
+      assert.ok(!s.some((x) => /sp-far|sp-two|studio\/|attic\//.test(x)), "no internal id");
+      click(view, "art-filter-space");
+    } finally {
+      delete globalThis.__shared["office.threads"];
+    }
+  });
+
   test("a desk on another machine goes by that machine's floor name for it, else the name it was saved with", () => {
     const view = makeView();
     const menuTexts = () => { click(view, "art-filter-desk"); const t = texts(V.drawArtifacts(view)); click(view, "art-filter-desk"); return t; };
@@ -143,7 +174,7 @@ describe("three dropdowns: Type, Desk and Space", () => {
 
   test("Space lists the spaces: recorded, else where the desk is now, else none", () => {
     const view = makeView();
-    assert.deepEqual(choices(view, "space"), [["art-space-all", "8"], ["art-space-sp-harbor", "4"], ["art-space-sp-reef", "3"], ["art-space-studio_sp-far", "1"]]);
+    assert.deepEqual(choices(view, "space"), [["art-space-all", "8"], ["art-space-studio_sp-far", "1"], ["art-space-sp-harbor", "4"], ["art-space-sp-reef", "3"]], "the remote space the floor does not know is \"a closed space\", sorted by that name");
     pick(view, "space", "art-space-sp-reef");
     assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-cd01", "ar-df01", "ar-ln01"], "the link's desk is in reef now");
     globalThis.__agents = [];

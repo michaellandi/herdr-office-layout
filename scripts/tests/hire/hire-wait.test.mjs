@@ -65,3 +65,16 @@ test("hire-wait: a helper that already exited gets a note in its thread, named b
   assert.equal(notes.length, 1);
   assert.match(notes[0].text, /t100/, "no OFFICE_HIRE_NAME: the note names the address");
 });
+
+test("hire-wait: an answer from hc that is not JSON counts as the helper gone: nothing typed, one note", async (t) => {
+  const w = world({ status: "idle" });
+  t.after(w.cleanup);
+  // hc whose `get` prints something else (a core mid-restart, a wrong hc on PATH).
+  const odd = `${w.dir}/hc-odd`;
+  script(odd, `if [ "$1" = get ]; then echo "hc: starting"; exit 0; fi\nexec "${process.execPath}" "${FAKE_HC}" "$@"`);
+  const thread = { id: "th-hirewait2", topic: "ada's team", from: "t1", members: ["t1", "t100"], created: 1000, messages: [] };
+  writeFileSync(`${w.dir}/docs.json`, JSON.stringify({ "office.thread.th-hirewait2": { value: thread, version: 1 } }));
+  assert.equal(await w.run({ HC_BIN: odd, OFFICE_HIRE_TASK: "x\n", OFFICE_HIRE_THREAD: "th-hirewait2", OFFICE_HIRE_FROM: "t1", OFFICE_HIRE_NAME: "rev-a" }).done, 0);
+  assert.deepEqual(w.sent(), [], "nothing is typed");
+  assert.equal(w.docs()["office.thread.th-hirewait2"].value.messages.filter((m) => m.kind === "note").length, 1);
+});

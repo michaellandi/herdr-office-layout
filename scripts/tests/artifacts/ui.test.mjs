@@ -257,3 +257,73 @@ describe("markdown with tables", () => {
     assert.deepEqual(U.splitTables("a | b\nnot a rule\n").map((s) => s.t), ["md"]);
   });
 });
+
+describe("the Type, Desk and Space filters", () => {
+  const E = [
+    entry({ id: "ar-a", kind: "markdown", by: "t1", name: "Ada", root: "t1", space: "sp-h", updated: 3 }),
+    entry({ id: "ar-b", kind: "image", by: "t2", name: "Kit", root: "t1", space: "sp-h", updated: 2 }),
+    entry({ id: "ar-c", kind: "diff", by: "t5", name: "Bo", root: "t5", updated: 1 }),
+    entry({ id: "ar-d", kind: "link", by: "t1", root: "t1", space: "sp-x", machine: "studio", updated: 4 }),
+  ];
+  const ctx = { spaceOf: (k) => (k === "t5" ? "sp-r" : null), spaceName: (id) => ({ "sp-h": "harbor", "sp-r": "reef" })[id] || null };
+
+  test("kept per window, cleaned: the panel and the pop-out each their own; only a filter change is kept", () => {
+    assert.equal(U.filtersKey(false), "office.artifactsFilters.panel");
+    assert.equal(U.filtersKey(true), "office.artifactsFilters.window");
+    assert.deepEqual(U.keptFilters({ type: "docs" }, { type: "docs", desk: null, author: null, space: "sp-h", pages: 3 }), { type: "docs", desk: null, author: null, space: "sp-h" });
+    assert.equal(U.keptFilters({ pages: 2 }, {}), null);
+    assert.equal(U.keptFilters(null, {}), null);
+    assert.deepEqual(U.cleanFilters({ type: "nonsense", desk: 5, author: "x".repeat(200), space: "" }), { type: "all", desk: null, author: null, space: null });
+    assert.deepEqual(U.cleanFilters(null), { type: "all", desk: null, author: null, space: null });
+    assert.equal(U.filtersOn(U.NO_FILTERS), false);
+    assert.equal(U.filtersOn({ ...U.NO_FILTERS, author: "t2" }), true);
+  });
+
+  test("an artifact from another machine is keyed as this floor names it", () => {
+    assert.deepEqual([U.deskKeyOf(E[3]), U.authorKeyOf(E[3]), U.spaceIdOf(E[3])], ["studio/t1", "studio/t1", "studio/sp-x"]);
+    assert.equal(U.spaceIdOf(E[2], ctx), "sp-r", "no space recorded: where its desk is now");
+    assert.equal(U.spaceIdOf(E[2], {}), U.NO_SPACE);
+    assert.equal(U.deskKeyOf(entry({ by: "t9", root: null })), "t9", "no desk recorded: its own");
+  });
+
+  test("the labels say what is picked", () => {
+    const ch = U.filterChoices(E, {}, ctx);
+    assert.equal(U.filterLabel("type", { type: "images" }, ch), "Type: Images");
+    assert.equal(U.filterLabel("desk", { desk: "t1" }, ch), "Desk: Ada");
+    assert.equal(U.filterLabel("desk", { author: "t2" }, ch), "Desk: Ada › Kit");
+    assert.equal(U.filterLabel("desk", { author: "t99" }, ch), "Desk: t99");
+    assert.equal(U.filterLabel("space", { space: "sp-r" }, ch), "Space: reef");
+    assert.equal(U.filterLabel("space", {}, ch), "Space: All");
+    assert.equal(U.filterLabel("type", { type: "all" }, ch), "Type: All");
+  });
+
+  test("a set key shows only its value, cut short, and the whole label as its tip, so the bar stays one row", () => {
+    const ch = U.filterChoices(E, {}, ctx);
+    assert.deepEqual(U.filterKey("type", { type: "all" }, ch), { label: "Type: All", tip: "Show artifacts by type" });
+    assert.deepEqual(U.filterKey("desk", {}, ch), { label: "Desk: All", tip: "Show artifacts by desk" });
+    assert.deepEqual(U.filterKey("space", {}, ch), { label: "Space: All", tip: "Show artifacts by space" });
+    assert.deepEqual(U.filterKey("type", { type: "images" }, ch), { label: "Images", tip: "Type: Images" });
+    assert.deepEqual(U.filterKey("desk", { author: "t2" }, ch), { label: "Kit", tip: "Desk: Ada › Kit" }, "a helper without its desk");
+    assert.deepEqual(U.filterKey("space", { space: "sp-r" }, ch), { label: "reef", tip: "Space: reef" });
+    const long = U.filterKey("desk", { desk: "a-very-long-desk-name" }, ch);
+    assert.equal(long.tip, "Desk: a-very-long-desk-name");
+    assert.ok(long.label.length <= U.KEY_CHARS && long.label.startsWith("a-very"), long.label);
+  });
+
+  test("a picked choice with nothing under the others stays listed with 0; names come from the floor when it has one", () => {
+    const ch = U.filterChoices(E, { type: "images", desk: "t5", space: "sp-x" }, { ...ctx, deskName: (k) => (k === "t5" ? "Bo at the floor" : null) });
+    assert.ok(ch.type.some((t) => t.id === "images" && t.count === 0));
+    assert.ok(ch.desk.some((d) => d.key === "t5" && d.count === 0 && d.name === "Bo at the floor"));
+    assert.ok(ch.space.some((s) => s.id === "sp-x" && s.count === 0));
+    const helper = U.filterChoices(E, { author: "t77" }, ctx);
+    assert.ok(helper.desk.some((d) => d.helpers.some((h) => h.key === "t77" && h.count === 0)));
+    // A helper with artifacts, none under the other two: still its own name, under its desk's.
+    const kit = U.filterChoices(E, { type: "diffs", author: "t2" }, ctx);
+    assert.ok(kit.desk.some((d) => d.name === "Ada" && d.helpers.some((h) => h.key === "t2" && h.name === "Kit" && h.count === 0)));
+    assert.deepEqual(U.filterKey("desk", { type: "diffs", author: "t2" }, kit), { label: "Kit", tip: "Desk: Ada › Kit" });
+    const bo = U.filterChoices(E, { type: "images", desk: "t5" }, ctx);
+    assert.ok(bo.desk.some((d) => d.key === "t5" && d.name === "Bo" && d.count === 0), "a desk by its saved name");
+    assert.deepEqual(U.listRows(E, { type: "docs", space: "sp-h" }, ctx).map((e) => e.id), ["ar-a"]);
+    assert.deepEqual(U.listRows(E, { kind: "diffs" }, ctx).map((e) => e.id), ["ar-c"], "the old name, kind, still works");
+  });
+});

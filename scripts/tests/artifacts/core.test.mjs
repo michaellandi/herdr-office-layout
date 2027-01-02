@@ -23,6 +23,19 @@ after(async () => { for (const c of cores) await c.cleanup(); });
 const fails = (fn, code, re) => assert.throws(fn, (e) => { assert.equal(e.code, code, `${e.code}: ${e.message}`); if (re) assert.match(e.message, re); return true; });
 
 describe("put: a new artifact", () => {
+  test("records its desk's space (a helper's too), in the document and the index", () => {
+    const art = fresh();
+    const a = C.put("t1", { title: "From the desk", text: "x" });
+    assert.equal(art.doc(a.id).space, "harbor");
+    useArt(art, "t2");
+    const b = C.put("t2", { title: "From its helper", text: "y" });
+    assert.equal(art.doc(b.id).space, "harbor", "the desk's, not the helper's (which has none)");
+    assert.deepEqual(art.index().filter((e) => [a.id, b.id].includes(e.id)).map((e) => e.space), ["harbor", "harbor"]);
+    useArt(art, "t10");
+    const c = C.put("t10", { title: "From no desk", text: "z" });
+    assert.equal(art.doc(c.id).space, undefined, "no space known: none recorded");
+  });
+
   test("text becomes a version file and two documents, and nothing else", () => {
     const art = fresh();
     const r = C.put("t1", { title: "Limits page", text: "# Rate limits\n600 a minute\n", kind: "markdown" });

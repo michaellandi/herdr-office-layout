@@ -280,8 +280,8 @@ describe("writes", () => {
     assert.deepEqual(C.loadThread(t.id), t);
   });
 
-  test("createThread twice in the same second with the same random part", { todo: "bug: createThread writes version 0 and does not retry, so an id collision (same second, 1 in 1296) fails with a bare 'conflict' error" }, () => {
-    use(core());
+  test("createThread twice in the same second with the same random part: the second gets a fresh id", () => {
+    const c = use(core());
     const now = Date.now;
     const rand = Math.random;
     Date.now = () => 1_700_000_000_000;
@@ -290,10 +290,28 @@ describe("writes", () => {
       const a = C.createThread({ topic: "one", from: "t1" });
       const b = C.createThread({ topic: "two", from: "t1" });
       assert.notEqual(a.id, b.id);
+      assert.match(b.id, /^th-[0-9a-z]+$/);
+      assert.equal(b.id.length, a.id.length, "the same shape");
+      assert.deepEqual(c.index(), [a.id, b.id], "both listed");
+      assert.equal(c.thread(a.id).topic, "one", "the first is untouched");
+      assert.equal(c.thread(b.id).topic, "two");
     } finally {
       Date.now = now;
       Math.random = rand;
     }
+  });
+
+  test("createThread tries five ids on a clash, then says so and creates nothing", () => {
+    const c = core();
+    use(c, "", "conflict:4");
+    const t = C.createThread({ topic: "fifth try", from: "t1" });
+    assert.equal(c.thread(t.id).topic, "fifth try");
+    assert.deepEqual(c.index(), [t.id]);
+    // A fresh core, so the wrapper's count of conflicts starts again.
+    const d = core();
+    use(d, "", "conflict:5");
+    assert.throws(() => C.createThread({ topic: "never", from: "t1" }), (e) => e.code === "id_taken" && /could not find a free thread id after 5 tries/.test(e.message));
+    assert.deepEqual(d.index(), [], "nothing listed");
   });
 
   test("postMessage: an unknown thread is an error unless create brings it back", () => {

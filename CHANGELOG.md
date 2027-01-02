@@ -8,6 +8,15 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 - **Resize stacked rooms.** With rooms in more than one row (three or more spaces, or two on a narrow floor), the gap between two rows is a drag grip whenever the floor has height to spare, like the edge between rooms side by side: drag it to make a row taller, and the rows on the other side give height, nearest first, never less than their own desks. A double-click puts the rows back to their own heights. Heights are remembered by the row's spaces.
 
+### Changed
+
+- **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, on one row, that combine, show counts, hide empty choices and have a × key to clear them. Code is its own type, no longer under Docs. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.
+- **Hire has no Tab field.** It set a tab's name once, on hire, and nothing could change it afterwards; labels do that job. The new tab takes Herdr's own name (its number in the space), as it did when the field was left empty. Re-hire still names the new tab like the old one. The Hire window is one row shorter.
+
+### Fixed
+
+- **Two threads started in the same second could clash.** A new thread's id is the time in seconds and a random part; when two threads got the same one, the second failed with a bare "conflict". It now tries a fresh id (up to five, then a clear error), and the random part is three characters instead of two, so a clash is 36 times rarer.
+
 ## 1.8.0
 
 A short tour, a Light look that reads, a desk's card that stays open while you work elsewhere, an install that finds `herdr-app` off PATH, and more lounge chats.

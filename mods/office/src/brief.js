@@ -6,7 +6,7 @@
 // agent's PATH. Hire sends it once, when the agent starts, and never on a
 // resume (a resumed agent is not hired again).
 
-import { THREADS_STEERING, HELPERS_STEERING, MCP_STEERING, MCP_LABEL, THREAD_LABEL, reportThreadLine, fillSay } from "./steering.js";
+import { THREADS_STEERING, ARTIFACTS_STEERING, HELPERS_STEERING, MCP_STEERING, MCP_LABEL, THREAD_LABEL, reportThreadLine, fillSay } from "./steering.js";
 
 export const THREADS_BRIEF = THREADS_STEERING;
 
@@ -22,7 +22,7 @@ export const BRIEF_INTRO = "From the Herdr office layout the person is running, 
 export function briefText(say, { mcp = false, thread = "" } = {}) {
   const fill = (line) => fillSay(line, say);
   const named = reportThreadLine(thread ? { [THREAD_LABEL]: thread } : {});
-  const threads = [...THREADS_BRIEF.map(fill), ...(named ? [named] : []), ...(mcp ? [MCP_STEERING] : [])];
+  const threads = [...THREADS_BRIEF.map(fill), ...ARTIFACTS_STEERING.map(fill), ...(named ? [named] : []), ...(mcp ? [MCP_STEERING] : [])];
   const body = [BRIEF_INTRO, "", ...threads, "", ...HELPERS_BRIEF.map(fill)].join("\n");
   return `<hc from="office">\n${body}\n</hc>`;
 }

@@ -16,7 +16,7 @@ import { dropdownAt, menuHeight, fitSize } from "./src/dropdown.js";
 import { dragRoomEdge, dragRowEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
-import { ART_FOLDER_DOC } from "./src/artifactui.js";
+import { ART_FOLDER_DOC, cleanFilters, filtersKey, keptFilters } from "./src/artifactui.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./src/startpath.js";
 import { workingMembers, workingShown, sizedChunk, capWindow, DRAW_BUDGET, DRAW_MAX, MESSAGE_WINDOW } from "./src/working.js";
 import { CHARS_SHOWN } from "./src/text.js";
@@ -96,9 +96,10 @@ const SETTINGS_TOP = 56;
 // at other window sizes or zooms the menu may sit a little off the button.
 const DEMO_TEAM_AT = { x: 429, up: 34, h: 22 };
 // Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
-// on (Herdr can't resize an open dialog), fitted to the window.
+// on (Herdr can't resize an open dialog), fitted to the window. The New tab's
+// fields are the agent's name and labels (a row is 30 high, 6 apart).
 const HIRE_W = 640;
-const HIRE_H = 640;
+const HIRE_H = 604;
 
 // The app's zoom (settings().zoom), 1 when unknown.
 function appZoom() {
@@ -424,12 +425,10 @@ export default class Office extends View {
     if (this.role === "hire") {
       this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
       this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
-      this.nameInput = InputState.new({ placeholder: "optional: numbered if empty" });
       this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
       // Clicking into another field first means the late refocus below must
       // not pull the keyboard away from it.
       this.hireLabelsInput.on("focus", () => { this.hireMoved = true; });
-      this.nameInput.on("focus", () => { this.hireMoved = true; });
     }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
@@ -460,7 +459,8 @@ export default class Office extends View {
       // The open window is remembered by its overlay id, so a window the person closes (Esc, the close button)
       // clears the mark and the rail key opens the tab again; a resize reopens the window under a new id.
       if (this.popped && this.overlayId) setShared("office.artifactsWindow", this.overlayId);
-      this.art = artState();
+      // The filters as this window left them (the panel and the pop-out keep their own).
+      this.art = { ...artState(), ...cleanFilters(shared(filtersKey(this.popped))) };
       // The window's size (resize handles, startSizing) and the person's last pick.
       const savedArt = shared("office.artifactsSize");
       this.winSize = clampArtifacts(savedArt?.w, savedArt?.h);
@@ -2515,11 +2515,6 @@ export default class Office extends View {
     if (id) closeOverlay(id);
   }
 
-  hireName() {
-    const raw = this.nameInput ? String(this.nameInput.value() || "") : "";
-    return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60);
-  }
-
   hireAgentName() {
     const raw = this.agentNameInput ? String(this.agentNameInput.value() || "") : "";
     return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
@@ -4245,8 +4240,6 @@ export default class Office extends View {
   pickTerminal() {
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
     const args = { focus: true };
-    const name = this.hireName();
-    if (name) args.name = name;
     if (space?.id) args.space = space.id;
     this.hire(withStartFolder(args, space, shared(START_DOC)), space);
     this.closeHire();
@@ -4264,8 +4257,6 @@ export default class Office extends View {
     const install = machine && !demoOn() ? this.remoteInstall(machine) : null;
     const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
     const args = { argv: plan.argv, focus: true };
-    const name = this.hireName();
-    if (name) args.name = name;
     if (space?.id) args.space = space.id;
     if (plan.folder) args.folder = plan.folder;
     this.hire(args, space, !plan.gets);
@@ -5187,6 +5178,9 @@ export default class Office extends View {
   // cx (the 250 ms timer would also catch it, a beat later).
   artSet(patch, cx = null) {
     this.art = { ...this.art, ...patch };
+    // Type, Desk and Space are kept per window, so a reopened one comes back as it was.
+    const kept = this.role === "artifacts" ? keptFilters(patch, this.art) : null;
+    if (kept) setShared(filtersKey(this.popped), kept);
     if (cx && typeof cx.notify === "function") cx.notify();
   }
 

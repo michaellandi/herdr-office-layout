@@ -3307,7 +3307,6 @@ export function drawHire(view) {
     .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
       .child(div().pl(92).child(((typed) => labelHint(typed.bad,
         new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
-    .when(!!view.nameInput, (el) => el.child(row("Tab", view.nameInput, "hire-name")))
     .child(div().pt(4).child(field("Open with")))
     .when(!!nodeWarn, (el) => el.child(div().id("hire-node-warning").px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))

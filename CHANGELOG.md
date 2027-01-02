@@ -6,7 +6,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ### Changed
 
-- **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, that combine, show counts, hide empty choices and have a **clear**. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.
+- **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, on one row, that combine, show counts, hide empty choices and have a × key to clear them. Code is its own type, no longer under Docs. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.
 
 ## 1.8.0
 

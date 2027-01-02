@@ -297,6 +297,19 @@ describe("the Type, Desk and Space filters", () => {
     assert.equal(U.filterLabel("type", { type: "all" }, ch), "Type: All");
   });
 
+  test("a set key shows only its value, cut short, and the whole label as its tip, so the bar stays one row", () => {
+    const ch = U.filterChoices(E, {}, ctx);
+    assert.deepEqual(U.filterKey("type", { type: "all" }, ch), { label: "Type: All", tip: "Show artifacts by type" });
+    assert.deepEqual(U.filterKey("desk", {}, ch), { label: "Desk: All", tip: "Show artifacts by desk" });
+    assert.deepEqual(U.filterKey("space", {}, ch), { label: "Space: All", tip: "Show artifacts by space" });
+    assert.deepEqual(U.filterKey("type", { type: "images" }, ch), { label: "Images", tip: "Type: Images" });
+    assert.deepEqual(U.filterKey("desk", { author: "t2" }, ch), { label: "Kit", tip: "Desk: Ada › Kit" }, "a helper without its desk");
+    assert.deepEqual(U.filterKey("space", { space: "sp-r" }, ch), { label: "reef", tip: "Space: reef" });
+    const long = U.filterKey("desk", { desk: "a-very-long-desk-name" }, ch);
+    assert.equal(long.tip, "Desk: a-very-long-desk-name");
+    assert.ok(long.label.length <= U.KEY_CHARS && long.label.startsWith("a-very"), long.label);
+  });
+
   test("a picked choice with nothing under the others stays listed with 0; names come from the floor when it has one", () => {
     const ch = U.filterChoices(E, { type: "images", desk: "t5", space: "sp-x" }, { ...ctx, deskName: (k) => (k === "t5" ? "Bo at the floor" : null) });
     assert.ok(ch.type.some((t) => t.id === "images" && t.count === 0));

@@ -83,13 +83,17 @@ describe("three dropdowns: Type, Desk and Space", () => {
     assert.equal(rowIds(root).length, 8);
   });
 
-  test("Type keeps the kinds (Docs takes markdown, text, code and pages), with counts", () => {
+  test("Type keeps the kinds (Docs takes markdown, text and pages; Code is its own), with counts", () => {
     const view = makeView();
-    assert.deepEqual(choices(view, "type"), [["art-type-all", "8"], ["art-type-docs", "4"], ["art-type-images", "1"], ["art-type-diffs", "1"], ["art-type-links", "1"], ["art-type-files", "1"]]);
+    assert.deepEqual(choices(view, "type"), [["art-type-all", "8"], ["art-type-docs", "3"], ["art-type-code", "1"], ["art-type-images", "1"], ["art-type-diffs", "1"], ["art-type-links", "1"], ["art-type-files", "1"]]);
     pick(view, "type", "art-type-docs");
-    assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-cd01", "ar-md01", "ar-pg01", "ar-tx01"]);
+    assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-md01", "ar-pg01", "ar-tx01"]);
     assert.equal(view.art.menu, null, "a pick closes the list");
-    assert.ok(texts(V.drawArtifacts(view)).includes("Type: Docs ▾"));
+    const key = nodeById(V.drawArtifacts(view), "art-filter-type");
+    assert.ok(texts({ __node: key }).includes("Docs ▾"), "a set key shows its value");
+    assert.ok(key.calls.some((c) => c.m === "tooltip" && c.a[0] === "Type: Docs"), "and the whole label as its tip");
+    pick(view, "type", "art-type-code");
+    assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-cd01"]);
   });
 
   test("Desk lists the desks that put one, their helpers under them; a desk takes its helpers' too", () => {
@@ -102,7 +106,7 @@ describe("three dropdowns: Type, Desk and Space", () => {
     assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-im01", "ar-md01", "ar-pg01", "ar-tx01"], "Ada's and Kit's, not the other machine's t1");
     pick(view, "desk", "art-author-t2");
     assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-im01", "ar-tx01"], "only Kit's");
-    assert.ok(texts(V.drawArtifacts(view)).some((s) => /^Desk: .* › Kit ▾$/.test(s)));
+    assert.ok(texts(V.drawArtifacts(view)).includes("Kit ▾"), "a helper's key shows the helper");
   });
 
   test("a desk on another machine goes by that machine's floor name for it, else the name it was saved with", () => {
@@ -158,11 +162,13 @@ describe("three dropdowns: Type, Desk and Space", () => {
     assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-im01"]);
   });
 
-  test("clear appears when any is set and puts all three back to All", () => {
+  test("the × key appears when any is set and puts all three back to All", () => {
     const view = makeView();
     pick(view, "type", "art-type-docs");
     pick(view, "space", "art-space-sp-harbor");
-    assert.ok(nodeById(V.drawArtifacts(view), "art-filters-clear"));
+    const clear = nodeById(V.drawArtifacts(view), "art-filters-clear");
+    assert.ok(clear && texts({ __node: clear }).includes("×"), "a small × key");
+    assert.ok(clear.calls.some((c) => c.m === "tooltip" && c.a[0] === "Clear filters"));
     click(view, "art-filters-clear");
     assert.deepEqual([view.art.type, view.art.desk, view.art.author, view.art.space], ["all", null, null, null]);
     assert.equal(rowIds(V.drawArtifacts(view)).length, 8);

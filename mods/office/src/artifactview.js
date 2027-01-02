@@ -13,7 +13,7 @@ import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
 import { deleteChoices, choiceLabel } from "./artifactdelete.js";
-import { listRows, pageRows, filterChoices, filterLabel, filtersOn, NO_FILTERS, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, closeTip, isPage, viewKind } from "./artifactui.js";
+import { listRows, pageRows, filterChoices, filterKey, filtersOn, NO_FILTERS, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, closeTip, isPage, viewKind } from "./artifactui.js";
 import { safeHref } from "./pagehtml.js";
 
 const SM = 13;
@@ -121,12 +121,16 @@ function filterBar(view, entries, ctx) {
   const ch = filterChoices(entries, st, ctx);
   const total = (list) => list.reduce((n, x) => n + x.count, 0);
   const set = (patch) => (cx) => view.artSet({ ...patch, menu: null, pages: 1 }, cx);
-  const key = (which, on) => button(`art-filter-${which}`, `${filterLabel(which, st, ch)} ▾`, (cx) => view.artSet({ menu: st.menu === which ? null : which }, cx), { on, tip: `Show artifacts by ${which}` });
-  const row = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap()
+  const key = (which, on) => {
+    const k = filterKey(which, st, ch);
+    return button(`art-filter-${which}`, `${k.label} ▾`, (cx) => view.artSet({ menu: st.menu === which ? null : which }, cx), { on, tip: k.tip });
+  };
+  // One row, never wrapped: a set key shows only its value (filterKey), and clear is a small × key.
+  const row = h_flex().flex_none().px(10).py(6).gap(4).items_center().overflow_hidden()
     .child(key("type", st.type !== "all"))
     .child(key("desk", !!(st.desk || st.author)))
     .child(key("space", !!st.space))
-    .when(filtersOn(st), (el) => el.child(button("art-filters-clear", "clear", set({ ...NO_FILTERS }), { tip: "Show every type, desk and space again" })));
+    .when(filtersOn(st), (el) => el.child(button("art-filters-clear", "×", set({ ...NO_FILTERS }), { tip: "Clear filters" })));
   let list = null;
   if (st.menu === "type") {
     list = ch.type.map((t) => choiceRow(`art-type-${t.id}`, t.label, t.count, st.type === t.id, set({ type: t.id })));

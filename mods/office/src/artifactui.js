@@ -6,11 +6,13 @@
 // main.js. docs/plans/artifacts.md is the design.
 
 import { KINDS, fmtBytes, hostOf, liveEntries, unseenCount } from "./artifacts.js";
+import { truncate } from "./text.js";
 
 // The Type filter's choices. A type is a group of kinds.
 export const FILTERS = [
   { id: "all", label: "All", kinds: [...KINDS, "page"] },
-  { id: "docs", label: "Docs", kinds: ["markdown", "text", "code", "page"] },
+  { id: "docs", label: "Docs", kinds: ["markdown", "text", "page"] },
+  { id: "code", label: "Code", kinds: ["code"] },
   { id: "images", label: "Images", kinds: ["image"] },
   { id: "diffs", label: "Diffs", kinds: ["diff"] },
   { id: "links", label: "Links", kinds: ["link"] },
@@ -129,6 +131,19 @@ export function filterLabel(which, f, choices) {
     return `Desk: ${f.desk ? (choices.desk.find((d) => d.key === f.desk) || { name: f.desk }).name : "All"}`;
   }
   return `Space: ${f.space ? (choices.space.find((x) => x.id === f.space) || { name: f.space }).name : "All"}`;
+}
+
+// What a filter's key shows: "Type: All" while it is not set, else only the
+// picked value (a helper without its desk), cut to KEY_CHARS, so the three keys
+// and the clear key stay on one row at the docked width in every look. The
+// tooltip has the whole of it.
+export const KEY_CHARS = 10;
+export function filterKey(which, f, choices) {
+  const full = filterLabel(which, f, choices);
+  const set = which === "type" ? f.type !== "all" : which === "desk" ? !!(f.desk || f.author) : !!f.space;
+  if (!set) return { label: full, tip: `Show artifacts by ${which}` };
+  const value = full.slice(full.indexOf(": ") + 2);
+  return { label: truncate(value.includes(" › ") ? value.slice(value.lastIndexOf(" › ") + 3) : value, KEY_CHARS), tip: full };
 }
 
 // `pages` pages of PAGE rows, and how many are still hidden.

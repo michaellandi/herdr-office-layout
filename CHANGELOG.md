@@ -4,6 +4,10 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+### New
+
+- **Resize stacked rooms.** With rooms in more than one row (three or more spaces, or two on a narrow floor), the gap between two rows is a drag grip whenever the floor has height to spare, like the edge between rooms side by side: drag it to make a row taller, and the rows on the other side give height, nearest first, never less than their own desks. A double-click puts the rows back to their own heights. Heights are remembered by the row's spaces.
+
 ### Changed
 
 - **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, on one row, that combine, show counts, hide empty choices and have a × key to clear them. Code is its own type, no longer under Docs. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.

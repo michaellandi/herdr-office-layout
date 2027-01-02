@@ -9,26 +9,29 @@
 //   - the next move that no longer reports the left button held (the release
 //     happened somewhere no event reached us).
 //
-// state: null, or { kind: "lounge" | "room", x, ...what the kind needs, moved }.
-// x is the window x of the press; only the difference matters.
+// state: null, or { kind: "lounge" | "room" | "row", x, ...what the kind needs, moved }.
+// x is the window x of the press (its y for a row edge, which moves up and
+// down); only the difference matters.
 
-// A press on an edge. `edge` is { kind: "lounge", w } or
-// { kind: "room", row, i }. A double-click on a room edge resets its row
-// instead of starting a drag.
+// A press on an edge. `edge` is { kind: "lounge", w }, { kind: "room", row, i }
+// or { kind: "row", rows, r } (the edge under row r). A double-click on a room
+// or row edge resets those sizes instead of starting a drag.
+const KINDS = ["lounge", "room", "row"];
+const along = (kind, e) => (kind === "row" ? e?.position?.y : e?.position?.x);
 export function pressEdge(edge, e) {
-  if (!edge || (edge.kind !== "lounge" && edge.kind !== "room")) return { state: null, reset: false };
-  if (edge.kind === "room" && (e?.click_count || 1) >= 2) return { state: null, reset: true };
-  const x = Number.isFinite(e?.position?.x) ? e.position.x : 0;
-  return { state: { ...edge, x, moved: false }, reset: false };
+  if (!edge || !KINDS.includes(edge.kind)) return { state: null, reset: false };
+  if (edge.kind !== "lounge" && (e?.click_count || 1) >= 2) return { state: null, reset: true };
+  const at = along(edge.kind, e);
+  return { state: { ...edge, x: Number.isFinite(at) ? at : 0, moved: false }, reset: false };
 }
 
 // A pointer move anywhere in the window. Returns the new state, the distance
-// from the press in window pixels (null when nothing should change) and
-// whether the drag ended because the button is no longer held.
+// from the press in window pixels (null when nothing should change; down for
+// a row edge) and whether the drag ended because the button is no longer held.
 export function moveEdge(state, e) {
   if (!state) return { state: null, dx: null, ended: false };
   if (e?.pressed_button !== "left") return { state: null, dx: null, ended: true, moved: state.moved };
-  const x = e?.position?.x;
+  const x = along(state.kind, e);
   if (!Number.isFinite(x)) return { state, dx: null, ended: false };
   const dx = x - state.x;
   return { state: dx !== 0 && !state.moved ? { ...state, moved: true } : state, dx, ended: false };

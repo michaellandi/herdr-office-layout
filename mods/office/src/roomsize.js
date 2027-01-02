@@ -51,6 +51,33 @@ export function dragRoomEdge(widths, i, dx, minW) {
   return out;
 }
 
+// Drag the edge under row r of a stack by dy (down is positive). Stacked rows
+// keep their spare height in the bottom row by default, so the neighbours alone
+// often have nothing to trade: the rows push instead. Down, row r grows and the
+// rows below give, nearest first, each only what it has above its own minimum.
+// Up, row r+1 grows and the rows above give the same way. The total never
+// changes and no row goes under its minimum.
+export function dragRowEdge(heights, r, dy, minH) {
+  const n = heights.length;
+  if (r < 0 || r >= n - 1 || !Number.isFinite(dy) || dy === 0) return heights.slice();
+  const minOf = (k) => (Array.isArray(minH) ? minH[k] : minH);
+  const out = heights.slice();
+  const down = dy > 0;
+  // Who gives: the rows on the far side of the edge, nearest first.
+  const givers = down ? Array.from({ length: n - r - 1 }, (_, k) => r + 1 + k) : Array.from({ length: r + 1 }, (_, k) => r - k);
+  let want = Math.round(Math.abs(dy));
+  let got = 0;
+  for (const k of givers) {
+    if (want <= 0) break;
+    const take = Math.max(0, Math.min(want, out[k] - minOf(k)));
+    out[k] -= take;
+    want -= take;
+    got += take;
+  }
+  out[down ? r : r + 1] += got;
+  return out;
+}
+
 // The fractions to remember for a row, by space id.
 export function sharesOf(ids, widths) {
   const total = widths.reduce((a, b) => a + b, 0) || 1;

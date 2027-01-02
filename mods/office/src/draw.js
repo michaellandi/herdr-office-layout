@@ -2981,7 +2981,7 @@ const VIEWSCREEN_RATIO = 5.5;
 // status, by room). Not the time, so wandering does not search again.
 function scaleKey(view, model) {
   const rooms = (model.groups || []).map((g) => `${g.id}:${(g.people || []).map((p) => `${p.address}/${p.status}/${(p.helpers || []).length}`).join(",")}`).join("|");
-  return [view.width, view.height, arrangement(), arcDepthNow(), hasArt("viewscreen") ? 1 : 0, view.themeId(), JSON.stringify(view.roomShares || {}), view.loungeW ?? "", view.loungeSeats ? view.loungeSeats.size : 0, rooms].join("~");
+  return [view.width, view.height, arrangement(), arcDepthNow(), hasArt("viewscreen") ? 1 : 0, view.themeId(), JSON.stringify(view.roomShares || {}), JSON.stringify(view.rowShares || {}), view.loungeW ?? "", view.loungeSeats ? view.loungeSeats.size : 0, rooms].join("~");
 }
 
 export function drawFloor(model, view) {
@@ -2989,7 +2989,7 @@ export function drawFloor(model, view) {
   // normal size K, unless the pane is too short for the office: then the
   // floor shrinks (down to MIN_K) until it fits, and grows back when there
   // is room. Twice, because a smaller scale fits more desks per row.
-  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, roomShares: view.roomShares, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
+  const lay = (k) => layoutFloor({ width: view.width / k, height: view.height / k, groups: model.groups, arrange: arrangement(), arcDepth: arcDepthNow(), topPad: hasArt("viewscreen") && arrangement() !== "bridge" ? VIEWSCREEN_PAD : 0, roomShares: view.roomShares, rowShares: view.rowShares, loungeW: view.loungeW, loungeSeats: view.loungeSeats, wander: { now: Date.now(), asleep: (address) => activityOf(address) === "nap" } });
   // The largest scale that fits: a smaller scale can fit more desks per row
   // and need fewer rows, so "shrink by the overflow" overshoots. A short
   // binary search over [MIN_K, K] finds the biggest one that fits.
@@ -3222,6 +3222,16 @@ export function drawFloor(model, view) {
       .hover((s2) => s2.bg(alpha(C.line, "88")))
       .on_mouse_down("left", (e, cx) => view.startRoomDrag(e, edge, cx))
       .child(div().w(2).h_full().rounded(1).bg(view.drag?.kind === "room" && view.drag.row.ids.join("|") === edge.row.ids.join("|") ? "#e0a15a" : alpha(C.line, "66"))));
+  }
+  // The edges between stacked rows, the same kind of grip lying down: the row
+  // above and the one below trade height, never below their own desks, and a
+  // double-click puts the rows back to their default heights.
+  for (const edge of scene.rowEdges || []) {
+    world.child(div().id(`row-grip-${safeId(edge.key)}`).absolute().left(edge.x).top(edge.y).w(edge.w).h(edge.h)
+      .flex().flex_col().justify_center().cursor_row_resize()
+      .hover((s2) => s2.bg(alpha(C.line, "88")))
+      .on_mouse_down("left", (e, cx) => view.startRowDrag(e, edge, cx))
+      .child(div().h(2).w_full().rounded(1).bg(view.drag?.kind === "row" && view.drag.r === edge.r ? "#e0a15a" : alpha(C.line, "66"))));
   }
   if (!model.all.length) {
     world.child(div().absolute().left(scene.lounge.w + 48).top(80).text_size(14).text_color(C.soft).child("No agents yet. Team ▾ below, then + Hire, starts one."));

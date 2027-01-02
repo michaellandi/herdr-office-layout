@@ -2397,7 +2397,7 @@ function helperRows(helpers, view, byParent = null, ownerName = "") {
     }
   }
   return v_flex().gap(2).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`${ownerName ? `helpers of ${truncate(ownerName, 16)}` : "helpers"} · ${helpers.length}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
+    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(`${ownerName ? `helpers of ${truncate(ownerName, 16)}` : "helpers"}${total > helpers.length ? ` (+${total - helpers.length} below)` : ""}`))
     .children(rows);
 }
 
@@ -2673,6 +2673,17 @@ export function cardOverlay(model, view, top = 12) {
   return body ? cardFrame(view, body, top) : null;
 }
 
+// "WORKING" as the header says it: "Working".
+const statusWord = (label) => (label ? label.charAt(0) + label.slice(1).toLowerCase() : "");
+
+// The card header's pencil: Rename and the looks, folded away until asked.
+function cardEditKey(view, address, editing, id) {
+  return skinKey(div().id(`card-edit-key-${id}`).tooltip(editing ? "Done" : "Rename or change look").on_click((_e, cx) => { cx.stop_propagation(); view.toggleCardEdit(address, cx); }), { under: C.card, on: editing, h: 18, px: 4 },
+    (sk) => [svg("mods/office/assets/icons/pencil.svg").size(11).text_color(sk.ink)],
+    (el) => el.px(4).h(18).flex().items_center().rounded(4).cursor_pointer().bg(editing ? C.pick : "#00000000").hover((x) => x.bg(C.hover))
+      .child(svg("mods/office/assets/icons/pencil.svg").size(11).text_color(editing ? C.ink : C.dim)));
+}
+
 function detailCard(model, view) {
   const person = model.selected;
   if (!person) return null;
@@ -2684,29 +2695,37 @@ function detailCard(model, view) {
   const tools = person.machine && !demoOn() ? cardToolsLine(person.machine, (shared(REMOTES_DOC) || {})[person.machine]) : null;
   // It stays open while you work elsewhere (cardFrame); pressing another
   // person switches it to them (focusAgent).
+  const editing = view.cardEdit === person.address;
+  const dirt = dirtWords(person.dirt);
+  const head = headWords(person.head);
+  // The header says who, what and for how long (the name, program, status,
+  // and the shift clock while one runs); the rows below are only what is set
+  // or can be changed. The pencil opens Rename and the looks.
   return cardShell()
     .child(h_flex().items_center().gap(8)
       .child(image(art(`${person.cast}-${person.status === "blocked" ? "hand" : person.status === "idle" || person.status === "unsure" ? "doze" : "sit"}`)).w(36).h(42))
-      .child(v_flex().flex_1().gap(1)
-        .child(div().text_size(ts("md")).font_weight(800).text_color(C.ink).child(`${truncate(person.name, 20)}  ${person.programName}`))
-        .child(div().text_size(ts("xs")).font_weight(700).text_color(st.fg).child(st.label)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(h_flex().gap(6).items_center()
+          .child(div().flex_shrink(1).min_w(0).truncate().text_size(ts("md")).font_weight(800).text_color(C.ink).child(truncate(person.name, 20)))
+          .child(div().flex_shrink(1).min_w(0).truncate().text_size(ts("sm")).text_color(C.dim).child([person.programName, person.model].filter(Boolean).join(" · ")))
+          .child(cardEditKey(view, person.address, editing, id)))
+        .child(h_flex().gap(6).items_center().min_w(0).overflow_hidden()
+          .child(div().size(7).flex_none().rounded(4).bg(st.fg))
+          .child(div().flex_none().text_size(ts("xs")).font_weight(700).text_color(st.fg).child(statusWord(st.label)))
+          .child(div().flex_none().text_size(ts("xs")).text_color(C.dim).child(`${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
+          .when(!!shift, (el) => el.child(div().id(`card-shift-${id}`).flex_shrink(1).min_w(0).truncate().text_size(ts("xs")).text_color(C.dim).tooltip("Time on shift").child(`· ${formatDuration(shift.onShift)}`)))))
       .child(cardClose(view)))
-    .child(renameRow("name", person.name === person.castName ? person.name : `${person.name} (${person.castName})`, `rename-agent-${id}`,
-      () => view.renameAgent(person.address)))
-    .child(h_flex().gap(8).items_center()
-      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("space"))
-      .child(div().flex_1().text_size(ts("xs")).text_color(C.ink).child(truncate(person.spaceName || "—", 22))))
-    .child(line("status", `${st.label} for ${person.assumed ? "~" : ""}${formatDuration(person.statusMs) || "0s"}`))
-    .when(!!shift, (el) => el.child(line("clock", `${formatDuration(shift.onShift)} on shift`)))
-    .child(labelsRow(person, view, id))
-    .child(lookRow(person, view))
+    .when(editing, (el) => el.child(v_flex().id(`card-edit-${id}`).gap(6).p(6).rounded(6).bg(C.chip)
+      .child(renameRow("name", person.name === person.castName ? person.name : `${person.name} (${person.castName})`, `rename-agent-${id}`,
+        () => view.renameAgent(person.address)))
+      .child(lookRow(person, view))))
     .child(permsBlock(person, model, view, id))
+    .child(labelsRow(person, view, id))
     .when(typeof view.threadsWarningOf === "function", (el) => el.children(threadsLine(view, person, view.threadsWarningOf(person.address), !(tools && tools.bad), model, id)))
     .when(!!tools, (el) => el.child(toolsLine(tools)))
-    .child(line("branch", person.branch || "—"))
-    .child(line("changes", dirtWords(person.dirt) || "not read yet"))
-    .child(line("context", headWords(person.head) || "not read yet"))
-    .when(!!person.model, (el) => el.child(line("model", person.model)))
+    .when(!!person.branch, (el) => el.child(line("branch", person.branch)))
+    .when(!!dirt, (el) => el.child(line("changes", dirt)))
+    .when(!!head, (el) => el.child(line("context", head)))
     .when(person.status === "blocked", (el) => el.child(askBlock(person, model, view, id)))
     .when(view.replyFor === person.address && !!view.replyInput, (el) => el.child(
       v_flex().gap(6).mt(4)
@@ -2806,11 +2825,19 @@ export function budgetText(b) {
   return budgetWords(b);
 }
 
-function budgetLine(b, paused) {
-  const line = div().text_size(ts("xs")).font_weight(b.over.length ? 700 : 500).text_color(b.over.length || b.hire === "off" ? C.bad : C.soft).child(budgetText(b));
-  if (!paused || !b.over.length) return line;
-  return v_flex().gap(2).child(line)
-    .child(div().text_size(ts("xs")).text_color(C.dim).child("Extras are only flagged for now. They can be ended after your next change here."));
+// What is wrong with a desk's helpers, in the card's own terms, or null when
+// nothing is: `p` is what the card's switches show (so the line never
+// contradicts them), `b` the tree's budget (who is running, who is over).
+// Hire Off with helpers still running: "3 helpers running, hire is Off".
+// Over the count: "7 helpers, 1 over the limit".
+export function budgetTrouble(b, p) {
+  if (!b || !p || !(b.used > 0)) return null;
+  const n = (k) => `${k} helper${k === 1 ? "" : "s"}`;
+  if (p.hire === "off") return `${n(b.used)} running, hire is Off`;
+  // The tree's own list of who is over (budget.js: the newest first, over
+  // every level), or at least what the card's count leaves out.
+  const over = Math.max(Array.isArray(b.over) ? b.over.length : 0, b.used - (Number.isInteger(p.max) ? p.max : b.max));
+  return over > 0 ? `${n(b.used)}, ${over} over the limit` : null;
 }
 
 // The card's helper count: click it to type a number (main.js openMax);
@@ -2838,18 +2865,22 @@ function permsBlock(person, model, view, id) {
   const hireWord = { off: "Off", helpers: "Helpers" };
   const talkWord = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
   const budget = typeof view.budgetOf === "function" ? view.budgetOf(person.address) : null;
-  return v_flex().gap(5).mt(4).pt(6).border_t(1).border_color(C.line)
-    .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
+  // The tree's helpers, under the hire switch, only when something is wrong
+  // with them, in the card's own terms (budgetTrouble).
+  const count = budgetTrouble(budget, p);
+  return v_flex().gap(5)
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("hire"))
-      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx), (o) => permTip("hire", o, p, model.enforce)))
+      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx), (o) => permTip("hire", o, p, model.enforce)).flex_none())
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
         .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
         .child(maxCount(view, person.address, p.max, id))
         .child(stop(div().id(`max-up-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.min(maxLimit(), p.max + 1) }, cx); }).child("+"))))))
-    .when(!!budget && (budget.hire !== "off" || budget.used > 0), (el) => el.child(budgetLine(budget, !!view.endPaused)))
+    // Under the switch, lined up with it, once the tree has helpers.
+    .when(!!count, (el) => el.child(div().id(`budget-${id}`).pl(72).text_size(ts("xs")).font_weight(700).text_color(C.bad).child(count)))
+    .when(!!count && !!view.endPaused && p.hire !== "off", (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("Extras are only flagged for now. They can be ended after your next change here.")))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
       .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx), (o) => permTip("talk", o, p, model.enforce))))
@@ -2864,9 +2895,8 @@ function permsBlock(person, model, view, id) {
 // Pick a look: the seven blobs, the current one ringed. Clicking one gives it
 // to this agent; whoever had it gets the next free one.
 function lookRow(person, view) {
-  return h_flex().gap(8).items_center()
-    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("look"))
-    .child(h_flex().flex_1().gap(2).children(CAST.map((cast, i) => {
+  return h_flex().gap(2).items_center()
+    .child(h_flex().flex_1().flex_wrap().gap(2).children(CAST.map((cast, i) => {
       const on = cast.id === person.cast;
       return stop(div().id(`look-${safeId(person.address)}-${cast.id}`).w(24).h(26).rounded(6).cursor_pointer()
         .border(on ? 2 : 1).border_color(on ? C.ink : "#00000000")

@@ -6002,6 +6002,32 @@ export default class Office extends View {
     });
   }
 
+  // The docked column's ⋯ menu: open for one thread id, or closed (null).
+  toggleDockMenu(id, cx) {
+    this.dockMenu = id && this.dockMenu !== id ? id : null;
+    if (!this.dockMenu) this.deleteArmed = null;
+    if (cx) cx.notify();
+  }
+
+  // ⋯ › Mark done: the person closes the thread with a result of done, as
+  // an agent's result would (office-say say ID result --state done).
+  markThreadDone(cx) {
+    const chosen = this.currentThread();
+    if (!chosen) return;
+    const live = shared("office.allowSend") === true;
+    const args = ["say", chosen.id, "result", "Marked done.", "--state", "done", "--from", "you", ...(live ? [] : ["--quiet"])];
+    cx.spawn(async (cx2) => {
+      try {
+        await this.officeSay(args);
+        this.threadNote = "";
+      } catch (e) {
+        this.threadNote = `Failed: ${e.message}`;
+      }
+      this.pollThreads(cx2);
+      cx2.notify();
+    });
+  }
+
   deleteThread(cx) {
     const chosen = this.currentThread();
     if (!chosen) return;

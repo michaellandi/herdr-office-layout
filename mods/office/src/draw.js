@@ -1055,13 +1055,13 @@ function artifactChips(view, m, mid) {
   });
 }
 
-function messageText(view, text, mid) {
+function messageText(view, text, mid, ink = null) {
   const lines = parseLines(text);
   const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
   const fold = foldLines(lines, LINES_SHOWN, CHARS_SHOWN);
   const count = fold.lines;
   const shown = open ? lines : fold.shown;
-  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(l.body));
+  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(ink || C.bubbleInk).child(l.body));
   return v_flex().w_full().gap(1)
     .children(shown.map((l, n) => {
       if (l.kind === "gap") return div().h(8);
@@ -1106,6 +1106,36 @@ function messageBubble(view, m, i, thread) {
       .child(messageText(view, m.text, `m${i}`))
       .children(artifactChips(view, m, `m${i}`))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
+}
+
+// A message in the docked column, flat: no box and no avatar. A dot in the
+// kind's colour, the name, the kind and the time on one line, the text under
+// it, and a rule between messages. The console and CRT frames keep their own
+// rows (already flat); Cyberpunk's neon takes the same shape in its monospace,
+// the name in the speaker's colour.
+function flatRow(view, m, i, thread, last) {
+  if (consoleFrame()) return div().w_full().pb(10).child(consoleRow(view, m, i, thread));
+  if (crt()) return div().w_full().pb(10).child(crtRow(view, m, i, thread));
+  const who = speaker(m.from, savedName(thread, m));
+  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
+  const color = failed ? C.bad
+    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg)
+      : (KIND_COLOR[m.kind] || KIND_COLOR.note)();
+  const kind = m.kind === "result" ? `result · ${m.state || "done"}` : String(m.kind || "note");
+  const n = neon();
+  const name = n
+    ? div().min_w(0).truncate().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(memberColor(thread, m.from)).child(truncate(String(who.plain || who.label), 24).toUpperCase())
+    : div().min_w(0).truncate().text_size(ts("sm")).font_weight(800).text_color(C.ink).child(truncate(who.label, 24));
+  return v_flex().id(`msg-${i}`).w_full().gap(2).py(8)
+    .when(!last, (el) => el.border_b(1).border_color(n ? alpha(bar(0), "33") : C.line))
+    .child(h_flex().w_full().gap(6).items_center()
+      .child(div().flex_none().size(8).rounded(n ? 0 : 4).bg(color))
+      .child(name)
+      .child(div().flex_none().text_size(ts("xs")).text_color(failed ? C.bad : C.dim).when(n, (el) => el.font_family(MONO)).child(`${kind} · ${ago(m.at)}`))
+      .when(m.failed === true, (el) => el.child(div().flex_none().text_size(ts("xs")).font_weight(800).text_color(C.bad).child("not sent"))))
+    .child(div().w_full().pl(14).child(messageText(view, m.text, `m${i}`, C.ink)))
+    .children(artifactChips(view, m, `m${i}`).map((c) => div().pl(14).child(c)))
+    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, k) => div().pl(14).truncate().child(openableUrl(l) ? linkPart(view, String(l).trim(), `m${i}-l${k}`) : div().text_size(ts("xs")).text_color(C.soft).child(l)))));
 }
 
 // Console-style message rows (a theme's threads.frame "console"). Each member keeps
@@ -1569,10 +1599,10 @@ function jumpButton(view, chosen) {
 // button (absolute, so it floats over the list just above the reply box). The
 // list stays a plain flex child of the thread's column: inside another box it
 // grew to its content and stopped scrolling.
-const messagesArea = (view, chosen) => {
+const messagesArea = (view, chosen, flat = false) => {
   const win = view.messageWindow(chosen);
   return [
-    messagesList(view, chosen, win),
+    messagesList(view, chosen, win, flat),
     div().id("thread-jump-anchor").relative().flex_none().w_full().h(0)
       .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen))),
   ];
@@ -1581,15 +1611,15 @@ const messagesArea = (view, chosen) => {
 // `win` is view.messageWindow: messages [start, end) are drawn; `hidden`
 // older ones (read, or still in archive pages, which "Show older" reads) and
 // `newer` ones are not.
-const messagesList = (view, chosen, win) => {
+const messagesList = (view, chosen, win, flat = false) => {
   const { start, end, hidden, newer } = win;
-  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(12).px(7).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(flat ? 8 : 12).px(flat ? 12 : 7).gap(flat ? 0 : 10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(hidden > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(view.olderBusy ? "Loading older messages…" : `Show older (${hidden} hidden)`)))))
     .when(!!chosen.loading && !chosen.messages.length, (el) => el.child(div().id("thread-loading").flex_none().w_full().py(8).text_size(ts("sm")).text_color(C.dim).child("Loading messages…")))
-    .children(chosen.messages.slice(start, end).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
+    .children(chosen.messages.slice(start, end).map((m, k) => div().flex_none().w_full().min_w(0).child(flat ? flatRow(view, m, start + k, chosen, start + k === end - 1) : messageBubble(view, m, start + k, chosen))))
     .when(newer > 0, (el) => el.child(stop(div().id("thread-newer").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showNewer(chosen.id, cx))
@@ -1727,24 +1757,77 @@ export function drawThreadsDocked(view) {
     return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: refreshEl(view), right: [plusButton(view), popout(), close()], body, narrow: true });
   }
   view.followNewest(chosen);
-  const look = threadLook(chosen);
-  const armed = view.deleteArmed === chosen.id;
   const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
-  const topic = threadTitle(view, chosen);
-  const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
-  if (!consoleFrame()) {
+  // One row: back, the title, its state as a dot, ⋯ (rename, pop out, mark
+  // done, delete) and close; the people and age under it. A menu open lists
+  // its rows under the header.
+  const title = dockTitle(view, chosen);
+  const menu = view.dockMenu === chosen.id ? dockMenu(view, chosen) : null;
+  const more = headButton("thread-more", "⋯", "More: rename, pop out, mark done, delete", (cx) => view.toggleDockMenu(chosen.id, cx));
+  if (!consoleFrame() && !neon() && !crt()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).children(refreshEl(view)).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
-      .child(threadMeta(chosen));
-    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
+      .child(h_flex().gap(6).items_center().child(back).child(title).children(refreshEl(view)).child(stateDot(chosen)).child(more).child(close()))
+      .child(dockMeta(chosen))
+      .when(!!menu, (el) => el.child(menu));
+    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen, true)).child(replyBox(view));
   }
   const body = v_flex().size_full()
     .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(topic).child(status))
-      .child(threadMeta(chosen)))
-    .children(messagesArea(view, chosen))
+      .child(h_flex().gap(6).items_center().child(title).child(stateDot(chosen)))
+      .child(dockMeta(chosen))
+      .when(!!menu, (el) => el.child(menu)))
+    .children(messagesArea(view, chosen, true))
     .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back, ...refreshEl(view)], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back, ...refreshEl(view)], right: [more, close()], body, narrow: true });
+}
+
+// The docked thread's title: the topic, whole when it fits, renamed in place
+// (double-click it, or Rename in ⋯). No pencil of its own: ⋯ has Rename.
+function dockTitle(view, chosen) {
+  if (view.renaming === chosen.id && view.titleInput) return threadTitle(view, chosen);
+  const text = consoleFrame() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
+  return h_flex().flex_1().min_w(0).gap(4).items_center()
+    .child(stop(div().id("thread-title").min_w(0).truncate().cursor_text().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0)))
+      .tooltip(`${chosen.topic} · double-click to rename`)
+      .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
+      .child(text)))
+    .when(!!chosen.machine, (el) => el.child(machineBadge(chosen.machine)));
+}
+
+// Where a thread stands, as a dot in its colour; the word is the tooltip.
+function stateDot(chosen) {
+  const look = threadLook(chosen);
+  const word = look.label.charAt(0) + look.label.slice(1).toLowerCase();
+  return div().id("thread-state").flex_none().size(8).rounded(4).bg(look.color()).tooltip(word);
+}
+
+// Who is in it and how long it has run: "lead, Bo · 47h". The thread's id is
+// in the tooltip, for a command that needs it.
+function dockMeta(chosen) {
+  const line = threadParticipants(chosen);
+  const age = String(ago(chosen.created)).replace(/ ago$/, "");
+  return div().id("thread-meta").w_full().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim)
+    .tooltip(`${line.full} · started ${ago(chosen.created)} · ${chosen.id}`)
+    .child(`${line.text} · ${age}`);
+}
+
+// ⋯'s rows, as the Team menu draws them: Rename, Pop out, Mark done (while
+// the thread is not closed) and Delete (pressed twice; the armed row names
+// the thread). A row closes the menu.
+function dockMenu(view, chosen) {
+  const armed = view.deleteArmed === chosen.id;
+  const closed = ["done", "failed", "blocked"].includes(threadState(chosen));
+  const row = (id, label, color, action) => stop(div().id(id).px(10).py(5).rounded(6).cursor_pointer()
+    .hover((s2) => s2.bg(C.pick))
+    .on_click((_e, cx) => action(cx))
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).whitespace_nowrap().truncate().child(label)));
+  const shut = (cx) => view.toggleDockMenu(null, cx);
+  const m = v_flex().id("thread-menu").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(row("thread-menu-rename", "Rename", C.ink, (cx) => { shut(cx); view.startRename(chosen, cx); }))
+    .child(row("thread-menu-popout", "Pop out", C.ink, (cx) => { shut(cx); view.popOutThreads(); }))
+    .when(!closed, (el) => el.child(row("thread-menu-done", "Mark done", C.ink, (cx) => { shut(cx); view.markThreadDone(cx); })))
+    .child(row("thread-delete", armed ? `Delete "${truncate(String(chosen.topic || "this thread"), 28)}" for good? Press again` : "Delete thread", C.bad, (cx) => { if (armed) shut(cx); view.deleteThread(cx); }));
+  return frameBox(m, 0, C.card);
 }
 
 // ----------------------------------------------------------------------------

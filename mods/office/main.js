@@ -2160,10 +2160,10 @@ export default class Office extends View {
     openOverlay({ mod: "office", props: { role: "themes" }, kind: "popup", width: 260, height: Math.round(rows * K), frame: "none" });
   }
 
-  // Settings (the header's gear, drawSettings), drawn at K: five group heads
-  // (Answers, Hiring, Agents, Folders, Updates), ten rows, four rules, and the
-  // update row when a newer version is out. Opening it counts as seeing the
-  // notice, so the gear's dot goes away until the next version.
+  // Settings (the header's gear, drawSettings), drawn at K: its groups and
+  // rows come from draw.js settingsGroups, so the popup is as tall as the rows
+  // drawn (settingsHeight). Opening it counts as seeing the update notice, so
+  // the gear's dot goes away until the next version.
   openSettings() {
     // As tall as the rows Settings draws (draw.js settingsHeight), so a row
     // added later is counted.

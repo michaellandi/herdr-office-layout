@@ -1,6 +1,6 @@
 # Herdr Office
 
-Your agents as blob people in one open-plan office, above the live tab. Working people sit at a home desk, idle and done people go to the lounge, and someone who needs you walks to the front with a hand up. Click a person for their card.
+Your agents as blob people in one open-plan office, above the live tab. Working people type at their desks, idle and done ones go to the lounge, and one who needs you walks to the front with a hand up. Click a person for their card and answer from it. Agents can hire helpers under a budget and a Talk setting you control, talk to each other in Threads, and hand you drafts, patches and pictures as Artifacts. The Agent Graph shows who started whom, Re-hire brings a closed agent back in its conversation, spaces on other machines work the same way, and seven themes change the whole look.
 
 ![Herdr Office](preview.png)
 

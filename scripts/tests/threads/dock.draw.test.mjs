@@ -66,11 +66,20 @@ for (const theme of ["dark", "cyberpunk"]) {
 
     test("one header row: back, the title, a state dot, ⋯ and close; no pencil, no OPEN, no pop-out or trash in it", () => {
       const root = D.drawThreadsDocked(dockView(thread()));
-      for (const id of ["threads-back", "thread-title", "thread-state", "thread-more", "threads-dock-close"]) assert.ok(byId(root, id), id);
+      const titleId = theme === "dark" ? "thread-title" : "office-threads-docked-title";
+      for (const id of ["threads-back", titleId, "thread-state", "thread-more", "threads-dock-close"]) assert.ok(byId(root, id), id);
       for (const id of ["thread-rename", "threads-popout", "thread-delete", "thread-menu"]) assert.equal(byId(root, id), undefined, `${id} is not in the header`);
       assert.ok(!texts(root).some((s) => /\bOPEN\b/.test(s)), "the state is a dot");
       assert.equal(tipOf(byId(root, "thread-state")), "Open");
-      assert.match(tipOf(byId(root, "thread-title")), /^Document the rate limits page · double-click to rename$/);
+      if (theme === "dark") {
+        assert.match(tipOf(byId(root, "thread-title")), /^Document the rate limits page · double-click to rename$/);
+      } else {
+        // A framed look: the thread's title is the frame's title, one bar; "Threads" is gone.
+        assert.ok(texts(root).some((s) => /^\/\/ DOCUMENT THE RA…$/.test(s)), texts(root).slice(0, 6).join(" | "));
+        assert.ok(!texts(root).some((s) => /THREADS/.test(s)));
+        assert.equal(tipOf(byId(root, "office-threads-docked-title")), "Document the rate limits page · Rename is in ⋯");
+        assert.equal(byId(root, "thread-title"), undefined, "no second title row");
+      }
     });
 
     test("the meta line: the people and the age, no thread id (it is in the tooltip)", () => {
@@ -87,6 +96,17 @@ for (const theme of ["dark", "cyberpunk"]) {
       assert.equal(view.dockMenu, "th-dock01");
       let root = D.drawThreadsDocked(view);
       for (const id of ["thread-menu-rename", "thread-menu-popout", "thread-menu-done", "thread-delete"]) assert.ok(byId(root, id), id);
+      // A dropdown over the messages: an absolute layer, compact rows, Delete last.
+      const layer = byId(root, "thread-menu-layer");
+      assert.ok(layer.calls.some((c) => c.m === "absolute"));
+      const rows = walk({ __node: byId(root, "thread-menu") }).map(idOf).filter((x) => x && x !== "thread-menu");
+      assert.deepEqual(rows, ["thread-menu-rename", "thread-menu-popout", "thread-menu-done", "thread-delete"]);
+      assert.ok(["thread-menu-rename", "thread-delete"].every((id) => byId(root, id).calls.some((c) => c.m === "h" && c.a[0] === 26)));
+      // A press anywhere else (on the layer) closes it.
+      click(root, "thread-menu-layer");
+      assert.equal(view.dockMenu, null);
+      view.toggleDockMenu("th-dock01", null);
+      root = D.drawThreadsDocked(view);
       click(root, "thread-menu-popout");
       assert.deepEqual([view.popped, view.dockMenu], [1, null], "a row runs and closes the menu");
       view.toggleDockMenu("th-dock01", null);
@@ -128,6 +148,16 @@ for (const theme of ["dark", "cyberpunk"]) {
       const ruled = rows.map((r) => r.calls.some((c) => c.m === "border_b"));
       assert.deepEqual(ruled, [true, true, false]);
       assert.ok(!walk(root).some((n) => n.calls.some((c) => c.m === "image")), "no avatars");
+      // The dot says the kind: grey note, amber ask, green answer.
+      const dot = (r) => walk({ __node: r }).find((n) => n.calls.some((c) => c.m === "size" && c.a[0] === 8))?.calls.find((c) => c.m === "bg")?.a[0];
+      assert.deepEqual(rows.map(dot), [TH.C.dim, TH.STATUS.blocked.fg, TH.STATUS.done.fg]);
     });
   });
 }
+
+test("the note under the reply box while sending is off, in the person's words", () => {
+  useTheme("dark");
+  const root = D.drawThreadsDocked(dockView(thread()));
+  assert.ok(texts(root).includes("Saved. Agents are not typed to while sending is off."));
+  assert.ok(!texts(root).some((s) => /prop/.test(s)));
+});

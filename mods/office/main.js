@@ -57,7 +57,7 @@ import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
 import { drawTour, spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
@@ -5978,7 +5978,7 @@ export default class Office extends View {
     // --split: a long message from the person goes as numbered parts, never cut.
     const args = ["say", chosen.id, kind, text, "--from", "you", "--split", ...(live ? [] : ["--quiet"])];
     this.pending = this.pending.filter((p) => !(p.failed && p.id === chosen.id));
-    this.threadNote = live ? "" : "Saved, not delivered (the send prop is off).";
+    this.threadNote = live ? "" : SAVED_NOT_SENT;
     this.sentIn = chosen.id;
     const entry = this.addPending(chosen, kind, text);
     this.threadInput.set_value("");

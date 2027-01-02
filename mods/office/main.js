@@ -94,9 +94,10 @@ const SETTINGS_TOP = 56;
 // at other window sizes or zooms the menu may sit a little off the button.
 const DEMO_TEAM_AT = { x: 429, up: 34, h: 22 };
 // Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
-// on (Herdr can't resize an open dialog), fitted to the window.
+// on (Herdr can't resize an open dialog), fitted to the window. The New tab's
+// fields are the agent's name and labels (a row is 30 high, 6 apart).
 const HIRE_W = 640;
-const HIRE_H = 640;
+const HIRE_H = 604;
 
 // The app's zoom (settings().zoom), 1 when unknown.
 function appZoom() {
@@ -421,12 +422,10 @@ export default class Office extends View {
     if (this.role === "hire") {
       this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
       this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
-      this.nameInput = InputState.new({ placeholder: "optional: numbered if empty" });
       this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
       // Clicking into another field first means the late refocus below must
       // not pull the keyboard away from it.
       this.hireLabelsInput.on("focus", () => { this.hireMoved = true; });
-      this.nameInput.on("focus", () => { this.hireMoved = true; });
     }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
@@ -2487,11 +2486,6 @@ export default class Office extends View {
     if (id) closeOverlay(id);
   }
 
-  hireName() {
-    const raw = this.nameInput ? String(this.nameInput.value() || "") : "";
-    return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 60);
-  }
-
   hireAgentName() {
     const raw = this.agentNameInput ? String(this.agentNameInput.value() || "") : "";
     return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
@@ -4217,8 +4211,6 @@ export default class Office extends View {
   pickTerminal() {
     const space = spaces().find((s) => s.id === this.spaceId) || spaces().find((s) => s.active);
     const args = { focus: true };
-    const name = this.hireName();
-    if (name) args.name = name;
     if (space?.id) args.space = space.id;
     this.hire(withStartFolder(args, space, shared(START_DOC)), space);
     this.closeHire();
@@ -4236,8 +4228,6 @@ export default class Office extends View {
     const install = machine && !demoOn() ? this.remoteInstall(machine) : null;
     const plan = hirePlan(agent, { mcp: mcpOn(shared(MCP_DOC)), appHome: demoOn() ? "" : appHome(), space, startPaths: shared(START_DOC), remoteHome: install ? install.home : null });
     const args = { argv: plan.argv, focus: true };
-    const name = this.hireName();
-    if (name) args.name = name;
     if (space?.id) args.space = space.id;
     if (plan.folder) args.folder = plan.folder;
     this.hire(args, space, !plan.gets);

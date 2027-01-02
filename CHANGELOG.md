@@ -4,6 +4,10 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ## Unreleased
 
+### Changed
+
+- **Hire has no Tab field.** It set a tab's name once, on hire, and nothing could change it afterwards; labels do that job. The new tab takes Herdr's own name (its number in the space), as it did when the field was left empty. Re-hire still names the new tab like the old one. The Hire window is one row shorter.
+
 ### Fixed
 
 - **Two threads started in the same second could clash.** A new thread's id is the time in seconds and a random part; when two threads got the same one, the second failed with a bare "conflict". It now tries a fresh id (up to five, then a clear error), and the random part is three characters instead of two, so a clash is 36 times rarer.

@@ -166,7 +166,7 @@ const TOURS = {
       [null, { stack: ["480:350:680:1290"], scale: 1.714, top: 0, bg: "0x120826" }],
       // The Hire window's title, tabs and Into, then Open with and its
       // choices (its optional fields left out).
-      ["hire", { stack: ["700:176:774:330", "700:130:774:750"], scale: 1.37, gap: 24, top: 60, bg: "0x120826" }],
+      ["hire", { stack: ["700:176:774:359", "700:130:774:721"], scale: 1.37, gap: 24, top: 60, bg: "0x120826" }],
       // Bo and the new desk beside him, close.
       ["desk", "730:456:1196:100"],
     ],

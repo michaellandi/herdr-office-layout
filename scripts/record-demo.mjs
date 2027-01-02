@@ -31,7 +31,7 @@
 // the demo steps 12, 13 and 15 to 26 (demo-steps.js, in the Cyberpunk look)
 // and the Graph view. No pointer is drawn: a step can open the Team menu or
 // the Hire window (open) and ring one element (mark). Hire: the Team menu
-// with + Hire marked, the Hire window with Kiro marked, then a new desk
+// with + Hire marked, the Hire window (Hire into, Name and Labels, the tiles) with Kiro marked, then a new desk
 // appears with its agent seated and working. Helpers: Ada's card opens with
 // hire and talk Off, they flip to Helpers (3) and Family, and a helper
 // joins. Cover: a busy floor, Cass walking to the front, needing you.
@@ -163,10 +163,11 @@ const TOURS = {
     size: [480, 300],
     crops: [
       // The Team menu over its Team button on the rail.
-      [null, { stack: ["480:350:680:1290"], scale: 1.714, top: 0, bg: "0x120826" }],
-      // The Hire window's title, tabs and Into, then Open with and its
-      // choices (its optional fields left out).
-      ["hire", { stack: ["700:176:774:359", "700:130:774:721"], scale: 1.37, gap: 24, top: 60, bg: "0x120826" }],
+      [null, { stack: ["480:350:12:1290"], scale: 1.714, top: 0, bg: "0x120826" }],
+      // The Hire window in one piece: Hire into harbor and Closed, the Name
+      // and Labels fields, and the tiles (Terminal, Kiro marked, Claude Code,
+      // Codex).
+      ["hire", { stack: ["1000:330:770:643"], scale: 0.96, top: 135, bg: "0x120826" }],
       // Bo and the new desk beside him, close.
       ["desk", "730:456:1196:100"],
     ],

@@ -57,7 +57,7 @@ import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
 import { drawTour, spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, settingsHeight } from "./src/draw.js";
+import { demoCatalog, drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, settingsHeight } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
@@ -94,12 +94,18 @@ const SETTINGS_TOP = 56;
 // recorder's 80% zoom and divided by it: where the demo script opens the Team
 // menu (demoTeamMenu), as a press on the button would. The rail is flex, so
 // at other window sizes or zooms the menu may sit a little off the button.
-const DEMO_TEAM_AT = { x: 429, up: 34, h: 22 };
-// Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
-// on (Herdr can't resize an open dialog), fitted to the window. The New tab's
-// fields are the agent's name and labels (a row is 30 high, 6 apart).
+const DEMO_TEAM_AT = { x: 11, up: 34, h: 22 };
+// Hire's size, fitted to the window: wide enough for the Closed tab's rows,
+// as tall as its list on the Closed tab, and on New as tall as its tiles
+// need (hireNewHeight). Herdr can't resize an open dialog, so a tab switch
+// opens it again (setHireTab).
 const HIRE_W = 640;
 const HIRE_H = 604;
+// The New tab, as tall as its content: the header, the Name and Labels rows
+// (30 high, 10 apart; an error in the labels shows inside their box), the
+// tiles in rows of about four, and, with agents that are not installed, the
+// "N more agents" line. A warning or the opened list scrolls.
+export const hireNewHeight = (tiles, fold = false) => 194 + 54 * Math.max(1, Math.ceil(Math.max(1, tiles) / 4)) + (fold ? 30 : 0);
 
 // The app's zoom (settings().zoom), 1 when unknown.
 function appZoom() {
@@ -423,8 +429,8 @@ export default class Office extends View {
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
     if (this.role === "hire") {
-      this.agentNameInput = InputState.new({ placeholder: "optional: what to call them" });
-      this.hireLabelsInput = InputState.new({ placeholder: "optional: auth, ui" });
+      this.agentNameInput = InputState.new({ placeholder: "Name" });
+      this.hireLabelsInput = InputState.new({ placeholder: "Labels: auth, ui" });
       this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
       // Clicking into another field first means the late refocus below must
       // not pull the keyboard away from it.
@@ -569,6 +575,7 @@ export default class Office extends View {
       // with no copy at all does the lookup fill it.
       this.catalog = cachedCatalog();
       this.hireMore = false;
+      this.hireMissing = false;
       this.hireHelp = null;
       this.installNote = null;
       cx.spawn(async (cx2) => {
@@ -1643,7 +1650,7 @@ export default class Office extends View {
       props: { role: "hire", space: space || null, tab: closed ? "closed" : "new" },
       kind: "dialog",
       width: fitSize(HIRE_W, room ? room.width / z : null),
-      height: fitSize(HIRE_H, room ? room.height / z : null),
+      height: fitSize(closed ? HIRE_H : ((list) => hireNewHeight(1 + list.filter((a) => a && a.installed).length, list.some((a) => a && !a.installed && (a.name || a.key))))(demoOn() ? demoCatalog(null) : cachedCatalog() || []), room ? room.height / z : null),
       frame: "none",
     });
   }
@@ -1669,8 +1676,25 @@ export default class Office extends View {
     this.rehireIntoOpen = null;
   }
 
+  // The two tabs have their own heights (Herdr can't resize an open
+  // dialog): a switch opens Hire again at the other's size, on that tab.
   setHireTab(tab, cx) {
-    this.hireTab = tab === "closed" ? "closed" : "new";
+    const next = tab === "closed" ? "closed" : "new";
+    if (next === this.hireTab) return;
+    const overlay = props()?.overlay;
+    if (overlay && this.role === "hire") {
+      closeOverlay(overlay);
+      this.openHire(this.spaceId || null, next);
+      return;
+    }
+    this.hireTab = next;
+    if (cx) cx.notify();
+  }
+
+  // Hire's "N more agents": the ones that are not installed, folded away.
+  toggleHireMissing(cx) {
+    this.hireMissing = !this.hireMissing;
+    if (!this.hireMissing) this.hireHelp = null;
     if (cx) cx.notify();
   }
 
@@ -2523,8 +2547,9 @@ export default class Office extends View {
     return addLabels([], parseLabels(this.hireLabelsInput ? String(this.hireLabelsInput.value() || "") : "").labels);
   }
 
-  // A hire's pane showed up: give it the agent name and labels it was hired
-  // with. False while its terminal is not there yet (try again next tick).
+  // A hire's (or a re-hire's) pane showed up: give it the agent name and
+  // labels it was hired with. False while its terminal is not there yet (try
+  // again next tick).
   finishHire(paneId, pending) {
     const pane = paneById(paneId);
     if (pending.labels && pending.labels.length && !pane?.terminal) return false;
@@ -2546,10 +2571,11 @@ export default class Office extends View {
     return true;
   }
 
-  // Start a hire with tab.new, then give its pane the agent name, if one was
-  // typed. tab.new does not say which pane it made, so the space's tabs are
-  // noted first and the new one is found after. If it is not there yet, the
-  // floor copy (which keeps ticking after this dialog closes) finishes it.
+  // Start a hire with tab.new, then give its pane the agent name and labels,
+  // if any were typed (the card changes them later: Rename, + label).
+  // tab.new does not say which pane it made, so the space's tabs are noted
+  // first and the new one is found after. If it is not there yet, the floor
+  // copy (which keeps ticking after this dialog closes) finishes it.
   hire(args, space, brief) {
     const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);

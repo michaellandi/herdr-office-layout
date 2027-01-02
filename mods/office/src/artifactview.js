@@ -8,6 +8,7 @@ import { h_flex, v_flex, TextView } from "gpui-base";
 import { shared, agents, spaces } from "herdr";
 import { C } from "./theme.js";
 import { artifactWho, resizable, skinKey, skinText } from "./draw.js";
+import { savedName } from "./threads.js";
 import { scaleNow } from "./scale.js";
 import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
@@ -64,7 +65,12 @@ function kindMark(kind) {
 }
 
 // The author as the floor names them (the desk or helper), not the address.
-const whoOf = (e) => artifactWho(e.by, e.name || null, e.machine || null);
+// The author as the floor names them, else the name a thread kept, else "a closed desk": never the address.
+const whoOf = (e) => {
+  const w = artifactWho(e.by, e.name || null, e.machine || null);
+  if (w !== e.by || e.by === "you") return w;
+  return threadSavedName(e.machine ? `${e.machine}/${e.by}` : e.by) || "a closed desk";
+};
 
 function head(view, title, left = [], right = []) {
   const popped = !!view.popped;
@@ -84,12 +90,33 @@ function head(view, title, left = [], right = []) {
 // What the entries do not say, from the floor as it is now: where a desk is
 // (for artifacts made before spaces were recorded), a space's name, and a
 // desk's floor name.
+// The name a thread kept for an address (the desk or helper as it was named there),
+// for one whose terminal is gone. An artifact on another machine is keyed machine/address.
+function threadSavedName(key) {
+  const list = shared("office.threads");
+  if (!Array.isArray(list)) return null;
+  const cut = String(key).indexOf("/");
+  const bare = cut > 0 ? String(key).slice(cut + 1) : String(key);
+  for (const t of list) {
+    const s = savedName(t, key) || savedName(t, bare);
+    if (s && s.name && s.name !== key && s.name !== bare) return s.name;
+  }
+  return null;
+}
+
 function filterCtx() {
   const ag = Array.isArray(agents()) ? agents() : [];
   const sp = Array.isArray(spaces()) ? spaces() : [];
   return {
-    spaceOf: (key) => (ag.find((a) => a && a.address === key) || {}).space || null,
-    spaceName: (id) => (sp.find((x) => x && x.id === id) || {}).name || null,
+    // A remote desk is keyed machine/address, and where it is comes back qualified the same way.
+    spaceOf: (key) => {
+      const s = (ag.find((a) => a && a.address === key) || {}).space || null;
+      const cut = String(key).indexOf("/");
+      return s && cut > 0 && !String(s).includes("/") ? `${key.slice(0, cut)}/${s}` : s;
+    },
+    // A space on another machine is listed with its machine; its id here is machine/id.
+    spaceName: (id) => (sp.find((x) => x && (x.id === id || (x.machine && `${x.machine}/${x.id}` === id))) || {}).name || null,
+    threadName: (key) => threadSavedName(key),
     // A desk on another machine is keyed machine/address; its name is the one that machine's floor gives it.
     deskName: (key) => {
       const cut = String(key).indexOf("/");

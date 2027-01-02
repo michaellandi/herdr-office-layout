@@ -167,7 +167,7 @@ const TOURS = {
       // The Hire window in one piece: Hire into harbor and Closed, the Name
       // and Labels fields, and the tiles (Terminal, Kiro marked, Claude Code,
       // Codex).
-      ["hire", { stack: ["1000:330:770:625"], scale: 0.96, top: 135, bg: "0x120826" }],
+      ["hire", { stack: ["1000:330:770:643"], scale: 0.96, top: 135, bg: "0x120826" }],
       // Bo and the new desk beside him, close.
       ["desk", "730:456:1196:100"],
     ],

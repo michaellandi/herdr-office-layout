@@ -396,5 +396,27 @@ describe("names in the Desk and Space menus", () => {
     assert.ok(remote.every((n) => n.startsWith("a closed space")) && !remote.some((n) => n.includes("w1") || n.includes("w9")));
     assert.ok(remote.some((n) => n.endsWith("· attic")) && remote.some((n) => n.endsWith("· studio")), "two unknown spaces share a name, so the machine tells them apart");
   });
+
+  test("desks nobody can name are one row, last; picking it shows them all; one alone is \"a closed desk\"", () => {
+    const two = [
+      entry({ id: "ar-x1", by: "t3", root: "t3", updated: 3 }),
+      entry({ id: "ar-x2", by: "t4", root: "t4", updated: 2 }),
+      entry({ id: "ar-x3", by: "t1", root: "t1", name: "Ada", updated: 1 }),
+    ];
+    const ch = U.filterChoices(two, {}, {});
+    assert.deepEqual(ch.desk.map((d) => [d.name, d.count]), [["Ada", 1], ["closed desks", 2]]);
+    const key = ch.desk[1].key;
+    assert.deepEqual(U.listRows(two, { desk: key }, {}).map((e) => e.id), ["ar-x1", "ar-x2"]);
+    assert.equal(U.filterLabel("desk", { desk: key }, ch), "Desk: closed desks");
+    assert.equal(U.cleanFilters({ desk: key }).desk, key, "the key survives being kept");
+    const one = U.filterChoices(two.slice(1), {}, {});
+    assert.deepEqual(one.desk.map((d) => d.name), ["Ada", "a closed desk"]);
+  });
+
+  test("closed spaces come last in the Space menu", () => {
+    const list = [entry({ id: "ar-s1", by: "t1", root: "t1", space: "sp-z", updated: 2 }), entry({ id: "ar-s2", by: "t2", root: "t2", space: "sp-a", updated: 1 })];
+    const ch = U.filterChoices(list, {}, { spaceName: (id) => (id === "sp-z" ? "zoo" : null) });
+    assert.deepEqual(names(ch.space), ["zoo", "a closed space"]);
+  });
 });
 

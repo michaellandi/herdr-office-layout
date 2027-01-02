@@ -125,7 +125,9 @@ describe("three dropdowns: Type, Desk and Space", () => {
       click(view, "art-filter-desk");
       const t = texts(V.drawArtifacts(view));
       assert.ok(t.includes("Rue"), "the thread's name for t7w");
-      assert.ok(t.includes("a closed desk"), "a desk nobody named");
+      assert.ok(t.includes("closed desks") && !t.includes("a closed desk"), "two desks nobody named cannot be told apart: one row");
+      assert.equal(t.filter((x) => x === "closed desks").length, 1);
+      assert.equal(t.at(-1) === "closed desks" || t.lastIndexOf("closed desks") > t.indexOf("Rue"), true, "listed after the named desks");
       for (const address of ["t53", "t7w", "t4", "attic/t4"]) assert.ok(!t.includes(address), `${address} is not a name`);
       click(view, "art-filter-desk");
       click(view, "art-filter-space");
@@ -133,6 +135,7 @@ describe("three dropdowns: Type, Desk and Space", () => {
       assert.ok(s.includes("dock"), "studio's space, named as the floor names it");
       assert.ok(s.includes("harbor") && s.includes("harbor · attic"), "two spaces called harbor: the remote one says its machine");
       assert.ok(s.includes("a closed space"), "attic's sp-two is not on the floor");
+      assert.ok(s.lastIndexOf("a closed space") > s.lastIndexOf("harbor · attic"), "closed entries come last in the Space menu too");
       assert.ok(!s.some((x) => /sp-far|sp-two|studio\/|attic\//.test(x)), "no internal id");
       // The rows' own meta line names the author the same way.
       const rows = texts(V.drawArtifacts(makeView())).filter((x) => / · v\d/.test(x));
@@ -178,7 +181,7 @@ describe("three dropdowns: Type, Desk and Space", () => {
 
   test("Space lists the spaces: recorded, else where the desk is now, else none", () => {
     const view = makeView();
-    assert.deepEqual(choices(view, "space"), [["art-space-all", "8"], ["art-space-studio_sp-far", "1"], ["art-space-sp-harbor", "4"], ["art-space-sp-reef", "3"]], "the remote space the floor does not know is \"a closed space\", sorted by that name");
+    assert.deepEqual(choices(view, "space"), [["art-space-all", "8"], ["art-space-sp-harbor", "4"], ["art-space-sp-reef", "3"], ["art-space-studio_sp-far", "1"]], "the remote space the floor does not know is \"a closed space\", listed last");
     pick(view, "space", "art-space-sp-reef");
     assert.deepEqual(rowIds(V.drawArtifacts(view)), ["ar-cd01", "ar-df01", "ar-ln01"], "the link's desk is in reef now");
     globalThis.__agents = [];

@@ -43,6 +43,7 @@ export const NO_FILTERS = Object.freeze({ type: "all", desk: null, author: null,
 // The space of an artifact no space is known for.
 export const NO_SPACE = "-";
 export const CLOSED_DESK = "a closed desk";
+export const CLOSED_DESKS = "closed desks";
 export const CLOSED_HELPER = "a closed helper";
 export const CLOSED_SPACE = "a closed space";
 const qualify = (e, a) => (a && e.machine && !String(a).includes("/") ? `${e.machine}/${a}` : a || null);
@@ -66,7 +67,8 @@ export const filtersOn = (f) => !!f && ((f.type && f.type !== "all") || !!f.desk
 // Does `e` pass `f`, leaving out the filter named `skip` (for its own counts)?
 function passes(e, f, ctx, skip = null) {
   if (skip !== "type" && !filterOf(f.type ?? f.kind).kinds.includes(viewKind(e))) return false;
-  if (skip !== "desk" && f.desk && deskKeyOf(e) !== f.desk) return false;
+  // Desks nobody can name are one choice ("closed desks"): its key lists them, one per line.
+  if (skip !== "desk" && f.desk && !f.desk.split("\n").includes(deskKeyOf(e))) return false;
   if (skip !== "desk" && f.author && authorKeyOf(e) !== f.author) return false;
   if (skip !== "space" && f.space && spaceIdOf(e, ctx) !== f.space) return false;
   if (f.thread && !(e.threads || []).includes(f.thread)) return false;
@@ -113,7 +115,12 @@ export function filterChoices(entries, f = {}, ctx = {}) {
   }
   const deskName = (key, fallback) => (typeof ctx.deskName === "function" && ctx.deskName(key)) || fallback || threadName(key) || CLOSED_DESK;
   const byName = (a, b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
-  const desk = [...desks.values()].map((d) => ({ key: d.key, name: deskName(d.key, d.name), count: d.count, helpers: [...d.helpers.values()].sort(byName) })).sort(byName);
+  const named0 = [...desks.values()].map((d) => ({ key: d.key, name: deskName(d.key, d.name), count: d.count, helpers: [...d.helpers.values()].sort(byName) }));
+  // Desks nobody can name cannot be told apart, so they are one row, last: "closed desks", or "a closed desk" for one.
+  const closed = named0.filter((d) => d.name === CLOSED_DESK);
+  const desk = named0.filter((d) => d.name !== CLOSED_DESK).sort(byName);
+  if (closed.length === 1) desk.push(closed[0]);
+  else if (closed.length > 1) desk.push({ key: closed.map((d) => d.key).join("\n"), name: CLOSED_DESKS, count: closed.reduce((n, d) => n + d.count, 0), helpers: closed.flatMap((d) => d.helpers).sort(byName) });
   // A pick with nothing under the other two stays listed with 0, named as its
   // artifacts name it (a helper under its desk's name), not by its address.
   const savedName = (key, keyOf) => (live.find((e) => keyOf(e) === key && e.name) || {}).name || null;
@@ -138,7 +145,7 @@ export function filterChoices(entries, f = {}, ctx = {}) {
   const named = [...spaces].map(([id, count]) => ({ id, name: spaceName(id), count }));
   const seenNames = new Map();
   for (const x of named) seenNames.set(x.name, (seenNames.get(x.name) || 0) + 1);
-  const space = named.map((x) => (seenNames.get(x.name) > 1 && machineOfSpace(x.id) ? { ...x, name: `${x.name} · ${machineOfSpace(x.id)}` } : x)).sort((a, b) => (a.id === NO_SPACE) - (b.id === NO_SPACE) || a.name.localeCompare(b.name));
+  const space = named.map((x) => (seenNames.get(x.name) > 1 && machineOfSpace(x.id) ? { ...x, name: `${x.name} · ${machineOfSpace(x.id)}` } : x)).sort((a, b) => (a.id === NO_SPACE) - (b.id === NO_SPACE) || a.name.startsWith(CLOSED_SPACE) - b.name.startsWith(CLOSED_SPACE) || a.name.localeCompare(b.name));
   return { type, desk, space };
 }
 

@@ -17,6 +17,7 @@ registerHostStub({ herdr: {
 const D = await import("../../../mods/office/src/draw.js");
 const TH = await import("../../../mods/office/src/theme.js");
 const { default: Office } = await import("../../../mods/office/main.js");
+const { K: TH_K } = await import("../../../mods/office/src/scale.js");
 
 const idOf = (n) => n.calls.find((c) => c.m === "id")?.a[0];
 const byId = (root, id) => walk(root).find((n) => idOf(n) === id);
@@ -112,17 +113,28 @@ test("Kiro's status stays, on its own line under the MCP row, with Remove", () =
   }
 });
 
-test("the popup opens tall enough for every row, so nothing is cut off", async () => {
+test("the popup's height is the rows Settings draws: each row counted, nothing cut off, no dead space", () => {
   useTheme("dark");
   globalThis.__ov.opened = [];
   const v = view();
   v.openSettings();
   const o = globalThis.__ov.opened.at(-1);
   assert.equal(o.props.role, "settings");
-  // Six group heads, eleven rows (with their gap), five rules, the padding.
-  // Drawn at K, as the popup's own points.
-  const { K } = await import("../../../mods/office/src/scale.js");
-  const need = Math.round((6 * 24 + 11 * (D.SETTING_ROW + 2) + 5 * 9 + 12) * K);
-  assert.ok(o.height >= need, `${o.height} >= ${need}`);
-  assert.ok(o.height < need + 80 * K, "and not much taller: no dead space");
+  const drawnRows = walk(D.drawSettings(v)).filter((n) => n.calls.some((c) => c.m === "h" && c.a[0] === D.SETTING_ROW)).length;
+  assert.equal(drawnRows, 11);
+  const base = D.settingsHeight(v);
+  assert.equal(base, 6 * 24 + drawnRows * (D.SETTING_ROW + 2) + 5 * 9 + 14, "heads, the rows drawn, the rules, the padding");
+  assert.equal(o.height, Math.round(base * TH_K));
+  // A row that only sometimes shows is counted when it does.
+  const withUpdate = { ...v, updateNotice: () => ({ available: true, version: "9.9.9", url: null }) };
+  Object.setPrototypeOf(withUpdate, Object.getPrototypeOf(v));
+  assert.ok(D.settingsHeight(withUpdate) > base, "the update row");
+  globalThis.__shared["office.kiroTools"] = { state: "ok" };
+  try {
+    const k = view();
+    k.catalog = [{ key: "kiro", installed: true }];
+    assert.equal(D.settingsHeight(k), base + 20, "Kiro's line");
+  } finally {
+    delete globalThis.__shared["office.kiroTools"];
+  }
 });

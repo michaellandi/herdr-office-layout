@@ -57,7 +57,7 @@ import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
 import { drawTour, spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
-import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, SETTING_ROW } from "./src/draw.js";
+import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools, SAVED_NOT_SENT, SETTING_ROW, settingsHeight } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
 import { deleteArtifact, deleteChoices } from "./src/artifactdelete.js";
 import { drawArtifacts, artState } from "./src/artifactview.js";
@@ -2165,13 +2165,10 @@ export default class Office extends View {
   // update row when a newer version is out. Opening it counts as seeing the
   // notice, so the gear's dot goes away until the next version.
   openSettings() {
-    // Six group heads, eleven one-line rows (SETTING_ROW, with the 2 px gap),
-    // five rules: Answers, Hiring, Agents, Folders (two rows), Updates, Help
-    // (Show the tour); one line more when the Office MCP row shows "Kiro set
-    // up" (draw.js mcpRow), and the update row when a newer version is out.
-    const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
+    // As tall as the rows Settings draws (draw.js settingsHeight), so a row
+    // added later is counted.
     const notice = this.updateNotice();
-    const rows = 6 * 24 + 11 * (SETTING_ROW + 2) + 5 * 9 + 14 + (kiro ? 20 : 0) + (notice.available ? 58 : 0);
+    const rows = settingsHeight(this);
     if (notice.dot) setShared(UPDATE_DOC, seenDoc(shared(UPDATE_DOC)));
     // No taller than the window has room for below the header (in the
     // popup's own points, as Hire's size): past that it scrolls (draw.js

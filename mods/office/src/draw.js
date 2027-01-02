@@ -336,33 +336,55 @@ export function drawThemes(view) {
 export function drawSettings(view) {
   const head = (text) => div().px(10).pt(4).pb(1).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text.toUpperCase());
   const line = () => div().h(1).mx(4).my(2).bg(C.line);
+  let list = v_flex().w_full().flex_none().p(6).gap(2);
+  settingsGroups(view).forEach((g, n) => {
+    if (n > 0) list = list.child(line());
+    list = list.child(head(g.title)).children(g.rows.map((r) => r.el));
+  });
   // As tall as the popup (main.js openSettings caps it at the window's room),
   // and it scrolls when the rows are taller.
-  return v_flex().id("office-settings").size_full().overflow_y_scrollbar().rounded(10).bg(C.card).border(1).border_color(C.line)
-    .child(v_flex().w_full().flex_none().p(6).gap(2)
-    .child(head("Answers"))
-    .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
-    .child(line())
-    .child(head("Hiring"))
-    .child(hireLimitRow(view))
-    .child(hireStartRow(view))
-    .child(hireDefaultRow(view))
-    .child(talkDefaultRow(view))
-    .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
-    .child(line())
-    .child(head("Agents"))
-    .child(mcpRow(view))
-    .child(line())
-    .child(head("Folders"))
-    .child(defaultStartRow(view))
-    .child(artifactsFolderRow(view))
-    .child(line())
-    .child(head("Updates"))
-    .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
-    .child(updateRow(view))
-    .child(line())
-    .child(head("Help"))
-    .child(tourRow(view)));
+  return v_flex().id("office-settings").size_full().overflow_y_scrollbar().rounded(10).bg(C.card).border(1).border_color(C.line).child(list);
+}
+
+// Settings' groups and their rows, in order: { title, rows: [{ el, h }] },
+// with each row's height in design points. drawSettings draws them and
+// settingsHeight adds them up, so a row added here is always counted in the
+// popup's height.
+function settingsGroups(view) {
+  const row = (el, h = SETTING_ROW) => ({ el, h });
+  const kiro = kiroSettingsNote(shared(KIRO_DOC), view.catalog || shared("office.catalog"));
+  const notice = typeof view.updateNotice === "function" ? view.updateNotice() : { available: false };
+  return [
+    { title: "Answers", rows: [row(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))] },
+    { title: "Hiring", rows: [
+      row(hireLimitRow(view)),
+      row(hireStartRow(view)),
+      row(hireDefaultRow(view)),
+      row(talkDefaultRow(view)),
+      row(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end")),
+    ] },
+    { title: "Agents", rows: [row(mcpRow(view), SETTING_ROW + (kiro ? KIRO_LINE : 0))] },
+    { title: "Folders", rows: [row(defaultStartRow(view)), row(artifactsFolderRow(view))] },
+    { title: "Updates", rows: [
+      row(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC)))),
+      ...(notice.available ? [row(updateRow(view), UPDATE_ROW)] : []),
+    ] },
+    { title: "Help", rows: [row(tourRow(view))] },
+  ];
+}
+
+// The heights Settings is drawn at (design points): a group head, the rule
+// between groups, the gap between children, Kiro's line under the MCP row,
+// the update row, and the padding.
+const SETTINGS_HEAD = 24;
+const SETTINGS_RULE = 9;
+const KIRO_LINE = 20;
+const UPDATE_ROW = 56;
+// How tall Settings draws, from the rows it draws (main.js openSettings).
+export function settingsHeight(view) {
+  const groups = settingsGroups(view);
+  const rows = groups.flatMap((g) => g.rows);
+  return groups.length * SETTINGS_HEAD + rows.reduce((n, r) => n + r.h + 2, 0) + (groups.length - 1) * SETTINGS_RULE + 14;
 }
 
 // One Settings row: the title on one line and its value at the right, the

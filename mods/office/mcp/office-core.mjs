@@ -15,7 +15,7 @@ import {
   viewThread, storeThread, viewPage, storePage, threadMachine, footerText, deliveryText, PAGED,
 } from "../src/threads.js";
 import { makeStore, isPageDoc } from "../src/threadstore.js";
-import { steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "../src/steering.js";
+import { steeringWithArtifacts, steeringText, needsSteering, reportThreadLine, BRIEFED_LABEL } from "../src/steering.js";
 import { SETTINGS_DOC, DOC_NAME, fromSettings } from "../src/settingsdoc.js";
 
 export { KINDS, RESULT_STATES, MAX_TEXT, validId };
@@ -538,7 +538,7 @@ export function deliver(thread, msg, o, found) {
     // reports no status so the hire brief never went) gets the whole steering.
     const first = needsSteering(t.labels);
     const named = reportThreadLine(t.labels);
-    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringText(say)}${named ? `\n${named}` : ""}` : "";
+    const intro = first ? `\n\nThis is the Herdr office layout's Threads (from the office, not from another agent):\n${steeringWithArtifacts(say)}${named ? `\n${named}` : ""}` : "";
     const text = `${deliveryText(thread, msg, say)}${intro}`;
     if (first) label(to, `${BRIEFED_LABEL}=${Date.now()}`);
     if (o.wait) {

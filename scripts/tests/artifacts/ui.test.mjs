@@ -317,6 +317,12 @@ describe("the Type, Desk and Space filters", () => {
     assert.ok(ch.space.some((s) => s.id === "sp-x" && s.count === 0));
     const helper = U.filterChoices(E, { author: "t77" }, ctx);
     assert.ok(helper.desk.some((d) => d.helpers.some((h) => h.key === "t77" && h.count === 0)));
+    // A helper with artifacts, none under the other two: still its own name, under its desk's.
+    const kit = U.filterChoices(E, { type: "diffs", author: "t2" }, ctx);
+    assert.ok(kit.desk.some((d) => d.name === "Ada" && d.helpers.some((h) => h.key === "t2" && h.name === "Kit" && h.count === 0)));
+    assert.deepEqual(U.filterKey("desk", { type: "diffs", author: "t2" }, kit), { label: "Kit", tip: "Desk: Ada › Kit" });
+    const bo = U.filterChoices(E, { type: "images", desk: "t5" }, ctx);
+    assert.ok(bo.desk.some((d) => d.key === "t5" && d.name === "Bo" && d.count === 0), "a desk by its saved name");
     assert.deepEqual(U.listRows(E, { type: "docs", space: "sp-h" }, ctx).map((e) => e.id), ["ar-a"]);
     assert.deepEqual(U.listRows(E, { kind: "diffs" }, ctx).map((e) => e.id), ["ar-c"], "the old name, kind, still works");
   });

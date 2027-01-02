@@ -105,8 +105,15 @@ export function filterChoices(entries, f = {}, ctx = {}) {
   const deskName = (key, fallback) => (typeof ctx.deskName === "function" && ctx.deskName(key)) || fallback || key;
   const byName = (a, b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
   const desk = [...desks.values()].map((d) => ({ key: d.key, name: deskName(d.key, d.name), count: d.count, helpers: [...d.helpers.values()].sort(byName) })).sort(byName);
+  // A pick with nothing under the other two stays listed with 0, named as its
+  // artifacts name it (a helper under its desk's name), not by its address.
+  const savedName = (key, keyOf) => (live.find((e) => keyOf(e) === key && e.name) || {}).name || null;
   for (const [k, want] of [["desk", f.desk], ["author", f.author]]) {
-    if (want && !desk.some((d) => (k === "desk" ? d.key === want : d.helpers.some((h) => h.key === want)))) desk.push({ key: k === "desk" ? want : null, name: deskName(want), count: 0, helpers: k === "author" ? [{ key: want, name: want, count: 0 }] : [] });
+    if (!want || desk.some((d) => (k === "desk" ? d.key === want : d.helpers.some((h) => h.key === want)))) continue;
+    if (k === "desk") { desk.push({ key: want, name: deskName(want, savedName(want, authorKeyOf)), count: 0, helpers: [] }); continue; }
+    const own = live.find((e) => authorKeyOf(e) === want);
+    const home = own ? deskKeyOf(own) : want;
+    desk.push({ key: null, name: deskName(home, savedName(home, authorKeyOf)), count: 0, helpers: [{ key: want, name: savedName(want, authorKeyOf) || want, count: 0 }] });
   }
   const bySpace = live.filter((e) => passes(e, f, ctx, "space"));
   const spaces = new Map();

@@ -101,9 +101,12 @@ const DEMO_TEAM_AT = { x: 343, up: 34, h: 22 };
 // opens it again (setHireTab).
 const HIRE_W = 640;
 const HIRE_H = 604;
-// The New tab: the header, the tiles in rows of about four, and the line
-// under them. A warning or the opened not-installed list scrolls.
-export const hireNewHeight = (tiles) => 116 + 54 * Math.max(1, Math.ceil(Math.max(1, tiles) / 4));
+// The New tab: the header, the Name and Labels rows (30 high, 10 apart),
+// room for the labels' red line (shown only while what is typed breaks the
+// rule, so the tiles do not move out of view then), the tiles in rows of
+// about four, and the not-installed line. A warning or the opened
+// not-installed list scrolls.
+export const hireNewHeight = (tiles) => 216 + 54 * Math.max(1, Math.ceil(Math.max(1, tiles) / 4));
 
 // The app's zoom (settings().zoom), 1 when unknown.
 function appZoom() {
@@ -426,6 +429,14 @@ export default class Office extends View {
     if (this.role === "newspace") this.startNewSpaceForm(cx);
     if (this.role === "spacesettings") this.startSpaceSettings(cx);
     if (this.role === "schedules") this.startSchedules(cx);
+    if (this.role === "hire") {
+      this.agentNameInput = InputState.new({ placeholder: "Name" });
+      this.hireLabelsInput = InputState.new({ placeholder: "Labels: auth, ui" });
+      this.hireLabelsInput.on("change", (_e, cx2) => cx2.notify());
+      // Clicking into another field first means the late refocus below must
+      // not pull the keyboard away from it.
+      this.hireLabelsInput.on("focus", () => { this.hireMoved = true; });
+    }
     if (this.role === "rail") {
       this.filterInput = InputState.new({ placeholder: "filter names, tabs, status…" });
       this.filterInput.on("change", () => {
@@ -555,6 +566,10 @@ export default class Office extends View {
     }
 
     if (this.role === "hire") {
+      // The agent's name is the first thing to type.
+      this.hireMoved = false;
+      this.agentNameInput.focus();
+      cx.timer.after(600, () => { if (!this.hireMoved) this.agentNameInput.focus(); });
       // Shown at once from the copy, then looked up again for next time, so an
       // agent installed since (see the install box) shows up when Hire next
       // opens. The list on screen is never swapped under the pointer: only
@@ -2522,8 +2537,20 @@ export default class Office extends View {
     if (id) closeOverlay(id);
   }
 
-  // A new pane showed up (a re-hire): give it the agent name and labels it
-  // had. False while its terminal is not there yet (try again next tick).
+  hireAgentName() {
+    const raw = this.agentNameInput ? String(this.agentNameInput.value() || "") : "";
+    return raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 40);
+  }
+
+  // The Hire dialog's labels; ones that break the rule are left out (the
+  // field's hint turns red while there are any).
+  hireLabels() {
+    return addLabels([], parseLabels(this.hireLabelsInput ? String(this.hireLabelsInput.value() || "") : "").labels);
+  }
+
+  // A hire's (or a re-hire's) pane showed up: give it the agent name and
+  // labels it was hired with. False while its terminal is not there yet (try
+  // again next tick).
   finishHire(paneId, pending) {
     const pane = paneById(paneId);
     if (pending.labels && pending.labels.length && !pane?.terminal) return false;
@@ -2545,11 +2572,13 @@ export default class Office extends View {
     return true;
   }
 
-  // Start a hire with tab.new. It is named and labelled afterwards, on its
-  // card (Rename, + label). tab.new does not say which pane it made, so the
-  // space's tabs are noted first, for the floor to find the new one (where
-  // it landed, and its brief).
+  // Start a hire with tab.new, then give its pane the agent name and labels,
+  // if any were typed (the card changes them later: Rename, + label).
+  // tab.new does not say which pane it made, so the space's tabs are noted
+  // first and the new one is found after. If it is not there yet, the floor
+  // copy (which keeps ticking after this dialog closes) finishes it.
   hire(args, space, brief) {
+    const name = this.hireAgentName();
     const tabs = (space?.tabs || []).map((t) => t.id);
     // Into another space than the selected one: no focus, so Herdr stays where
     // it is (the office never switches spaces on its own); the floor shows where it went.
@@ -2559,6 +2588,11 @@ export default class Office extends View {
     if (brief && space?.id && !demoOn() && shared("office.allowSend") === true) {
       setShared("office.hireBriefs", [...(shared("office.hireBriefs") || []), { space: space.id, tabs, at: Date.now(), mcp: mcpOn(shared(MCP_DOC)) }]);
     }
+    const labels = this.hireLabels();
+    if ((!name && !labels.length) || !space?.id || demoOn()) return;
+    const pending = { space: space.id, tabs, name, labels, at: Date.now() };
+    const pane = newHirePane(spaces(), panes(), pending);
+    if (!pane || !this.finishHire(pane, pending)) setShared("office.hireNames", [...(shared("office.hireNames") || []), pending]);
   }
 
   // Floor copy, every tick: once a hired agent is up and idle, send it the

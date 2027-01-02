@@ -41,7 +41,7 @@ export const CARDS = [
   {
     id: "hire",
     title: "Hire an agent",
-    body: "Open Team on the rail and choose + Hire. Pick the space beside Hire into, then click an agent, or Terminal for a plain shell. It starts at once and gets a desk; name it and add labels on its card.",
+    body: "Open Team on the rail and choose + Hire. Pick the space beside Hire into, add a name and labels if you like, then click an agent, or Terminal for a plain shell. It starts at once and gets a desk.",
     gif: "mods/office/assets/tour/hire.gif",
     w: 480,
     h: 300,

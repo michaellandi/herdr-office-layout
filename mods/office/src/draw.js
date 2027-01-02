@@ -3406,11 +3406,23 @@ export function drawHire(view) {
   const choicesNow = pickable(spaces(), archivedIds(shared("office.archive")));
   // One header row: the New tab is "Hire into SPACE ▾" (where it goes, a
   // dropdown), then Closed, then ×. No title: the tab says it.
+  // A field in one row, its label beside its box.
+  const row = (title, state, id, tip) => h_flex().items_center().gap(8)
+    .child(div().w(60).flex_none().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title))
+    .child(div().id(`${id}-box`).flex_1().tooltip(tip).child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
+  const typed = view.hireLabelsInput ? parseLabels(view.hireLabelsInput.value() || "") : { labels: [], bad: [] };
+  const tooMany = new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX;
   const root = v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
     .child(hireHeader(view, space, folder, from))
     .when(view.hireIntoOpen && view.hireTab !== "closed", (el) => el.child(spaceList(view, space, "hire-into", choicesNow, (id) => view.pickHireInto(id))));
   if (view.hireTab === "closed") return root.child(drawClosed(view, space));
   return root
+    // Name and labels, set when it starts (the card changes them later).
+    // The labels' rule is the tooltip, and a red line only while what is
+    // typed breaks it.
+    .when(!!view.agentNameInput, (el) => el.child(row("Name", view.agentNameInput, "hire-agent-name", "What to call it, on the floor and its card")))
+    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels", `${LABEL_RULE}; commas for several`))
+      .when(typed.bad.length > 0 || tooMany, (e2) => e2.child(div().pl(68).child(labelHint(typed.bad, tooMany ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null)))))
     .when(!!nodeWarn, (el) => el.child(div().id("hire-node-warning").px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))
     .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
@@ -3618,15 +3630,14 @@ function catalogBody(catalog, view) {
     .on_click((_e, cx) => action(cx))
     .child(text));
   const help = missing.find((a) => agentId(a) === view.hireHelp) || null;
-  // Under the tiles, one line: where the name and labels are set, and the
-  // agents that are not installed, folded ("4 more agents ▾"). Open, they
-  // are listed, and one of them shows how to get it.
+  // Under the tiles, the agents that are not installed, folded ("4 more
+  // agents ▾"). Open, they are listed, and one of them shows how to get it.
   const open = !!view.hireMissing;
   return v_flex().gap(10)
     .child(h_flex().flex_wrap().gap(8).children([terminal, ...agents]))
-    .child(h_flex().gap(8).items_center()
-      .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(C.dim).child("Name and labels: after it starts, on its card."))
-      .when(missing.length > 0, (el) => el.child(small("hire-missing-toggle", `${missing.length} more agent${missing.length === 1 ? "" : "s"} ${open ? "▴" : "▾"}`, open,
+    .when(missing.length > 0, (el0) => el0.child(h_flex().gap(8).items_center()
+      .child(div().flex_1())
+      .child(small("hire-missing-toggle", `${missing.length} more agent${missing.length === 1 ? "" : "s"} ${open ? "▴" : "▾"}`, open,
         (cx) => view.toggleHireMissing(cx), open ? "Hide the agents that are not installed" : "Agents Hire knows that are not installed here"))))
     // The install box goes above the list it came from, so it is in view
     // even when the whole list is open.

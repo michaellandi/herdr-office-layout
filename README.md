@@ -143,7 +143,7 @@ An agent's tools are listed under [Office tools for agents](#office-tools-for-ag
 
 ## Hiring and helper trees
 
-**+ Hire** starts a terminal or an installed agent in a new tab with one click; name it and add labels on its card. The rail's **Team ▾** menu holds **+ Hire** and **Standup**, which types the same line into up to 12 idle terminals, only when **Answer for me** sending is on. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
+**+ Hire** starts a terminal or an installed agent in a new tab, with an optional name and labels. The rail's **Team ▾** menu holds **+ Hire** and **Standup**, which types the same line into up to 12 idle terminals, only when **Answer for me** sending is on. Agents start helpers of their own (`hc run`, or `helper_hire` with the office tools), and helpers start theirs.
 
 ![The Team menu open on the rail: + Hire and Standup, above Team and Threads](docs/team-menu.png)
 

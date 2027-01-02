@@ -5,7 +5,10 @@
 // In Dark and in Cyberpunk. Every name is invented.
 import { test, describe, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { registerHostStub, walk } from "../artifacts/hoststub.mjs";
 
 globalThis.__ov = { opened: [] };
@@ -147,9 +150,15 @@ test("two rows added to a group are counted: the popup fits every row, with no e
   const anchor = "      row(hireLimitRow(view)),\n";
   assert.ok(src.includes(anchor), "the Hiring group still starts with the helper limit row");
   const extra = `${anchor}      row(switchRow(view, "todos-open", "Extra switch", "A row added to Hiring", false)),\n      row(settingRow("todos-hour", "Extra chip row", "Another row added to Hiring", valueChip("1 hour"), () => {})),\n`;
-  const copy = new URL(`../../../mods/office/src/draw-extra-rows-${process.pid}.js`, import.meta.url);
-  writeFileSync(copy, src.replace(anchor, extra));
+  // The copy goes in a folder of its own, never in mods/office/src: every
+  // draw test reads that folder when it starts (hoststub.mjs hostNames), and
+  // one that listed the copy as it was removed stopped with ENOENT. Its
+  // imports point back at src, so it shares the same modules.
+  const srcDir = new URL("../../../mods/office/src/", import.meta.url);
+  const dir = mkdtempSync(join(tmpdir(), "settings-rows-"));
+  const copy = pathToFileURL(join(dir, "draw-extra-rows.js"));
   try {
+    writeFileSync(copy, src.replace(anchor, extra).replace(/from "\.\/([^"]+)"/g, (_m, f) => `from "${new URL(f, srcDir).href}"`));
     const X = await import(copy.href);
     const v = view();
     const drawn = (D_) => walk(D_.drawSettings(v)).filter((n) => n.calls.some((c) => c.m === "h" && c.a[0] === D.SETTING_ROW)).length;
@@ -160,6 +169,6 @@ test("two rows added to a group are counted: the popup fits every row, with no e
     assert.equal(grown, 6 * 24 + 13 * (D.SETTING_ROW + 2) + 5 * 9 + 14, "heads, every row drawn, the rules, the padding: nothing missing, nothing spare");
     assert.equal(grown - D.settingsHeight(v), 2 * (D.SETTING_ROW + 2), "exactly the two added rows");
   } finally {
-    rmSync(copy, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });

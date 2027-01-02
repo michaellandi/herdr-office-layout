@@ -6,6 +6,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 ### Changed
 
+- **No + Hire here on a desk's card.** On an agent's card it read like "hire a helper for this agent", but it hired a new desk into the card's space. A room's **+ HIRE** and the **Into** picker in **Team ▾ › + Hire** do that.
 - **Ten more lounge conversations** (flaky tests, LGTM, regex, prod, a vintage TODO, DNS, sudo, estimates, naming, approvals).
 
 ### Fixed

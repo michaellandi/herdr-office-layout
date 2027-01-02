@@ -645,8 +645,9 @@ export function drawRail(view) {
     row.child(filter.flex_1().min_w(60))
       .child(railIconKey("filter-close", "mods/office/assets/icons/close.svg", "Close the filter", () => view.toggleRailFilter()));
   } else {
-    if (level < 2) row.child(filter.flex_1().min_w(80).max_w(280));
-    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
+    // Team and Threads first, then the filter taking the rest of the row (or,
+    // narrower, its icon). The order here is the order on screen and the
+    // order Tab moves through.
     if (level < 5) row.child(level < 1
       ? railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e))
       : railIconKey("team-btn", "mods/office/assets/icons/team.svg", "Team: hire or ask for a standup", () => view.openTeam(), div().text_size(ts("xs")).text_color(C.soft).child("▾"), false, tight).on_mouse_down("left", (e) => view.teamAt(e)));
@@ -654,8 +655,11 @@ export function drawRail(view) {
       ? threadsButton(view)
       : railIconKey("threads-btn", "mods/office/assets/icons/threads.svg", threadsDock().on ? "Hide Threads" : "Conversations between agents", () => view.toggleThreads(),
         live > 0 ? div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)) : null, threadsDock().on, tight));
+    if (level < 2) row.child(filter.flex_1().min_w(80));
+    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
   }
-  row.child(div().flex_1().min_w(0));
+  // The filter box takes the rest itself; otherwise a spacer pushes the panel keys right.
+  if (filtering || level >= 2) row.child(div().flex_1().min_w(0));
   // While macOS blocks the folder the panels would show, they could only show
   // it as empty: their buttons give way to the warning (and its dialog).
   if (view.access?.verdict === "blocked") row.child(accessWarning(view));

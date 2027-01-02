@@ -488,9 +488,11 @@ const asError = (e, version) => {
   return { isError: true, content: [{ type: "text", text: `ERROR: ${e.message}` }], ...(version >= "2025-06-18" ? { structuredContent: data } : {}) };
 };
 
-function serverVersion() {
+// The mod's version, from its mod.json ("0" when it cannot be read). Exported,
+// with the file as an argument, for its own test.
+export function serverVersion(file = fileURLToPath(new URL("../mod.json", import.meta.url))) {
   try {
-    return JSON.parse(readFileSync(fileURLToPath(new URL("../mod.json", import.meta.url)), "utf8")).version || "0";
+    return JSON.parse(readFileSync(file, "utf8")).version || "0";
   } catch {
     return "0";
   }
@@ -506,8 +508,9 @@ export function outsideOffice(env) {
 
 // The caller's terminal gets office.mcp, so office-say's first-contact block
 // (about office-say) is not added to messages for an agent that has the tools;
-// not office.briefed, which means told about office-say. Best effort.
-function markMcp(env) {
+// not office.briefed, which means told about office-say. Best effort
+// (exported for its own test: a failing hc is only reached from a real server).
+export function markMcp(env) {
   const id = String(env.HC_TERMINAL_ID || "").trim();
   if (!id) return;
   try {

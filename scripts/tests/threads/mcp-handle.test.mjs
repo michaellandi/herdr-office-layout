@@ -3,12 +3,15 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
+import { writeFileSync } from "node:fs";
 import { fakeCore, inProcess, use, threadValue } from "./fixtures.mjs";
 import { KINDS, RESULT_STATES, MAX_TEXT } from "../../../mods/office/src/threads.js";
 import { mcpInstructions } from "../../../mods/office/src/steering.js";
 
-await inProcess();
+const WRAPPER = await inProcess();
 const M = await import("../../../mods/office/mcp/office-mcp.mjs");
+const { setTransport } = await import("../../../mods/office/mcp/office-core.mjs");
+const { inProcessTransport } = await import("./fixtures.mjs");
 
 const cores = [];
 const core = (o) => { const c = fakeCore(o); cores.push(c); return c; };
@@ -167,6 +170,45 @@ describe("serve over streams", () => {
       { jsonrpc: "2.0", id: 2, error: { code: -32601, message: "method not found: nope" } },
       { jsonrpc: "2.0", id: 3, result: {} },
     ]);
+  });
+});
+
+describe("paths a real server reaches, run here too", () => {
+  test("thread_list mine: the caller's own threads, and an error without HC_TERMINAL_ID", () => {
+    const c = use(core({ docs: {
+      "office.thread.th-test0001": { value: threadValue({ id: "th-test0001", members: ["t1", "t2"] }), version: 1 },
+      "office.thread.th-test0002": { value: threadValue({ id: "th-test0002", from: "t5", members: ["t5", "t6"] }), version: 1 },
+      "office.threads": { value: { ids: ["th-test0001", "th-test0002"] }, version: 1 },
+    } }), "t2");
+    assert.ok(c);
+    assert.deepEqual(M.callTool("thread_list", { mine: true }, { HC_TERMINAL_ID: "t2" }).threads.map((t) => t.id), ["th-test0001"]);
+    use(c, "");
+    assert.throws(() => M.callTool("thread_list", { mine: true }, {}), (e) => e.code === "no_identity" && /mine needs HC_TERMINAL_ID/.test(e.message));
+    assert.equal(M.callTool("thread_list", {}, {}).count, 2, "without mine, no identity is needed");
+  });
+
+  test("serverVersion: the mod's version, else 0 for a missing file or one without a version", () => {
+    assert.match(M.serverVersion(), /^\d+\.\d+/);
+    assert.equal(M.serverVersion("/hol-no-such/mod.json"), "0");
+    const c = core();
+    const file = `${c.dir}/mod.json`;
+    writeFileSync(file, JSON.stringify({ place: "none" }));
+    assert.equal(M.serverVersion(file), "0");
+  });
+
+  test("markMcp: an hc that fails is not an error (best effort), and no id asks nothing", () => {
+    use(core(), "t1");
+    const base = inProcessTransport(WRAPPER);
+    let asked = 0;
+    setTransport(() => { asked += 1; throw new Error("hc is not there"); });
+    try {
+      assert.doesNotThrow(() => M.markMcp({ HC_TERMINAL_ID: "t1" }));
+      assert.equal(asked, 1);
+      M.markMcp({});
+      assert.equal(asked, 1, "no HC_TERMINAL_ID: hc is not asked");
+    } finally {
+      setTransport(base);
+    }
   });
 });
 

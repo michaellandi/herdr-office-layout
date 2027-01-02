@@ -5,7 +5,7 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
-import { shared } from "herdr";
+import { shared, agents, spaces } from "herdr";
 import { C } from "./theme.js";
 import { artifactWho, resizable, skinKey, skinText } from "./draw.js";
 import { scaleNow } from "./scale.js";
@@ -13,7 +13,7 @@ import { truncate } from "./text.js";
 import { fmtBytes, hostOf, liveEntries } from "./artifacts.js";
 import { progressWords } from "./artifactfetch.js";
 import { deleteChoices, choiceLabel } from "./artifactdelete.js";
-import { FILTERS, listRows, pageRows, authorsOf, machinesOf, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, closeTip, isPage, viewKind } from "./artifactui.js";
+import { listRows, pageRows, filterChoices, filterKey, filtersOn, NO_FILTERS, ageWord, lineDiff, foldChanges, patchRows, patchFiles, codeWindow, splitTables, KIND_WORD, iconOf, closeTip, isPage, viewKind } from "./artifactui.js";
 import { safeHref } from "./pagehtml.js";
 
 const SM = 13;
@@ -22,7 +22,9 @@ const ts = (name) => (TYPE[name] || SM) / (scaleNow() || 1);
 const MONO = "Geist Mono";
 const ICONS = "mods/office/assets/icons";
 
-export const artState = () => ({ filter: "all", author: null, machine: null, thread: null, pages: 1, open: null });
+// The view's state: the three filters (artifactui.js cleanFilters), the thread
+// chip, which filter's list is open (menu), pages and the open artifact.
+export const artState = () => ({ ...NO_FILTERS, thread: null, menu: null, pages: 1, open: null });
 
 const stop = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
 
@@ -79,29 +81,75 @@ function head(view, title, left = [], right = []) {
 
 // ---- The list ----------------------------------------------------------------
 
-function pills(view, entries) {
-  const st = view.art;
-  const authors = authorsOf(entries);
-  const machines = machinesOf(entries);
-  const row = h_flex().flex_none().px(10).py(6).gap(4).items_center().flex_wrap()
-    .children(FILTERS.map((f) => button(`art-filter-${f.id}`, f.label, (cx) => view.artSet({ filter: f.id, pages: 1 }, cx), { on: st.filter === f.id })));
-  const extra = h_flex().flex_none().px(10).pb(6).gap(4).items_center().flex_wrap();
-  const cycle = (list, cur, key) => {
-    const at = list.indexOf(cur);
-    return at + 1 >= list.length ? null : list[at + 1];
+// What the entries do not say, from the floor as it is now: where a desk is
+// (for artifacts made before spaces were recorded), a space's name, and a
+// desk's floor name.
+function filterCtx() {
+  const ag = Array.isArray(agents()) ? agents() : [];
+  const sp = Array.isArray(spaces()) ? spaces() : [];
+  return {
+    spaceOf: (key) => (ag.find((a) => a && a.address === key) || {}).space || null,
+    spaceName: (id) => (sp.find((x) => x && x.id === id) || {}).name || null,
+    // A desk on another machine is keyed machine/address; its name is the one that machine's floor gives it.
+    deskName: (key) => {
+      const cut = String(key).indexOf("/");
+      const machine = cut > 0 ? key.slice(0, cut) : null;
+      const by = cut > 0 ? key.slice(cut + 1) : key;
+      const w = artifactWho(by, null, machine);
+      return w && w !== by && w !== "someone" ? w : null;
+    },
   };
-  if (authors.length > 1) {
-    const by = authors.map((a) => a.by);
-    const picked = authors.find((a) => a.by === st.author);
-    const name = picked ? whoOf({ by: picked.by, name: picked.name }) : null;
-    extra.child(button("art-author", name ? `From ${truncate(name, 14)}` : "From anyone", (cx) => view.artSet({ author: st.author === null ? by[0] : cycle(by, st.author), pages: 1 }, cx), { on: !!st.author, tip: "Press to go through the authors" }));
+}
+
+const idOf = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_");
+
+// One row of an open filter list: its name, its count, picked or not.
+function choiceRow(id, label, count, on, pick, indent = 0) {
+  return stop(h_flex().id(id).gap(6).items_center().pl(8 + indent).pr(8).h(24).rounded(5).cursor_pointer()
+    .bg(on ? C.pick : "#00000000").hover((x) => x.bg(C.hover))
+    .on_click((_e, cx) => pick(cx))
+    .child(div().flex_1().min_w(0).truncate().text_size(ts("sm")).text_color(on ? C.ink : C.soft).child(label))
+    .child(div().flex_none().text_size(ts("xs")).text_color(C.dim).child(String(count))));
+}
+
+// Type | Desk | Space: three dropdown keys side by side, a "clear" key when any
+// is set, and under them the open one's choices with their counts (a choice
+// with nothing under the other two filters is left out). Desks list their
+// helpers under them.
+function filterBar(view, entries, ctx) {
+  const st = view.art;
+  const ch = filterChoices(entries, st, ctx);
+  const total = (list) => list.reduce((n, x) => n + x.count, 0);
+  const set = (patch) => (cx) => view.artSet({ ...patch, menu: null, pages: 1 }, cx);
+  const key = (which, on) => {
+    const k = filterKey(which, st, ch);
+    return button(`art-filter-${which}`, `${k.label} ▾`, (cx) => view.artSet({ menu: st.menu === which ? null : which }, cx), { on, tip: k.tip });
+  };
+  // One row, never wrapped: a set key shows only its value (filterKey), and clear is a small × key.
+  const row = h_flex().flex_none().px(10).py(6).gap(4).items_center().overflow_hidden()
+    .child(key("type", st.type !== "all"))
+    .child(key("desk", !!(st.desk || st.author)))
+    .child(key("space", !!st.space))
+    .when(filtersOn(st), (el) => el.child(button("art-filters-clear", "×", set({ ...NO_FILTERS }), { tip: "Clear filters" })));
+  let list = null;
+  if (st.menu === "type") {
+    list = ch.type.map((t) => choiceRow(`art-type-${t.id}`, t.label, t.count, st.type === t.id, set({ type: t.id })));
+  } else if (st.menu === "desk") {
+    list = [choiceRow("art-desk-all", "All", total(ch.desk), !st.desk && !st.author, set({ desk: null, author: null }))];
+    for (const d of ch.desk) {
+      if (d.key) list.push(choiceRow(`art-desk-${idOf(d.key)}`, d.name, d.count, st.desk === d.key, set({ desk: d.key, author: null })));
+      for (const h of d.helpers) list.push(choiceRow(`art-author-${idOf(h.key)}`, `› ${h.name}`, h.count, st.author === h.key, set({ author: h.key, desk: null }), 14));
+    }
+  } else if (st.menu === "space") {
+    list = [choiceRow("art-space-all", "All", total(ch.space), !st.space, set({ space: null })),
+      ...ch.space.map((x) => choiceRow(`art-space-${idOf(x.id)}`, x.name, x.count, st.space === x.id, set({ space: x.id })))];
   }
-  if (machines.length > 1) {
-    const label = st.machine === null ? "Any computer" : st.machine === "" ? "This computer" : st.machine;
-    extra.child(button("art-machine", label, (cx) => view.artSet({ machine: st.machine === null ? machines[0] : cycle(machines, st.machine), pages: 1 }, cx), { on: st.machine !== null, tip: "Press to go through the computers" }));
-  }
-  if (st.thread) extra.child(button("art-thread", `Thread ${truncate(st.thread, 16)}  ×`, (cx) => view.artSet({ thread: null, pages: 1 }, cx), { on: true, tip: "Show every thread again" }));
-  return v_flex().flex_none().child(row).when(authors.length > 1 || machines.length > 1 || !!st.thread, (el) => el.child(extra));
+  const extra = st.thread
+    ? h_flex().flex_none().px(10).pb(6).gap(4).items_center().child(button("art-thread", `Thread ${truncate(st.thread, 16)}  ×`, (cx) => view.artSet({ thread: null, pages: 1 }, cx), { on: true, tip: "Show every thread again" }))
+    : null;
+  return v_flex().flex_none().child(row)
+    .when(!!list, (el) => el.child(v_flex().id(`art-menu-${st.menu}`).mx(10).mb(6).p(4).gap(1).rounded(8).bg(C.input).border(1).border_color(C.line).max_h(260).overflow_y_scrollbar().children(list || [])))
+    .when(!!extra, (el) => el.child(extra));
 }
 
 function listRow(view, e, fresh) {
@@ -124,8 +172,8 @@ function listRow(view, e, fresh) {
 function drawList(view) {
   const st = view.art;
   const all = entriesShared();
-  // The pick is kept as `filter` (the pill's id); listRows takes it as `kind`.
-  const rows = listRows(all, { ...st, kind: st.filter });
+  const ctx = filterCtx();
+  const rows = listRows(all, st, ctx);
   const { shown, hidden } = pageRows(rows, st.pages);
   const was = shared("office.artifacts.seen")?.was;
   const live = liveEntries(all).length;
@@ -136,14 +184,14 @@ function drawList(view) {
     : !rows.length
       ? v_flex().flex_1().items_center().justify_center().gap(6).px(20)
         .child(div().text_size(ts("sm")).text_color(C.dim).child("Nothing matches these filters."))
-        .child(button("art-clear", "Clear filters", (cx) => view.artSet({ filter: "all", author: null, machine: null, thread: null, pages: 1 }, cx)))
+        .child(button("art-clear", "Clear filters", (cx) => view.artSet({ ...NO_FILTERS, thread: null, menu: null, pages: 1 }, cx)))
       : div().id("art-list").flex_1().min_h(0).overflow_y_scrollbar()
         .child(v_flex().p(8).gap(2)
           .children(shown.map((e) => listRow(view, e, Number.isFinite(was) && e.updated > was)))
           .when(hidden > 0, (el) => el.child(h_flex().justify_center().pt(6).child(button("art-more", `Show ${Math.min(hidden, 20)} more (${hidden} left)`, (cx) => view.artSet({ pages: st.pages + 1 }, cx))))));
   return v_flex().id("office-artifacts").size_full().bg(C.card).text_color(C.ink)
     .child(head(view, `Artifacts${live ? `  ${live}` : ""}`))
-    .child(pills(view, all))
+    .child(filterBar(view, all, ctx))
     .child(body);
 }
 

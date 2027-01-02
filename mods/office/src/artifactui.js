@@ -6,11 +6,13 @@
 // main.js. docs/plans/artifacts.md is the design.
 
 import { KINDS, fmtBytes, hostOf, liveEntries, unseenCount } from "./artifacts.js";
+import { truncate } from "./text.js";
 
-// The pills over the list. A pill is a group of kinds.
+// The Type filter's choices. A type is a group of kinds.
 export const FILTERS = [
   { id: "all", label: "All", kinds: [...KINDS, "page"] },
-  { id: "docs", label: "Docs", kinds: ["markdown", "text", "code", "page"] },
+  { id: "docs", label: "Docs", kinds: ["markdown", "text", "page"] },
+  { id: "code", label: "Code", kinds: ["code"] },
   { id: "images", label: "Images", kinds: ["image"] },
   { id: "diffs", label: "Diffs", kinds: ["diff"] },
   { id: "links", label: "Links", kinds: ["link"] },
@@ -23,16 +25,132 @@ export const LINES_PAGE = 300;
 
 export const filterOf = (id) => FILTERS.find((f) => f.id === id) || FILTERS[0];
 
-// The entries the person sees under `f` ({ kind, author, thread, machine }, all
-// optional), newest first. Tombstones are not listed.
-export function listRows(entries, f = {}) {
-  const kinds = filterOf(f.kind).kinds;
+// ---- The filters: Type, Desk and Space ------------------------------------
+//
+// Three filters over the list, combined: Type (a group of kinds, FILTERS), Desk
+// (the desk whose agents put it, or one helper under it: `desk` or `author`)
+// and Space (where its desk was: `space`). A thread chip can narrow it too.
+// Addresses and space ids of an artifact on another machine are written as
+// that machine names them, so they are qualified with the machine here.
+// `ctx` tells what the entries do not: { spaceOf(deskKey) -> space id or
+// null (where the desk is now, for an artifact made before spaces were
+// recorded), spaceName(id), deskName(key) }.
+export const NO_FILTERS = Object.freeze({ type: "all", desk: null, author: null, space: null });
+// The space of an artifact no space is known for.
+export const NO_SPACE = "-";
+const qualify = (e, a) => (a && e.machine && !String(a).includes("/") ? `${e.machine}/${a}` : a || null);
+export const authorKeyOf = (e) => qualify(e, e.by);
+export const deskKeyOf = (e) => qualify(e, e.root || e.by);
+export const spaceIdOf = (e, ctx = {}) => (e.space ? qualify(e, e.space) : (typeof ctx.spaceOf === "function" ? ctx.spaceOf(deskKeyOf(e)) : null)) || NO_SPACE;
+
+// The filters as kept (shared values, one per window), made safe.
+export function cleanFilters(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const str = (v) => (typeof v === "string" && v && v.length <= 120 ? v : null);
+  return { type: FILTERS.some((f) => f.id === r.type) ? r.type : "all", desk: str(r.desk), author: str(r.author), space: str(r.space) };
+}
+// Where a window keeps its filters (the panel and the pop-out each their own),
+// and what to keep after a change: the cleaned filters, or null when the
+// change touched none of them.
+export const filtersKey = (popped) => (popped ? "office.artifactsFilters.window" : "office.artifactsFilters.panel");
+export const keptFilters = (patch, art) => (patch && ["type", "desk", "author", "space"].some((k) => k in patch) ? cleanFilters(art) : null);
+export const filtersOn = (f) => !!f && ((f.type && f.type !== "all") || !!f.desk || !!f.author || !!f.space);
+
+// Does `e` pass `f`, leaving out the filter named `skip` (for its own counts)?
+function passes(e, f, ctx, skip = null) {
+  if (skip !== "type" && !filterOf(f.type ?? f.kind).kinds.includes(viewKind(e))) return false;
+  if (skip !== "desk" && f.desk && deskKeyOf(e) !== f.desk) return false;
+  if (skip !== "desk" && f.author && authorKeyOf(e) !== f.author) return false;
+  if (skip !== "space" && f.space && spaceIdOf(e, ctx) !== f.space) return false;
+  if (f.thread && !(e.threads || []).includes(f.thread)) return false;
+  if (f.machine !== undefined && f.machine !== null && (e.machine || "") !== f.machine) return false;
+  return true;
+}
+
+// The entries the person sees under `f` ({ type, desk, author, space, thread },
+// all optional; `kind` is the old name of type), newest first. Tombstones are not listed.
+export function listRows(entries, f = {}, ctx = {}) {
   return liveEntries(entries || [])
-    .filter((e) => kinds.includes(viewKind(e)))
-    .filter((e) => !f.author || e.by === f.author)
-    .filter((e) => !f.thread || (e.threads || []).includes(f.thread))
-    .filter((e) => f.machine === undefined || f.machine === null || (e.machine || "") === f.machine)
+    .filter((e) => passes(e, f, ctx))
     .sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
+}
+
+// What each dropdown offers, with how many artifacts each choice has under
+// the other two filters. A choice with none is left out, unless it is the
+// one picked (so it can be seen and changed).
+//   { type: [{ id, label, count }],
+//     desk: [{ key, name, count, helpers: [{ key, name, count }] }],
+//     space: [{ id, name, count }] }
+export function filterChoices(entries, f = {}, ctx = {}) {
+  const live = liveEntries(entries || []);
+  const byType = live.filter((e) => passes(e, f, ctx, "type"));
+  const type = FILTERS.map((t) => ({ id: t.id, label: t.label, count: byType.filter((e) => t.kinds.includes(viewKind(e))).length }))
+    .filter((t) => t.id === "all" || t.count || t.id === f.type);
+  const byDesk = live.filter((e) => passes(e, f, ctx, "desk"));
+  const desks = new Map();
+  for (const e of byDesk) {
+    const key = deskKeyOf(e);
+    if (!key) continue;
+    const d = desks.get(key) || { key, name: null, count: 0, helpers: new Map() };
+    d.count += 1;
+    const by = authorKeyOf(e);
+    if (by === key) d.name = d.name || e.name || null;
+    else {
+      const h = d.helpers.get(by) || { key: by, name: e.name || by, count: 0 };
+      h.count += 1;
+      d.helpers.set(by, h);
+    }
+    desks.set(key, d);
+  }
+  const deskName = (key, fallback) => (typeof ctx.deskName === "function" && ctx.deskName(key)) || fallback || key;
+  const byName = (a, b) => a.name.localeCompare(b.name) || (a.key < b.key ? -1 : 1);
+  const desk = [...desks.values()].map((d) => ({ key: d.key, name: deskName(d.key, d.name), count: d.count, helpers: [...d.helpers.values()].sort(byName) })).sort(byName);
+  // A pick with nothing under the other two stays listed with 0, named as its
+  // artifacts name it (a helper under its desk's name), not by its address.
+  const savedName = (key, keyOf) => (live.find((e) => keyOf(e) === key && e.name) || {}).name || null;
+  for (const [k, want] of [["desk", f.desk], ["author", f.author]]) {
+    if (!want || desk.some((d) => (k === "desk" ? d.key === want : d.helpers.some((h) => h.key === want)))) continue;
+    if (k === "desk") { desk.push({ key: want, name: deskName(want, savedName(want, authorKeyOf)), count: 0, helpers: [] }); continue; }
+    const own = live.find((e) => authorKeyOf(e) === want);
+    const home = own ? deskKeyOf(own) : want;
+    desk.push({ key: null, name: deskName(home, savedName(home, authorKeyOf)), count: 0, helpers: [{ key: want, name: savedName(want, authorKeyOf) || want, count: 0 }] });
+  }
+  const bySpace = live.filter((e) => passes(e, f, ctx, "space"));
+  const spaces = new Map();
+  for (const e of bySpace) {
+    const id = spaceIdOf(e, ctx);
+    spaces.set(id, (spaces.get(id) || 0) + 1);
+  }
+  if (f.space && !spaces.has(f.space)) spaces.set(f.space, 0);
+  const spaceName = (id) => (id === NO_SPACE ? "No space" : (typeof ctx.spaceName === "function" && ctx.spaceName(id)) || id);
+  const space = [...spaces].map(([id, count]) => ({ id, name: spaceName(id), count })).sort((a, b) => (a.id === NO_SPACE) - (b.id === NO_SPACE) || a.name.localeCompare(b.name));
+  return { type, desk, space };
+}
+
+// What a filter's button says: "Type: Docs", "Desk: Ada", "Space: harbor", or "… All".
+export function filterLabel(which, f, choices) {
+  if (which === "type") return `Type: ${(choices.type.find((t) => t.id === f.type) || { label: "All" }).label}`;
+  if (which === "desk") {
+    if (f.author) {
+      for (const d of choices.desk) { const h = d.helpers.find((x) => x.key === f.author); if (h) return `Desk: ${d.name} › ${h.name}`; }
+      return `Desk: ${f.author}`;
+    }
+    return `Desk: ${f.desk ? (choices.desk.find((d) => d.key === f.desk) || { name: f.desk }).name : "All"}`;
+  }
+  return `Space: ${f.space ? (choices.space.find((x) => x.id === f.space) || { name: f.space }).name : "All"}`;
+}
+
+// What a filter's key shows: "Type: All" while it is not set, else only the
+// picked value (a helper without its desk), cut to KEY_CHARS, so the three keys
+// and the clear key stay on one row at the docked width in every look. The
+// tooltip has the whole of it.
+export const KEY_CHARS = 10;
+export function filterKey(which, f, choices) {
+  const full = filterLabel(which, f, choices);
+  const set = which === "type" ? f.type !== "all" : which === "desk" ? !!(f.desk || f.author) : !!f.space;
+  if (!set) return { label: full, tip: `Show artifacts by ${which}` };
+  const value = full.slice(full.indexOf(": ") + 2);
+  return { label: truncate(value.includes(" › ") ? value.slice(value.lastIndexOf(" › ") + 3) : value, KEY_CHARS), tip: full };
 }
 
 // `pages` pages of PAGE rows, and how many are still hidden.

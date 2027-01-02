@@ -386,6 +386,13 @@ export const flagFor = (sender, target, name) => (mentionAllowed(sender.talk, se
   ? null
   : `${name}: outside office.talk=${TALK_OK.includes(sender.talk) ? sender.talk : "off"}`);
 
+// The space the sender's desk is in (its herdr.space label), kept on a new
+// artifact for the list's Space filter: { space } or nothing.
+const spaceFor = (sender) => {
+  const desk = sender.root && sender.root !== sender.address ? whoIs(sender.root) : sender;
+  return desk && desk.space ? { space: String(desk.space) } : {};
+};
+
 const senderFor = (me) => {
   const w = whoIs(me);
   return { ...w, root: w.root ? qualifyParent(w.address, w.root) : null };
@@ -507,7 +514,7 @@ export function put(me, args = {}) {
     checkCount(entries);
     const id = freshId(entries);
     const art = {
-      id, kind: "link", title, author: sender.address, authorName: sender.name || undefined, root: sender.root, created: now, updated: now, url: u.href,
+      id, kind: "link", title, author: sender.address, authorName: sender.name || undefined, root: sender.root, ...spaceFor(sender), created: now, updated: now, url: u.href,
       versions: [{ n: 1, at: now, by: sender.address, name: A.hostOf(u.href) || "link", size: 0, ...(note ? { note } : {}) }],
       members: shareWith.map((t) => t.address).filter((a) => a !== sender.address), threads: [], flags: [], shared: [{ by: sender.address, at: now, ...(args.thread ? { thread: args.thread } : {}) }],
       ...(ttl ? { exp: now + ttl * 1000 } : {}),
@@ -524,7 +531,7 @@ export function put(me, args = {}) {
   const stored = storeFile(root, id, 1, m.name, m.buf);
   const file = stored.file;
   const art = {
-    id, kind: m.kind, title, author: sender.address, authorName: sender.name || undefined, root: sender.root, created: now, updated: now, dir: root,
+    id, kind: m.kind, title, author: sender.address, authorName: sender.name || undefined, root: sender.root, ...spaceFor(sender), created: now, updated: now, dir: root,
     versions: [A.cleanVersion({ n: 1, at: now, by: sender.address, name: m.name, file, abs: stored.abs, size: m.buf.length, sha: sha256(m.buf), note, lang: m.lang, mime: m.mime, stats: m.stats })],
     members: shareWith.map((t) => t.address).filter((a) => a !== sender.address), threads: [], flags: [],
     ...(ttl ? { exp: now + ttl * 1000 } : {}),

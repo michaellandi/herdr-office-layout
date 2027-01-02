@@ -8,7 +8,7 @@ import { MCP_DOC, mcpOn } from "./mcp.js";
 import { REMOTES_DOC, nodeNotice, cardToolsLine, copyUsable } from "./remote.js";
 import { KIRO_DOC, kiroDoc, kiroHireWarning, kiroSettingsNote, kiroConfirmText, kiroLineParts, KIRO_ALLOW_NOTE } from "./kiromcp.js";
 import { archiveList, archivedIds, daysLeft, ARCHIVE_DAYS } from "./archive.js";
-import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn } from "./source.js";
+import { agents, spaces, panes, terminals, termOf, agentOf, paneOfTerminal, paneById, setShared, run, demoOn, demoMark } from "./source.js";
 import { installHelp, runLine, agentId } from "./installs.js";
 import { labelTerms, labelKey, parseLabels, deskLabelFit, LABEL_MAX, LABEL_RULE } from "./labels.js";
 import { C, statusOf, officeStatus, themeLabel, themeIds, themeSpec, art, hasArt, rugFill, roomEdge, arrangement, arcDepthNow, roleArt, propsOn, isFlat, aftOn, servesNow, labelFor, threadsFrame } from "./theme.js";
@@ -34,6 +34,7 @@ import { descendants, layoutTree } from "./subtree.js";
 import { tokenId } from "./lookkey.js";
 import { budgetWords } from "./graph-layout.js";
 import { VIEW_DOC, viewNow } from "./view.js";
+import { CARDS as TOUR_CARDS, REOPEN as TOUR_REOPEN, PICTURE as TOUR_PICTURE, tourButtons } from "./tour.js";
 import { SPACE_VIEW_DOC, ALL as ALL_SPACES, cleanSpaceView, shownSpace, needsYou, needsElsewhere, spaceButtonText, elsewhereText, menuWidth, nameRoom, textPx, MENU_CAP } from "./spaceview.js";
 import { UPDATE_SWITCH_DOC, checkOn } from "./update.js";
 import { SCHEDULES_DOC, cleanSchedules, waitingCount, describeSpec, nextRuns, nextWords, resultWords, whenWords, KINDS, KIND_WORDS, DAYS } from "./schedule.js";
@@ -42,6 +43,21 @@ const castBody = (id) => CAST.find((c) => c.id === id)?.body || "#c8cdd8";
 
 function stop(el) {
   return el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+}
+
+// The demo script's ring (demo-steps.js mark): the one element a tour picture
+// points at, drawn round it only on the demo floor.
+const MARK = "#ffd23f";
+function demoRing(id, el) {
+  if (demoMark() !== id) return el;
+  return div().flex_none().p(2).rounded(10).border(2).border_color(MARK).child(el);
+}
+
+// Hire's agents on the demo floor: made-up rows, so no installed program or
+// path of this computer is drawn (icons from the real list when it has them).
+function demoCatalog(real) {
+  const icon = (key) => (Array.isArray(real) ? real.find((a) => a && a.key === key)?.icon : null) || null;
+  return [["kiro", "Kiro"], ["claude", "Claude Code"], ["codex", "Codex"]].map(([key, name]) => ({ key, name, installed: true, run: [key], icon: icon(key) }));
 }
 
 function iconOf(program, size) {
@@ -122,7 +138,7 @@ export function drawHeader(view) {
       .when(!tight, (el) => el.child(div().flex_none().text_size(ts("lg")).font_weight(800).child("HERDR OFFICE")))
       .child(spaceButton(view, tight ? 12 : 20)))
     .child(h_flex().flex_none().gap(10).items_center()
-      .child(viewButton(compact))
+      .child(demoRing("view-switch", viewButton(compact)))
       .child(themeButton(view))
       .child(schedulesButton(view))
       .child(settingsButton(view)))
@@ -319,7 +335,10 @@ export function drawThemes(view) {
 export function drawSettings(view) {
   const head = (text) => div().px(10).pt(4).pb(1).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text.toUpperCase());
   const line = () => div().h(1).mx(4).my(2).bg(C.line);
-  return v_flex().id("office-settings").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
+  // As tall as the popup (main.js openSettings caps it at the window's room),
+  // and it scrolls when the rows are taller.
+  return v_flex().id("office-settings").size_full().overflow_y_scrollbar().rounded(10).bg(C.card).border(1).border_color(C.line)
+    .child(v_flex().w_full().flex_none().p(6).gap(2)
     .child(head("Answers"))
     .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
     .child(line())
@@ -339,7 +358,24 @@ export function drawSettings(view) {
     .child(line())
     .child(head("Updates"))
     .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
-    .child(updateRow(view));
+    .child(updateRow(view))
+    .child(line())
+    .child(head("Help"))
+    .child(tourRow(view)));
+}
+
+// Settings → Help: the tour (tour.js) again. Closes Settings and opens it.
+function tourRow(view) {
+  return stop(h_flex().id("settings-tour").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .on_click(() => view.tourFromSettings())
+    .child(v_flex().flex_1().min_w(0).gap(1)
+      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Show the tour"))
+      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child("Hire, helpers and the Agent Graph")))
+    // A chip, as the switch rows' on/off: part of the row, so a press on it is
+    // a press on the row (a skinned key stops the press, and the row never
+    // got it).
+    .child(div().id("settings-tour-show").px(8).h(20).flex().items_center().rounded(10).bg(C.chip).text_size(ts("xs")).font_weight(700).text_color(C.ink).child("Show")));
 }
 
 // Settings → Updates, when a newer release is out: "v1.5.0 available ·
@@ -509,15 +545,54 @@ function railButton(id, label, opts, action) {
 export function drawTeam(view) {
   const active = spaces().find((s) => s.active);
   const row = (id, label, hint, color, action) => stop(v_flex().id(id).px(10).py(5).gap(1).rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
+    .when(!demoOn(), (el) => el.hover((s) => s.bg(C.pick)))
     .on_click(() => action())
     .child(div().text_size(ts("sm")).font_weight(700).text_color(color).whitespace_nowrap().child(label))
     .child(div().text_size(ts("xs")).text_color(C.dim).whitespace_nowrap().child(hint)));
   return v_flex().id("office-team").w_full().p(6).gap(2).rounded(10).bg(C.card).border(1).border_color(C.line)
-    .child(row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null)))
+    .child(demoRing("team-hire", row("team-hire", "+ Hire", `A terminal or agent in ${truncate(active?.name || "this space", 18)}`, C.good, () => view.teamHire(active?.id || null))))
     .child(row("team-standup", "Standup", "Ask the idle desks what they are doing", C.ink, () => view.teamStandup()))
     .child(((count) => row("team-rehire", `Re-hire · ${count}`, "Bring an agent back in its conversation",
       count === "none closed" ? C.dim : C.ink, () => view.teamRehire(active?.id || null)))(teamCountText(shared(CLOSED_DOC), active?.id || null)));
+}
+
+// The tour (tour.js): one card at a time, its picture (an animated GIF inside
+// the mod, at PICTURE size so nothing moves while it loads), its title and a
+// few lines; Back, Next (Show me on the cover) and, on the last card, Got it;
+// Skip tour; and a "Don't show this again" box with the way back under it. view.tourCard and
+// view.tourNever are the dialog's own state.
+export function drawTour(view) {
+  const n = TOUR_CARDS.length;
+  // The card shown: the dialog's own, else the one it was opened on (props.card).
+  const i = Math.min(Math.max(0, Number.isInteger(view.tourCard) ? view.tourCard : Number(props()?.card) || 0), n - 1);
+  const card = TOUR_CARDS[i];
+  const b = tourButtons(i, TOUR_CARDS);
+  const go = (k, cx) => { view.tourCard = Math.min(Math.max(0, i + k), n - 1); if (cx) cx.notify(); };
+  const close = () => view.closeTour(view.tourNever === true);
+  const never = view.tourNever === true;
+  const check = stop(h_flex().id("tour-never").gap(8).items_center().cursor_pointer()
+    .on_click((_e, cx) => { view.tourNever = !never; cx.notify(); })
+    .child(div().size(14).flex_none().flex().items_center().justify_center().rounded(3).border(1).border_color(never ? C.accent : C.soft).bg(never ? C.accent : "#00000000")
+      .when(never, (el) => el.child(div().text_size(ts("xs")).font_weight(800).text_color(C.accentInk).child("✓"))))
+    .child(div().text_size(ts("sm")).text_color(C.ink).child("Don't show this again")));
+  const key = (id, label, color, action) => wideKey(id, label, color, (cx) => action(cx));
+  return v_flex().id("office-tour").size_full().p(18).gap(10).rounded(12).bg(C.card).border(1).border_color(C.line).text_color(C.ink)
+    // The cover has no counter; the how-to cards count among themselves.
+    .when(!!b.counter, (el) => el.child(div().w_full().text_size(ts("sm")).text_color(C.dim).child(`Tour · ${b.counter}`)))
+    .child(div().text_size(ts("lg")).font_weight(800).text_color(C.ink).child(card.title))
+    // At the GIF's own pixels (the office scales every size by K; this one is undone), so it stays sharp.
+    .child(h_flex().flex_none().w(TOUR_PICTURE.w / K).h(TOUR_PICTURE.h / K).items_center().justify_center()
+      .child(div().flex_none().w(card.w / K).h(card.h / K).rounded(8).overflow_hidden().bg(C.chip)
+        .child(image(card.gif).w(card.w / K).h(card.h / K))))
+    .child(div().w_full().text_size(ts("sm")).text_color(C.ink).child(card.body))
+    .child(div().flex_1())
+    .child(v_flex().gap(4).child(check).child(div().pl(22).text_size(ts("xs")).text_color(C.dim).child(TOUR_REOPEN)))
+    .child(h_flex().w_full().gap(8).items_center()
+      .when(b.skip, (el) => el.child(key("tour-skip", "Skip tour", C.dim, () => close())))
+      .child(div().flex_1())
+      .when(b.back, (el) => el.child(key("tour-back", "Back", C.soft, (cx) => go(-1, cx))))
+      .when(b.next, (el) => el.child(key("tour-next", b.nextLabel, C.good, (cx) => go(1, cx))))
+      .when(b.done, (el) => el.child(key("tour-done", "Got it", C.good, () => close()))));
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
@@ -3194,7 +3269,8 @@ export function drawHire(view) {
   const hireMachine = spaceMachine(space?.id) || space?.machine || null;
   const remoteSt = hireMachine ? (shared(REMOTES_DOC) || {})[hireMachine] || null : null;
   const remoteReady = !!(remoteSt && copyUsable(remoteSt.install));
-  const catalog = hireMachine && remoteSt && Array.isArray(remoteSt.catalog) && remoteSt.catalog.length ? remoteSt.catalog : Array.isArray(view.catalog) ? view.catalog : null;
+  const realCatalog = hireMachine && remoteSt && Array.isArray(remoteSt.catalog) && remoteSt.catalog.length ? remoteSt.catalog : Array.isArray(view.catalog) ? view.catalog : null;
+  const catalog = demoOn() ? demoCatalog(realCatalog) : realCatalog;
   // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js).
   const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!hireMachine && !remoteReady, status: shared(kiroDoc(hireMachine)), machine: hireMachine });
   const nodeWarn = hireMachine ? nodeNotice(hireMachine, remoteSt) : null;
@@ -3396,16 +3472,17 @@ function catalogBody(catalog, view) {
   if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
   const missing = catalog.filter((a) => a && !a.installed && (a.name || a.key));
+  // No hover on the demo floor: the pointer is not part of a tour picture.
   const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(32).px(10).items_center().gap(6).rounded(8).cursor_pointer()
-    .bg(C.chip).border(1).border_color(C.line).hover((s) => s.bg(C.hover).border_color(C.accent))
+    .bg(C.chip).border(1).border_color(C.line).when(!demoOn(), (el) => el.hover((s) => s.bg(C.hover).border_color(C.accent)))
     .tooltip(tip)
     .on_click(() => action())
     .child(icon)
     .child(div().text_size(ts("sm")).font_weight(600).child(name)));
   const terminal = choice("hire-terminal", div().text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
     "A plain shell: pick your own directory", () => view.pickTerminal());
-  const agents = installed.map((agent, i) => choice(`hire-${safeId(agent.key || String(i))}`, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
-    `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent)));
+  const agents = installed.map((agent, i) => ((id) => demoRing(id, choice(id, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
+    `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent))))(`hire-${safeId(agent.key || String(i))}`));
   const shown = view.hireMore ? missing : missing.slice(0, MISSING_SHOWN);
   const small = (id, text, on, action, tip) => stop(div().id(id).px(6).h(20).flex().items_center().rounded(6).cursor_pointer()
     .bg(on ? C.chip : "#00000000").border(1).border_color(on ? C.accent : C.line)

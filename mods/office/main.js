@@ -2,7 +2,7 @@ import { View, div } from "gpui-kit";
 import { K, setScale } from "./src/scale.js";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { demoStep, parseStepCommand } from "./src/demo-steps.js";
-import { agents, spaces, panes, terminals, demoOn, DEMO_READS, termOf, agentOf, paneOfTerminal, paneById, sharedOnce, setShared, run, hc, turnToken } from "./src/source.js";
+import { agents, spaces, panes, terminals, demoOn, demoPermsOf, demoOpen, DEMO_READS, DEMO_ADDRESSES, termOf, agentOf, paneOfTerminal, paneById, sharedOnce, setShared, run, hc, turnToken } from "./src/source.js";
 import { theme as appTheme } from "herdr";
 // pickFolder is read from here, so a Herdr without it still loads the mod.
 import * as herdrApi from "herdr";
@@ -55,7 +55,7 @@ import { REMOTES_DOC, NODE_PROBE, RETRY_MS, PROBE_MS, VERIFY_MS, parseProbe, pic
 import { Clocks, dayKey } from "./src/punch.js";
 import { matches } from "./src/filter.js";
 import { answerText, deliver, deliverKeys, stillSameMenu } from "./src/send.js";
-import { spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
+import { drawTour, spacesMenuWidth, drawNewSpace, drawFloor, drawHeader, drawRail, drawPane, drawHire, drawStandup, drawSpaces, drawTeam, drawThemes, drawAccess, drawThreads, drawThreadsDocked, threadsDock, mentionCandidates, drawHelperView, openHelperView, helperShape, cardOverlay, withFloorKeys } from "./src/draw.js";
 // On its own line: scripts/sim-tree.sh used to patch the import line above.
 import { drawSpaceSettings, drawHireLimit, drawSettings, drawUpdate, drawSchedules, drawKiroTools } from "./src/draw.js";
 import { SCHEDULES_DOC, cleanSchedules, foreignVersion, closedSince, stepSchedules, markFailed, withSchedule, withoutSchedule, toggled, pausedAll, runNow, specFromForm, formFromSpec, cleanPrompt, newScheduleId } from "./src/schedule.js";
@@ -69,6 +69,7 @@ import { askedOpen, closeAction, storedPath, copyFileCommand, copyTextCommand, o
 import { PAGE_READ, pagePart, htmlSegments } from "./src/pagehtml.js";
 import { initGraph, initGraphState, drawGraph, openGraphWindow } from "./src/graph.js";
 import { VIEW_DOC, viewNow } from "./src/view.js";
+import { TOUR_STORE, TOUR_ACT_DOC, TOUR_DIALOG, tourPlan, tourDone, quietHome } from "./src/tour.js";
 import { SPACE_VIEW_DOC, ALL as ALL_SPACES, ONE as ONE_SPACE, shownSpace, inView } from "./src/spaceview.js";
 import { findNode, floorCollapsed, rememberSplit, collapseArgs, expandPlan, movePlan, railPosition, TOP_ID } from "./src/collapse.js";
 
@@ -83,6 +84,15 @@ const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
 // + Hire, Standup and Re-hire (always shown, so it can be found).
 const TEAM_ROWS = 3;
+// Where Settings opens, under the header's gear, in points from the window's
+// top: what its height leaves room for (openSettings).
+const SETTINGS_TOP = 56;
+// The demo rail's Team button (left edge, how far its top is above the
+// window's bottom, height), measured in a 1280-point window at the tour
+// recorder's 80% zoom and divided by it: where the demo script opens the Team
+// menu (demoTeamMenu), as a press on the button would. The rail is flex, so
+// at other window sizes or zooms the menu may sit a little off the button.
+const DEMO_TEAM_AT = { x: 429, up: 34, h: 22 };
 // Hire's size: wide enough for the Closed tab's rows, whichever tab it opens
 // on (Herdr can't resize an open dialog), fitted to the window.
 const HIRE_W = 640;
@@ -478,6 +488,7 @@ export default class Office extends View {
       this.probeFolder(cx);
       cx.timer.every(3000, (cx2) => this.probeFolder(cx2));
       cx.timer.every(200, (cx2) => {
+        this.demoTeamMenu();
         this.syncFilterInput(cx2);
         if (this.filterDrawn !== this.filterOpen) {
           this.filterDrawn = this.filterOpen;
@@ -532,6 +543,7 @@ export default class Office extends View {
           if (command === "floor") this.toggleFloor();
           else if (command === "theme-next") this.nextThemeId();
           else if (command === "view-graph" || command === "view-office") setShared(VIEW_DOC, command.slice(5));
+          else if (command === "tour") this.openTour();
           else if (parseStepCommand(command) !== undefined) {
             // The demo floor's script (demo-steps.js); nothing happens on a real floor.
             if (demoOn()) setShared("office.demo.step", parseStepCommand(command));
@@ -805,7 +817,27 @@ export default class Office extends View {
     const key = step ? n : null;
     if (key === this.demoStepSeen) return;
     this.demoStepSeen = key;
+    // The Hire window a step opens (open "hire"), closed when the step moves on.
+    if (this.demoHire && (!step || step.open !== "hire")) { closeOverlay(this.demoHire); this.demoHire = null; }
+    if (step && step.open === "hire" && !this.demoHire) this.demoHire = this.openHire(null) || null;
     if (!step) return;
+    if (step.reset) {
+      // Start from nothing, for the made-up people only: seats are given
+      // again (so a desk hired next goes after the others), nobody walks in
+      // from an old spot, and no status keeps an old start (NEEDS YOU 17m on
+      // a helper that just asked).
+      const demo = (k) => DEMO_ADDRESSES.includes(k);
+      this.seats = Object.fromEntries(Object.entries(this.seats || {}).filter(([k]) => !demo(k)));
+      this.since = Object.fromEntries(Object.entries(this.since || {}).filter(([k]) => !demo(k)));
+      this.graphSeen = Object.fromEntries(Object.entries(this.graphSeen || {}).filter(([k]) => !demo(k)));
+      if (this.walks) for (const k of [...this.walks.keys()]) if (demo(k)) this.walks.delete(k);
+      // And the step's look is set again, even when an earlier step had set
+      // the same one and something changed it since (the recorder's teardown).
+      this.demoTheme = null;
+      // And the Agent Graph view fits the forest again on its next draw
+      // (graph.js: no view yet fits), instead of a zoom or pan kept from before.
+      this.graphView = null;
+    }
     this.selected = step.card;
     setShared("office.threadDockedOn", step.dock);
     if (step.dock) setShared("office.threadChosen", step.dock);
@@ -834,6 +866,7 @@ export default class Office extends View {
     }
     this.ticks += 1;
     this.sweepArchive();
+    this.tourTick();
     this.pruneStartFolders();
     this.nameHires();
     this.syncTabNames();
@@ -1577,7 +1610,7 @@ export default class Office extends View {
     let room = null;
     try { room = window.viewport_size(); } catch { room = null; }
     const z = appZoom();
-    openOverlay({
+    return openOverlay({
       mod: "office",
       props: { role: "hire", space: space || null, tab: closed ? "closed" : "new" },
       kind: "dialog",
@@ -2104,14 +2137,21 @@ export default class Office extends View {
   // update row when a newer version is out. Opening it counts as seeing the
   // notice, so the gear's dot goes away until the next version.
   openSettings() {
-    // Five group heads, ten rows, four rules: Answers, Hiring, Agents, Folders (two rows),
-    // Updates; one line more when the Office MCP row shows "Kiro set up"
-    // (draw.js mcpRow), and the update row when a newer version is out.
+    // Six group heads, eleven rows, five rules: Answers, Hiring, Agents, Folders (two rows),
+    // Updates, Help (Show the tour); one line more when the Office MCP row
+    // shows "Kiro set up" (draw.js mcpRow), and the update row when a newer
+    // version is out.
     const kiro = kiroSettingsNote(shared(KIRO_DOC), shared("office.catalog"));
     const notice = this.updateNotice();
-    const rows = 5 * 24 + 10 * 47 + 4 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
+    const rows = 6 * 24 + 11 * 47 + 5 * 9 + 14 + (kiro ? 18 : 0) + (notice.available ? 58 : 0);
     if (notice.dot) setShared(UPDATE_DOC, seenDoc(shared(UPDATE_DOC)));
-    openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height: Math.round(rows * K), frame: "none" });
+    // No taller than the window has room for below the header (in the
+    // popup's own points, as Hire's size): past that it scrolls (draw.js
+    // drawSettings), so the last rows (Help, Show the tour) are never cut off.
+    let room = null;
+    try { room = window.viewport_size().height; } catch { room = null; }
+    const height = fitSize(Math.round(rows * K), room ? room / appZoom() - SETTINGS_TOP : null, 12, 200);
+    openOverlay({ mod: "office", props: { role: "settings" }, kind: "popup", width: 270, height, frame: "none" });
   }
 
   // The update notice for this copy (update.js noticeOf).
@@ -2324,6 +2364,24 @@ export default class Office extends View {
   // with no room below (a very short window) it opens above the button
   // instead (dropdown.js). teamAt keeps the button's box from the press;
   // without one (keyboard), it opens at the pointer.
+  // The demo script's Team menu (demo-steps.js open "team"): opened from the
+  // rail, under its Team button as a press would (DEMO_TEAM_AT, the demo
+  // rail's button in points at zoom 1), and closed when the step moves on.
+  demoTeamMenu() {
+    const want = demoOpen() === "team";
+    if (want === !!this.demoTeamOpen) return;
+    if (want) {
+      const z = appZoom();
+      let room = null;
+      try { room = window.viewport_size().height; } catch { room = null; }
+      this.teamAnchor = room ? { x: DEMO_TEAM_AT.x * z, y: room - DEMO_TEAM_AT.up * z, h: DEMO_TEAM_AT.h * z } : null;
+      this.demoTeamOpen = this.openTeam() || true;
+    } else {
+      if (this.demoTeamOpen !== true) closeOverlay(this.demoTeamOpen);
+      this.demoTeamOpen = null;
+    }
+  }
+
   teamAt(e) {
     const b = e?.bounds;
     if (b && [b.x, b.y, b.height].every(Number.isFinite)) { this.teamAnchor = { x: b.x, y: b.y, h: b.height }; return; }
@@ -2334,11 +2392,53 @@ export default class Office extends View {
 
   // No height: the popup is as big as its three rows, in any theme and at any
   // zoom. menuHeight is only the estimate that decides below or above.
+  // The tour (tour.js): a dialog in the middle of the window. Opened by itself
+  // on first install and when TOUR_VERSION goes up (tourTick), and from Settings → Help (Show the
+  // tour, tourFromSettings) and the office.tour command.
+  openTour() {
+    this.closePicker();
+    // Opened counts as seen for this version, whichever way it closes.
+    setShared(TOUR_ACT_DOC, { at: Date.now(), never: false });
+    // Sized for the 480x300 picture at its own pixels, the text, the box and the buttons.
+    openOverlay({ mod: "office", props: { role: "tour" }, kind: "dialog", width: TOUR_DIALOG.w, height: TOUR_DIALOG.h, frame: "none" });
+  }
+
+  // Floor copy, every tick: once the running version is known, what the tour
+  // does at start (open or nothing), and what a closed tour
+  // dialog left in TOUR_ACT_DOC (seen; "Don't show this again"), kept in the
+  // floor's store. Quiet on the demo floor, in checks and in throwaway homes.
+  tourTick() {
+    if (this.role !== "floor" || demoOn() || checking()) return;
+    const act = shared(TOUR_ACT_DOC);
+    if (act && typeof act === "object" && act.at && act.at !== this.tourActSeen) {
+      this.tourActSeen = act.at;
+      writeJson(TOUR_STORE, tourDone(readJson(TOUR_STORE), { never: act.never === true }));
+    }
+    if (this.tourPlanned) return;
+    this.tourPlanned = true;
+    const plan = tourPlan(readJson(TOUR_STORE), { quiet: quietHome(appHome()) });
+    writeJson(TOUR_STORE, plan.state);
+    if (plan.open) this.openTour();
+  }
+
+  // Settings → Help → Show the tour: the tour opens and Settings closes
+  // (openTour closes the popup it is called from, closePicker).
+  tourFromSettings() {
+    this.openTour();
+  }
+
+  // A tour dialog closing (Got it, Skip tour, or its own close): what the floor keeps.
+  closeTour(never) {
+    setShared(TOUR_ACT_DOC, { at: Date.now(), never: never === true });
+    const overlay = props()?.overlay;
+    if (overlay) closeOverlay(overlay);
+  }
+
   openTeam() {
     let room = null;
     try { room = window.viewport_size().height; } catch { room = null; }
     const at = dropdownAt(this.teamAnchor, menuHeight(TEAM_ROWS, K, appZoom()), room) || "pointer";
-    openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 290, frame: "none", at });
+    return openOverlay({ mod: "office", props: { role: "team" }, kind: "popup", width: 290, frame: "none", at });
   }
 
   teamHire(space) {
@@ -3836,6 +3936,13 @@ export default class Office extends View {
   // helper, against the tree above it. `nested` is true for a helper, whose
   // card may only narrow (`ceiling`).
   settled(address) {
+    const s = this.settledRaw(address);
+    // The demo script's switches (demo-steps.js perms), on the demo floor only.
+    const over = demoPermsOf(address);
+    return over ? { ...s, perms: { ...s.perms, ...over }, said: { ...s.said, ...over } } : s;
+  }
+
+  settledRaw(address) {
     const e = this.effective().get(address);
     if (!e) {
       const t = termOf(address);
@@ -3848,7 +3955,13 @@ export default class Office extends View {
   // The desk's budget for its card: how many agents are in use below it, at
   // any depth, of how many it may have, and how many are over.
   budgetOf(address) {
-    return this.treeNow().budgetOf(address);
+    const b = this.treeNow().budgetOf(address);
+    // On the demo floor the script's switches (demo-steps.js perms) count too.
+    const over = demoPermsOf(address);
+    if (!over || !b) return b;
+    const hire = over.hire || b.hire;
+    const max = Number.isInteger(over.max) ? over.max : b.max;
+    return { ...b, hire, max, over: hire !== "off" && b.used <= max ? [] : b.over };
   }
 
   // Note the person's choice on the card: an agent's permissions, or (with
@@ -5957,6 +6070,7 @@ export default class Office extends View {
     if (this.role === "threads") return this.docked ? drawThreadsDocked(this) : drawThreads(this);
     if (this.role === "spaces") return drawSpaces(this);
     if (this.role === "team") return drawTeam(this);
+    if (this.role === "tour") return drawTour(this);
     if (this.role === "themes") return drawThemes(this);
     if (this.role === "helper") return drawHelperView(this);
     if (this.role === "graph") return drawGraph(this);

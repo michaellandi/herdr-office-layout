@@ -50,6 +50,24 @@ const scripted = () => {
   return typeof n === "number" ? demoStep(n) : null;
 };
 
+// The demo script's window to open ("team", "hire") and the element it
+// marks with a ring (an element id), or null: the demo floor only.
+export function demoOpen() {
+  const step = demoOn() ? scripted() : null;
+  return step ? step.open : null;
+}
+export function demoMark() {
+  const step = demoOn() ? scripted() : null;
+  return step ? step.mark : null;
+}
+
+// What the demo script sets on a card's switches ({ hire, max } for an
+// address), or null: the demo floor has no labels or card record to read.
+export function demoPermsOf(address) {
+  const step = demoOn() ? scripted() : null;
+  return step && step.perms[address] ? step.perms[address] : null;
+}
+
 // The made-up rows as they stand: the script may hide some and change a status.
 function rowsNow() {
   const step = scripted();
@@ -100,20 +118,34 @@ export const DEMO_READS = {
     },
     d8: { gauge: { used: 22, model: "sonnet" } },
   },
-  commands: { d1: "npm test", d8: "xcodebuild", d1s: "eslint", d4: "pytest -q" },
+  commands: { d1: "npm test", d8: "xcodebuild", d1s: "eslint", d1t: "vitest", d1u: "typedoc", d3s: "seed", d4: "pytest -q" },
   dirt: { "/demo/harbor-api": { files: 4, conflicts: 0 }, "/demo/harbor-web": { files: 2, conflicts: 0 }, "/demo/lighthouse-ios": { files: 7, conflicts: 0 } },
 };
 
-// One helper the demo api agent started with `hc run`.
+// One helper the demo api agent started with `hc run`, and (`extra`) more for
+// the tour's graph picture, there only while a step lists them in `helpers`.
+const helper = (address, parent, name, extra = false) => ({ address, parent, name, state: "live", status: null, program: program("kiro", "Kiro"), labels: {}, ...(extra ? { extra } : {}) });
 const DEMO_TERMINALS = [
-  { address: "d1s", parent: "d1", state: "live", status: null, program: program("kiro", "Kiro"), labels: {} },
+  helper("d1s", "d1", "eslint"),
+  helper("d1t", "d1", "tests", true),
+  helper("d1u", "d1", "docs", true),
+  helper("d3s", "d3", "fixtures", true),
 ];
+
+// Every made-up address (desks and helpers), so a demo step can forget them alone.
+export const DEMO_ADDRESSES = [...ROWS.map((r) => r[0]), ...DEMO_TERMINALS.map((t) => t.address)];
 
 // Herdr's lists and shared values, read once per turn of the script and looked
 // up through Maps (turncache.js says why, and what that can make stale).
 const cache = makeTurnCache();
 const demoKey = (k) => (demoOn() ? `${k}-demo` : k);
-const readTerminals = () => (demoOn() ? DEMO_TERMINALS : (typeof herdr.terminals === "function" ? herdr.terminals() : []));
+// The demo script may change a helper's status too (the tour's graph picture).
+export const demoTerminalsNow = () => {
+  const step = scripted();
+  const shown = DEMO_TERMINALS.filter((t) => !t.extra || (step && step.helpers.includes(t.address)));
+  return step ? shown.map((t) => (step.status[t.address] ? { ...t, status: step.status[t.address] } : t)) : shown;
+};
+const readTerminals = () => (demoOn() ? demoTerminalsNow() : (typeof herdr.terminals === "function" ? herdr.terminals() : []));
 export const terminals = () => cache.once(demoKey("list:terminals"), readTerminals);
 export const agents = () => cache.once(demoKey("list:agents"), () => (demoOn() ? demoAgents() : herdr.agents()));
 export const spaces = () => cache.once(demoKey("list:spaces"), () => (demoOn() ? spacesNow() : herdr.spaces()));

@@ -2,6 +2,12 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### Changed
+
+- **Hire has no Tab field.** It set a tab's name once, on hire, and nothing could change it afterwards; labels do that job. The new tab takes Herdr's own name (its number in the space), as it did when the field was left empty. Re-hire still names the new tab like the old one. The Hire window is one row shorter.
+
 ## 1.8.0
 
 A short tour, a Light look that reads, a desk's card that stays open while you work elsewhere, an install that finds `herdr-app` off PATH, and more lounge chats.

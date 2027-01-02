@@ -28,7 +28,7 @@ The mod's folder, `mods/office`:
 
 A copy install from before 1.5.0 (herdr-pkg merges copies) can keep the old flat files at the root of `mods/office` beside the new folders. Herdr only loads `main.js`, so they are not used, but they are stale; `scripts/install.sh` replaces a copy with a link (the old copy goes to `data/office-backups/`), and with herdr-pkg, delete the old `.js`, `.mjs` and `.svg` files at the root (all but `main.js`).
 
-What an update leaves alone: the switches in Settings and the start folders are in Herdr's shared documents; your themes are in `<home>/office-themes/`; looks, desk order, the lounge, room widths, the punch clock and the card's permission records are in the mod's local storage in `<home>/data/office/`; window sizes and which columns are shown are kept by Herdr in `layouts/.state/`.
+What an update leaves alone: the switches in Settings and the start folders are in Herdr's shared documents; your themes are in `<home>/office-themes/`; looks, desk order, the lounge, room widths and row heights, the punch clock and the card's permission records are in the mod's local storage in `<home>/data/office/`; window sizes and which columns are shown are kept by Herdr in `layouts/.state/`.
 
 ## The floor and cards
 
@@ -37,7 +37,7 @@ What an update leaves alone: the switches in Settings and the start folders are 
 Each agent has a home desk in a room for its space; plain terminals get one too. The monitor shows what the desk is running (from `ps`: a program name and at most one short sub-command), `APPROVE?` while it needs you, and a screensaver while idle. Drag a desk onto another seat to reorder.
 
 - **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its right edge to resize it: the couch spreads everyone over its width, so a wider lounge gives long names more room. Names there are smaller and cut to fit their seat; hover one for the full name.
-- **Rooms.** With two or more spaces, drag the edge between two neighbouring rooms to trade width between them. A room never gets narrower than one desk and its name pill. Double-click an edge to put that row back to an even split. Sizes are remembered per space.
+- **Rooms.** With two or more spaces, drag the edge between two neighbouring rooms to trade width between them. A room never gets narrower than one desk and its name pill. Double-click an edge to put that row back to an even split. Sizes are remembered per space. With rooms in more than one row and height to spare on the floor, drag the gap between two rows to make one taller: the row above or below grows, and the rows on the other side give height, nearest first, but never less than their own desks. Double-click that gap to put the rows back to their own heights. Row heights are remembered by the row's spaces. A floor zoomed down to fit its desks has no height to share, so it shows no row grip.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Names.** The pill under a person shows their name, and `?` when their labels give them more than their card set (see [Hiring and helper trees](#hiring-and-helper-trees)). There is no mark for Hire or Talk: with the defaults nearly every agent has both, and the card shows them.
 

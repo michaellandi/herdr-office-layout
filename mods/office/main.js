@@ -13,7 +13,7 @@ import {
 import { openCommand } from "./src/links.js";
 import { shownThread } from "./src/pick.js";
 import { dropdownAt, menuHeight, fitSize } from "./src/dropdown.js";
-import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
+import { dragRoomEdge, dragRowEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
 import { ART_FOLDER_DOC } from "./src/artifactui.js";
@@ -80,6 +80,8 @@ const SEAT_STORE = "office.seats.v1";
 const CATALOG_STORE = "office.catalog.v1";
 const LOUNGE_STORE = "office.lounge.v1";
 const ROOMS_STORE = "office.rooms.v1";
+// Heights of stacked rows of rooms, as fractions of the floor, by the row's space ids.
+const ROWS_STORE = "office.roomRows.v1";
 const THREADS_SIZE_STORE = "office.threadsSize.v1";
 // The Team menu's height before the zoom: two rows of a name and a hint.
 // + Hire, Standup and Re-hire (always shown, so it can be found).
@@ -257,6 +259,7 @@ export default class Office extends View {
     this.loungeW = null;
     // Room widths the person dragged: space id -> fraction of its row.
     this.roomShares = {};
+    this.rowShares = {};
     this.loungeSeats = new Map();
     // Desk drag: a press on a desk, then a drag once it has moved 6px.
     this.deskPress = null;
@@ -604,6 +607,7 @@ export default class Office extends View {
     const lounge = readJson(LOUNGE_STORE);
     if (lounge && Number.isFinite(lounge.w)) this.loungeW = lounge.w;
     this.roomShares = cleanShares(readJson(ROOMS_STORE));
+    this.rowShares = cleanShares(readJson(ROWS_STORE));
     const castSaved = readJson(CAST_STORE);
     const seatSaved = readJson(SEAT_STORE);
     if (castSaved && typeof castSaved === "object") this.casts = castSaved;
@@ -1179,6 +1183,19 @@ export default class Office extends View {
     cx.notify();
   }
 
+  // A press on the edge under row `edge.r`: the rows above and below trade
+  // height. A double-click puts every row back to its default height.
+  startRowDrag(e, edge, cx) {
+    this.edgePressed = true;
+    const { state, reset } = pressEdge({ kind: "row", rows: edge.rows, r: edge.r }, e);
+    if (reset) {
+      this.rowShares = forgetRow(this.rowShares, edge.rows.keys);
+      writeJson(ROWS_STORE, this.rowShares);
+    }
+    this.drag = state;
+    cx.notify();
+  }
+
   // Every pointer move in the window (on_window_mouse_move on the floor).
   moveLoungeDrag(e, cx) {
     if (!this.drag) return;
@@ -1191,6 +1208,16 @@ export default class Office extends View {
     if (step.dx == null) return;
     // The pointer moves in real pixels; widths are in unscaled units.
     const dx = step.dx / (this.scaleNow || K);
+    if (this.drag.kind === "row") {
+      const { rows, r } = this.drag;
+      const heights = dragRowEdge(rows.heights, r, dx, rows.mins);
+      const next = { ...this.rowShares, ...sharesOf(rows.keys, heights) };
+      if (JSON.stringify(next) !== JSON.stringify(this.rowShares)) {
+        this.rowShares = next;
+        cx.notify();
+      }
+      return;
+    }
     if (this.drag.kind === "room") {
       const { row, i } = this.drag;
       const widths = dragRoomEdge(row.widths, i, dx, row.minW);
@@ -1219,6 +1246,7 @@ export default class Office extends View {
     this.drag = done.state;
     if (!done.ended) return false;
     if (done.kind === "room") writeJson(ROOMS_STORE, pruneShares(this.roomShares));
+    else if (done.kind === "row") writeJson(ROWS_STORE, pruneShares(this.rowShares));
     else if (Number.isFinite(this.loungeW)) writeJson(LOUNGE_STORE, { w: this.loungeW });
     if (cx) cx.notify();
     return true;

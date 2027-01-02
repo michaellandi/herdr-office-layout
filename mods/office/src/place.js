@@ -195,7 +195,7 @@ export function wallDrop(points, x) {
   return points[points.length - 1][1];
 }
 
-export function layoutFloor({ width, height, groups, roomShares = null, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
+export function layoutFloor({ width, height, groups, roomShares = null, rowShares = null, loungeW: wanted, loungeSeats = null, wander = null, arrange = "grid", topPad = 0, arcDepth = ARC_DEPTH }) {
   const w = Math.max(720, Math.round(width || 1200));
   const h = Math.max(320, Math.round(height || 460));
   // The person can drag the lounge wider or narrower (see draw.js); otherwise
@@ -249,21 +249,50 @@ export function layoutFloor({ width, height, groups, roomShares = null, loungeW:
   const bridgeMode = arrange === "bridge";
   const arc = arrange === "arc";
   const depth = arc || bridgeMode ? Math.max(0, Math.min(120, Math.round(arcDepth))) : 0;
-  let y = GAP + Math.max(0, topPad);
+  const anyBlocked = (list || []).some((g) => (g.people || []).some((p) => p.status === "blocked"));
+  // Each room's own height: its desks (and a bridge's stations) and its head.
+  const sizes = list.map((group, index) => {
+    const rugW = colX.get(index).w;
+    const slotCols = Math.max(1, Math.floor((rugW - 28) / SLOT_W));
+    const rows = Math.max(1, Math.ceil(Math.max(1, group.people.length) / slotCols));
+    const bridged = bridgeMode ? bridgeLayout(group.people.length, rugW, depth) : null;
+    const rugH = bridged ? RUG_HEAD + bridged.height + 8 : RUG_HEAD + rows * SLOT_H + 8 + depth;
+    return { slotCols, rows, bridged, rugH };
+  });
+  // The rows of rooms, top to bottom. By default each is as tall as its tallest
+  // room and the bottom row takes the rest of the floor (draw.js stretches it).
+  // The person can drag the edge between two rows (roomsize.js): the heights are
+  // then kept as fractions of the floor's free height, by the row's space ids,
+  // and no row is ever shorter than its own desks.
+  const rowCount = Math.ceil(list.length / cols);
+  const rowKeys = Array.from({ length: rowCount }, (_, r) => list.slice(r * cols, r * cols + cols).map((g) => g.id).join("|"));
+  const contentRowH = rowKeys.map((_, r) => Math.max(...sizes.slice(r * cols, r * cols + cols).map((z) => z.rugH)));
+  const top0 = GAP + Math.max(0, topPad);
+  const freeH = Math.max(0, h - top0 - GAP - rugGap * (rowCount - 1) - (anyBlocked ? frontH : 0));
+  const contentSum = contentRowH.reduce((a, b) => a + b, 0);
+  const autoH = contentRowH.slice();
+  if (rowCount) autoH[rowCount - 1] += Math.max(0, freeH - contentSum);
+  const storedRows = rowCount > 1 ? storedFor(rowShares, rowKeys) : null;
+  const rowSized = !!storedRows && storedRows.some((f) => Number.isFinite(f) && f > 0) && contentSum < freeH;
+  const rowHeights = rowSized ? rowWidths(freeH, autoH, storedRows, contentRowH) : autoH;
+  const rowTops = [];
+  let y = top0;
   let rowH = 0;
   list.forEach((group, index) => {
     const col = index % cols;
+    const r = Math.floor(index / cols);
     if (col === 0 && index > 0) {
-      y += rowH + rugGap;
+      y += (rowSized ? rowHeights[r - 1] : rowH) + rugGap;
       rowH = 0;
     }
+    if (col === 0) rowTops[r] = y;
     const { x: rugX, w: rugW } = colX.get(index);
-    const slotCols = Math.max(1, Math.floor((rugW - 28) / SLOT_W));
-    const slots = Math.max(1, group.people.length);
-    const rows = Math.max(1, Math.ceil(slots / slotCols));
-    const bridged = bridgeMode ? bridgeLayout(group.people.length, rugW, depth) : null;
-    const rugH = bridged ? RUG_HEAD + bridged.height + 8 : RUG_HEAD + rows * SLOT_H + 8 + depth;
-    rowH = Math.max(rowH, rugH);
+    const { slotCols, rows, bridged, rugH: ownH } = sizes[index];
+    // Every room in a row is as tall as the row, so neighbours line up: the tallest
+    // room's height, or the height the person dragged. The bottom row keeps its own
+    // heights here; draw.js stretches its rooms to the floor's edge.
+    const rugH = r < rowCount - 1 ? (rowSized ? rowHeights[r] : contentRowH[r]) : ownH;
+    rowH = Math.max(rowH, ownH);
     const desks = [];
     group.people.forEach((person, i) => {
       if (bridged) {
@@ -343,6 +372,15 @@ export function layoutFloor({ width, height, groups, roomShares = null, loungeW:
       if (i < members.length - 1) edges.push({ key: `${g.id}|${members[i + 1].id}`, x: g.x + g.w, w: rr.gap, y: top, h: bottom - top, row: rr, i });
     });
   }
+  // The edges between rows, for dragging: the gap under row `r`, across the
+  // whole work area. The rows trade height, and never go under their own desks.
+  // Only when the floor has height to share: a floor shrunk to fit its desks
+  // has none, and a grip that cannot move would only mislead.
+  const rowEdges = [];
+  for (let r = 0; contentSum < freeH && r < rowCount - 1; r += 1) {
+    const bottom = rowTops[r] + (rowSized ? rowHeights[r] : contentRowH[r]);
+    rowEdges.push({ kind: "row", key: `row:${rowKeys[r]}~${rowKeys[r + 1]}`, x: workX, w: workW, y: bottom, h: rugGap, r, rows: { keys: rowKeys, heights: rowHeights, mins: contentRowH } });
+  }
   for (const rug of rugs) if (rug.y === y) rug.bottomRow = true;
   // The floor fills its pane when everything fits; otherwise it is as tall as
   // the content and scrolls.
@@ -353,7 +391,6 @@ export function layoutFloor({ width, height, groups, roomShares = null, loungeW:
   const fits = true;
   // The lounge needs room for coffee, shelf and couch; the work area for its
   // desks, plus the front row only while someone needs you.
-  const anyBlocked = (list || []).some((g) => (g.people || []).some((p) => p.status === "blocked"));
   // Only as tall as what is on it, so a short floor pane does not scroll the
   // bottom-anchored couch out of view. The lounge needs its top furniture
   // (coffee and shelf, about 150), the couch and its margin, and a band of
@@ -633,6 +670,7 @@ export function layoutFloor({ width, height, groups, roomShares = null, loungeW:
     board,
     rugs,
     edges,
+    rowEdges,
     spots,
     fits,
     frontY,

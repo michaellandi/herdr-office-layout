@@ -2,6 +2,12 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### New
+
+- **Resize stacked rooms.** With rooms in more than one row (three or more spaces, or two on a narrow floor), the gap between two rows is a drag grip whenever the floor has height to spare, like the edge between rooms side by side: drag it to make a row taller, and the rows on the other side give height, nearest first, never less than their own desks. A double-click puts the rows back to their own heights. Heights are remembered by the row's spaces.
+
 ## 1.8.0
 
 A short tour, a Light look that reads, a desk's card that stays open while you work elsewhere, an install that finds `herdr-app` off PATH, and more lounge chats.

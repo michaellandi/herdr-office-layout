@@ -83,7 +83,7 @@ Switch layouts with Ctrl+Shift+L. `scripts/install.sh --uninstall` removes the l
 
 ![The office floor: the lounge at the left, the harbor and lighthouse rooms with a desk per agent, and Ada at the front with a raised hand and her question in a bubble](docs/floor.png)
 
-- **Desks.** Each agent has a home desk in a room for its space. The monitor shows what it is running, `APPROVE?` while it needs you, and a screensaver while idle. Plain terminals get a desk too. Drag a desk onto another seat to reorder, and drag the edge between two rooms to share out the width.
+- **Desks.** Each agent has a home desk in a room for its space. The monitor shows what it is running, `APPROVE?` while it needs you, and a screensaver while idle. Plain terminals get a desk too. Drag a desk onto another seat to reorder, and drag the edge between two rooms to share out the width, or the gap between two rows of rooms to share out the height.
 - **Lounge.** Idle and finished agents sit on the couch, nap, read, get coffee and trade lines. Drag its right edge to make it wider.
 - **Needs you.** A blocked agent stands at the front with a raised hand and a bubble with its question.
 - **Cards.** Click someone to focus their terminal; double-click for their card: status and for how long, branch, uncommitted counts, context and model, labels, permissions, helpers, and **Rename**. For a blocked agent the card shows the question with **Y**, **N**, **words** and **always** buttons (keys Y, N, S, Shift-A).

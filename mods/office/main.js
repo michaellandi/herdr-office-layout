@@ -38,7 +38,7 @@ import { LANDED_DOC, LANDED_MS, hireTarget, rehireTarget, afterLanding } from ".
 import { CLOSED_STORE, CLOSED_DOC, REHIRE_DOC, ENDED_LABEL, GONE_WAIT_MS, LOCK_WAIT_MS, LOCK_GIVE_UP_MS, deskRecord, helperRecord, closeWhy, keepClosed, closedEntry, cleanStore, pruneStore, withSince, addEntry, attachHelper, findEntry, forgetEntry, updateEntry, closedCounts, liveSessions, rowState, resumeArgv, resumableHelpers, officeLabels, sessionOf, kiroStartTrouble, rejoinNote, programArgv, quitEntry, resumeLine, SESSION_LABEL } from "./src/rehire.js";
 import { SETTINGS_DOC, settingsValue, machineSettings } from "./src/settingsdoc.js";
 import { KIRO_DOC, KIRO_LIST_LINE, KIRO_REMOVE_LINE, kiroAddLine, kiroAddLineSay, kiroDoc, kiroShellArgs, parseKiroList, kiroStale, kiroSettingsNote } from "./src/kiromcp.js";
-import { sayPath, threadsHealth, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./src/steering.js";
+import { sayPath, threadsWarning, fixKey, fixText, BRIEFED_LABEL, MCP_LABEL, reportThreadOf, WIDE_TEAM, wideNote } from "./src/steering.js";
 import { descendants, freeHelpers } from "./src/subtree.js";
 import { buildPeople, groupsOf, cwdKey, withShells, helpersByParent, newHirePane, personName } from "./src/people.js";
 import { dirtArgs, countDirt } from "./src/dirt.js";
@@ -2788,12 +2788,35 @@ export default class Office extends View {
     return !!(t && t.labels && t.labels[MCP_LABEL]);
   }
 
-  // What the card says about this agent and Threads (steering.js): whether
-  // office-say check passed from its own shell, failed, or was never run.
-  threadsHealthOf(address) {
-    if (demoOn()) return { state: "ok", text: "works, checked just now" };
+  // The card's threads line (steering.js threadsWarning): null when this desk
+  // can use Threads (the office tools, or office-say check passed), else what
+  // it says. The demo floor's made-up desks all can.
+  threadsWarningOf(address) {
+    if (demoOn()) return null;
     const t = termOf(address);
-    return threadsHealth(t && t.labels, Date.now());
+    return threadsWarning(t && t.labels, Date.now());
+  }
+
+  // The card's Fix key: type the check into the desk, by office-say's full
+  // path on its machine (as sendBrief does). Asked again here, not only when
+  // the key was drawn: never into a desk that needs you or is not idle, and
+  // only with sending on.
+  fixThreads(address, cx = null) {
+    const person = this.personOf(address);
+    const machine = spaceMachine(address);
+    const install = machine ? this.remoteInstall(machine) : null;
+    const key = fixKey({ status: person ? person.status : null, allowSend: shared("office.allowSend") === true, tools: !machine || !!install });
+    if (demoOn() || !key || !key.on) {
+      if (key && !key.on) this.note = key.tip;
+      if (cx) cx.notify();
+      return;
+    }
+    const text = fixText(sayPath(install ? install.home : appHome())) + "\n";
+    (async () => {
+      const r = await deliver((a) => hc(a), address, text, shared("office.allowSend") === true);
+      this.note = r.ok ? "Asked it to check Threads." : "Could not type the check.";
+      if (cx) cx.notify();
+    })();
   }
 
   // ---- Schedules (schedule.js) -------------------------------------------

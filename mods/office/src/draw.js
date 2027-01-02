@@ -20,7 +20,8 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
+import { fixKey } from "./steering.js";
+import { HIRE, TALK, maxLimit, startMax, hireDefault, talkDefault, permTip, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
 import { pickable, spaceLabel, rehireTarget, intoText, landedNow } from "./hireinto.js";
 import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText, emptyClosedText } from "./rehire.js";
@@ -2702,7 +2703,7 @@ function detailCard(model, view) {
     .child(labelsRow(person, view, id))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
-    .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address), !!tools && tools.bad)))
+    .when(typeof view.threadsWarningOf === "function", (el) => el.children(threadsLine(view, person, view.threadsWarningOf(person.address), !(tools && tools.bad), model, id)))
     .when(!!tools, (el) => el.child(toolsLine(tools)))
     .child(line("branch", person.branch || "—"))
     .child(line("changes", dirtWords(person.dirt) || "not read yet"))
@@ -2786,11 +2787,11 @@ function askBlock(person, model, view, id) {
     : `Y ${keyWords(choice.approve)} · N ${keyWords(choice.deny)} · sending is off, buttons focus only`));
 }
 
-// A row of choices, the current one filled.
-function choices(id, options, current, label, pick) {
+// A row of choices, the current one filled; `tip(opt)` says what each does.
+function choices(id, options, current, label, pick, tip = null) {
   return h_flex().gap(3).flex_wrap().children(options.map((opt) => {
     const on = opt === current;
-    return stop(div().id(`${id}-${opt}`).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
+    return stop(div().id(`${id}-${opt}`).when(!!tip, (el) => el.tooltip(tip(opt))).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
       .bg(on ? C.accent : C.card).border(1).border_color(on ? C.good : C.line)
       .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.accentInk : C.soft)
       .hover((s2) => s2.bg(on ? C.accent : C.chip))
@@ -2828,8 +2829,9 @@ function maxCount(view, address, max, id) {
 }
 
 // What this agent may do: hire helpers (and how many), talk to whom. Saved
-// as labels on its terminal; the last line says what is actually in force,
-// which is "asked" and "watched", never "blocked" (Herdr has no gate).
+// as labels on its terminal; each choice's tooltip says what it does, which
+// is "asked" and "watched", never "blocked" (Herdr has no gate). Lines show
+// only what needs attention: the budget when over it, a grant set outside.
 // The switches show what the card set; a grant made outside it (hc label,
 // maybe by the agent itself) is shown under them, to keep or undo.
 function permsBlock(person, model, view, id) {
@@ -2842,7 +2844,7 @@ function permsBlock(person, model, view, id) {
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("hire"))
-      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx)))
+      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx), (o) => permTip("hire", o, p, model.enforce)))
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
         .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
@@ -2852,14 +2854,13 @@ function permsBlock(person, model, view, id) {
     .when(!!budget && (budget.hire !== "off" || budget.used > 0), (el) => el.child(budgetLine(budget, !!view.endPaused)))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
-      .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))
+      .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx), (o) => permTip("talk", o, p, model.enforce))))
     .when(outside.length > 0, (el) => el.child(v_flex().gap(4).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
       .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4")
         .child(`Its labels also say: ${outside.join(", ")}. Not set on this card, so not counted.`))
       .child(h_flex().gap(6)
         .child(wideKey(`perm-keep-${id}`, "Keep it", C.good, (cx) => view.keepOutside(person.address, cx)))
-        .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))))
-    .child(div().text_size(ts("xs")).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
+        .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))));
 }
 
 // Pick a look: the seven blobs, the current one ringed. Clicking one gives it
@@ -2933,18 +2934,20 @@ function renameRow(k, v, id, action) {
       (el) => el.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.bg(C.hover)).child("Rename")));
 }
 
-// Can this agent use Threads (steering.js threadsHealth)? Green once
-// office-say check passed from its own shell, red with the reason when it
-// failed, dim with what to do while it has not run.
-// `quiet`: no "run office-say check" hint, since the tools line says why it cannot run.
-function threadsLine(h, quiet = false) {
-  const color = h.state === "ok" ? C.good : h.state === "failed" ? C.bad : C.dim;
-  return v_flex().gap(1)
-    .child(h_flex().gap(8)
-      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
-      .child(div().flex_1().text_size(ts("xs")).text_color(color).child(String(h.text || "—"))))
-    .when(h.state !== "ok" && !quiet, (el) => el.child(div().pl(72).text_size(ts("xs")).text_color(C.dim)
-      .child("Ask it to run: office-say check (full path in office-say help)")));
+// Threads, only when the desk cannot use them yet (steering.js
+// threadsWarning: no office tools and no passed check): one line, red with
+// the reason when the check failed, dim while it has not run, and a Fix key
+// that types the check into the desk (fixKey: only into an idle one, with
+// sending on). No line at all when it works. An array, for .children.
+function threadsLine(view, person, w, tools, model, id) {
+  if (!w) return [];
+  const key = person.programKey === "shell" ? null : fixKey({ status: person.status, allowSend: model.allowSend, tools });
+  return [h_flex().id(`threads-warn-${id}`).gap(8).items_center()
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
+    .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(w.state === "failed" ? C.bad : C.dim).child(truncate(w.text, 60)))
+    .when(!!key, (el) => el.child(skinKey(div().id(`threads-fix-${id}`).tooltip(key.tip).on_click((_e, cx) => { cx.stop_propagation(); if (key.on) view.fixThreads(person.address, cx); }), { under: C.card, h: 18, px: 6, color: key.on ? null : C.faint },
+      (sk) => [skinText(sk, key.label, "xs", 600)],
+      (e) => e.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(key.on ? C.soft : C.faint).when(key.on, (x) => x.cursor_pointer().hover((st) => st.bg(C.hover))).child(key.label))))];
 }
 
 // A desk on another machine: can the office tools run there (remote.js)?

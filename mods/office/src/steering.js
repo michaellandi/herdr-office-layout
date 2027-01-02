@@ -237,6 +237,36 @@ export function threadsHealth(labels, now) {
   return { state: "unknown", text: "not checked" };
 }
 
+// The card's threads row (draw.js), or null when the desk can use Threads:
+// it has the office MCP tools (office.mcp), or office-say check passed. Else
+// one short line: red with the reason when the check failed, dim while it
+// has not run.
+export function threadsWarning(labels, now) {
+  const l = labels || {};
+  if (l[MCP_LABEL]) return null;
+  const h = threadsHealth(l, now);
+  if (h.state === "ok") return null;
+  if (h.state === "failed") return { state: "failed", text: `office-say check ${h.text}` };
+  return { state: h.state, text: "Threads not checked yet" };
+}
+
+// What the card's Fix key types into the desk: the check, by the full path
+// of office-say (on the desk's machine), as the brief asks for it.
+export const fixText = (say) => `Check that Threads work from your shell: ${say} check. It marks your card. If it fails, tell me what it printed.`;
+
+// The Fix key, as the card draws it: { on, label, tip }. It types only into a
+// desk that is idle or done, with Answer for me (sending) on, and never into
+// one that needs you or whose state is unsure. `tools`: false when the
+// office's tools cannot run on the desk's machine (then there is no key).
+export function fixKey({ status, allowSend, tools = true }) {
+  if (!tools) return null;
+  if (status === "blocked") return { on: false, label: "Needs you", tip: "It is waiting on you: answer it first, then Fix can type the check" };
+  if (status === "working") return { on: false, label: "Busy", tip: "It is working: Fix types the check once it is idle" };
+  if (status !== "idle" && status !== "done") return { on: false, label: "Fix", tip: "Its state is unsure, so nothing is typed into it" };
+  if (allowSend !== true) return { on: false, label: "Fix", tip: "Sending is off: turn on Answer for me in Settings to let Fix type" };
+  return { on: true, label: "Fix", tip: "Type the check into it: office-say check, by its full path" };
+}
+
 // Has this terminal never been told how Threads work (and never passed the
 // check)? Then office-say adds the steering to the first message it delivers.
 // An agent with the MCP server (office.mcp) is not told either: its server's

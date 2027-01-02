@@ -211,7 +211,7 @@ console.log("helpers ok");
   console.log("one conversation ok");
 }
 {
-  const { readPerms, violations, noticeText, inForce, LABEL } = await import("../mods/office/src/permissions.js");
+  const { readPerms, violations, noticeText, permTip, HIRE, TALK, LABEL } = await import("../mods/office/src/permissions.js");
   assert.deepEqual(readPerms({}), { hire: "helpers", talk: "family", max: 3 }, "helpers and family by default");
   assert.deepEqual(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "9", [LABEL.talk]: "space" }), { hire: "helpers", talk: "space", max: 9 }, "under the helper limit (100)");
   assert.equal(readPerms({ [LABEL.hire]: "helpers", [LABEL.max]: "250" }).max, 100, "max is capped at the helper limit");
@@ -239,7 +239,7 @@ console.log("helpers ok");
   assert.ok(/thread with thread_say/.test(tools) && /thread with office-say say/.test(plain));
   for (const t of [plain, tools]) assert.ok(!/hc send/.test(t) && !/<[a-z-]+>/.test(t), `no hc send and no bracket placeholders: ${t}`);
   assert.ok(/no longer message/.test(noticeText({ hire: "off", talk: "all", max: 2 }, { hire: "off", talk: "off", max: 2 })));
-  assert.ok(!/block/i.test(inForce({ hire: "off", talk: "off", max: 2 }, "show")), "the card never claims a block");
+  for (const [kind, opts] of [["hire", HIRE], ["talk", TALK]]) for (const o of opts) assert.ok(!/block/i.test(permTip(kind, o, { max: 2 }, "show")), "the card never claims a block");
   console.log("permissions ok");
 }
 {

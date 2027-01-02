@@ -319,7 +319,7 @@ The logic is `mods/office/src/schedule.js` (pure, tested in `scripts/check-logic
 
 ## Settings
 
-The gear (⚙) in the [header](#header-and-rail) opens Settings, in six groups (Answers, Hiring, Agents, Folders, Updates, Help). Each row is one line, its name and its value; what it does is the row's tooltip. A folder row shows the folder's name when one is set, with the whole path in the tooltip. Each value is a Herdr shared document, so every window sees it and an update never resets it. A document that was never set reads as the default.
+The gear (⚙) in the [header](#header-and-rail) opens Settings, in six groups (Answers, Hiring, Agents, Folders, Updates, Help). Each row is one line, its name and its value; what it does is the row's tooltip. A folder row shows the folder's name when one is set, else "Not set", with the whole path in the tooltip. Each value is a Herdr shared document, so every window sees it and an update never resets it. A document that was never set reads as the default.
 
 | Group | Setting | Shared document | Default | More |
 | --- | --- | --- | --- | --- |

@@ -444,10 +444,11 @@ function defaultStartRow(view) {
 }
 
 // A folder row's value: the folder's own name when one is set (the whole
-// path is the row's tooltip), then the gear that opens its form.
+// path is the row's tooltip), else "Not set", dim; then the gear that opens
+// its form.
 function folderValue(saved) {
   return h_flex().flex_none().gap(6).items_center()
-    .when(!!saved, (el) => el.child(valueChip(truncate(dirBase(saved) || saved, 12))))
+    .child(saved ? valueChip(truncate(dirBase(saved) || saved, 12)) : valueChip("Not set", false))
     .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim));
 }
 

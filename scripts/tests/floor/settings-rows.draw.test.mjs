@@ -71,14 +71,25 @@ for (const theme of ["dark", "cyberpunk"]) {
     test("no grey hint text anywhere in Settings", () => {
       const all = texts(D.drawSettings(view()));
       for (const [, , tip] of ROWS) assert.ok(!all.includes(tip), tip);
-      assert.ok(!all.some((w) => /^Not set/.test(w)));
+      assert.ok(!all.some((w) => /^Not set:/.test(w)), "no hint sentence");
+    });
+
+    test("a folder that is not set says so on the row, dim, beside the gear", () => {
+      const root = D.drawSettings(view());
+      for (const id of ["default-start", "default-artifacts"]) {
+        const row = byId(root, id);
+        assert.ok(texts(row).includes("Not set"), id);
+        const chip = walk({ __node: row }).find((n) => n.children.includes("Not set"));
+        assert.ok(chip.calls.some((c) => c.m === "text_color" && c.a[0] === TH.C.dim), `${id}: dim`);
+        assert.ok(walk({ __node: row }).some((n) => n.calls.some((c) => c.m === "svg" || (c.m === "size" && c.a[0] === 13))), `${id}: the gear`);
+      }
     });
 
     test("a set folder shows its own name on the row, the whole path in the tooltip", () => {
       globalThis.__shared["office.startPaths"] = { default: "/home/you/work/harbor" };
       try {
         const row = byId(D.drawSettings(view()), "default-start");
-        assert.ok(texts(row).includes("harbor"));
+        assert.ok(texts(row).includes("harbor") && !texts(row).includes("Not set"));
         assert.equal(tipOf(row), "New hires start in ~/work/harbor, unless their space sets one");
       } finally {
         delete globalThis.__shared["office.startPaths"];

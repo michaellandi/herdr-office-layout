@@ -336,47 +336,78 @@ export function drawThemes(view) {
 export function drawSettings(view) {
   const head = (text) => div().px(10).pt(4).pb(1).text_size(ts("xs")).font_weight(700).text_color(C.dim).child(text.toUpperCase());
   const line = () => div().h(1).mx(4).my(2).bg(C.line);
+  let list = v_flex().w_full().flex_none().p(6).gap(2);
+  settingsGroups(view).forEach((g, n) => {
+    if (n > 0) list = list.child(line());
+    list = list.child(head(g.title)).children(g.rows.map((r) => r.el));
+  });
   // As tall as the popup (main.js openSettings caps it at the window's room),
   // and it scrolls when the rows are taller.
-  return v_flex().id("office-settings").size_full().overflow_y_scrollbar().rounded(10).bg(C.card).border(1).border_color(C.line)
-    .child(v_flex().w_full().flex_none().p(6).gap(2)
-    .child(head("Answers"))
-    .child(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))
-    .child(line())
-    .child(head("Hiring"))
-    .child(hireLimitRow(view))
-    .child(hireStartRow(view))
-    .child(hireDefaultRow(view))
-    .child(talkDefaultRow(view))
-    .child(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end"))
-    .child(line())
-    .child(head("Agents"))
-    .child(mcpRow(view))
-    .child(line())
-    .child(head("Folders"))
-    .child(defaultStartRow(view))
-    .child(artifactsFolderRow(view))
-    .child(line())
-    .child(head("Updates"))
-    .child(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC))))
-    .child(updateRow(view))
-    .child(line())
-    .child(head("Help"))
-    .child(tourRow(view)));
+  return v_flex().id("office-settings").size_full().overflow_y_scrollbar().rounded(10).bg(C.card).border(1).border_color(C.line).child(list);
 }
+
+// Settings' groups and their rows, in order: { title, rows: [{ el, h }] },
+// with each row's height in design points. drawSettings draws them and
+// settingsHeight adds them up, so a row added here is always counted in the
+// popup's height.
+function settingsGroups(view) {
+  const row = (el, h = SETTING_ROW) => ({ el, h });
+  const kiro = kiroSettingsNote(shared(KIRO_DOC), view.catalog || shared("office.catalog"));
+  const notice = typeof view.updateNotice === "function" ? view.updateNotice() : { available: false };
+  return [
+    { title: "Answers", rows: [row(switchRow(view, "send", "Answer for me", "Card buttons type into agents", shared("office.send") === true))] },
+    { title: "Hiring", rows: [
+      row(hireLimitRow(view)),
+      row(hireStartRow(view)),
+      row(hireDefaultRow(view)),
+      row(talkDefaultRow(view)),
+      row(switchRow(view, "enforce", "End extra helpers", "Instead of only flagging them", shared("office.enforce") === "end")),
+    ] },
+    { title: "Agents", rows: [row(mcpRow(view), SETTING_ROW + (kiro ? KIRO_LINE : 0))] },
+    { title: "Folders", rows: [row(defaultStartRow(view)), row(artifactsFolderRow(view))] },
+    { title: "Updates", rows: [
+      row(switchRow(view, "updates", "Check for updates", "Asks GitHub once a day", checkOn(shared(UPDATE_SWITCH_DOC)))),
+      ...(notice.available ? [row(updateRow(view), UPDATE_ROW)] : []),
+    ] },
+    { title: "Help", rows: [row(tourRow(view))] },
+  ];
+}
+
+// The heights Settings is drawn at (design points): a group head, the rule
+// between groups, the gap between children, Kiro's line under the MCP row,
+// the update row, and the padding.
+const SETTINGS_HEAD = 24;
+const SETTINGS_RULE = 9;
+const KIRO_LINE = 20;
+const UPDATE_ROW = 56;
+// How tall Settings draws, from the rows it draws (main.js openSettings).
+export function settingsHeight(view) {
+  const groups = settingsGroups(view);
+  const rows = groups.flatMap((g) => g.rows);
+  return groups.length * SETTINGS_HEAD + rows.reduce((n, r) => n + r.h + 2, 0) + (groups.length - 1) * SETTINGS_RULE + 14;
+}
+
+// One Settings row: the title on one line and its value at the right, the
+// whole row SETTING_ROW high; what it means is the row's tooltip, not a grey
+// line under the title. `value` is an element (a chip, a gear).
+export const SETTING_ROW = 30;
+function settingRow(id, title, tip, value, onClick) {
+  return stop(h_flex().id(id).h(SETTING_ROW).flex_none().px(10).gap(8).items_center().rounded(6).cursor_pointer()
+    .hover((s) => s.bg(C.pick))
+    .tooltip(tip)
+    .on_click((e, cx) => onClick(e, cx))
+    .child(div().flex_1().min_w(0).whitespace_nowrap().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
+    .child(value));
+}
+const valueChip = (text, on = null) => div().flex_none().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
+  .bg(on === true ? C.good : C.chip).text_color(on === true ? C.header : on === false ? C.dim : C.ink).child(text);
 
 // Settings → Help: the tour (tour.js) again. Closes Settings and opens it.
 function tourRow(view) {
-  return stop(h_flex().id("settings-tour").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click(() => view.tourFromSettings())
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Show the tour"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child("Hire, helpers and the Agent Graph")))
-    // A chip, as the switch rows' on/off: part of the row, so a press on it is
-    // a press on the row (a skinned key stops the press, and the row never
-    // got it).
-    .child(div().id("settings-tour-show").px(8).h(20).flex().items_center().rounded(10).bg(C.chip).text_size(ts("xs")).font_weight(700).text_color(C.ink).child("Show")));
+  // The Show chip is part of the row, as the switch rows' on/off: a press on
+  // it is a press on the row (a skinned key stops the press, and the row
+  // never got it).
+  return settingRow("settings-tour", "Show the tour", "Hire, helpers and the Agent Graph", div().id("settings-tour-show").child(valueChip("Show")), () => view.tourFromSettings());
 }
 
 // Settings → Updates, when a newer release is out: "v1.5.0 available ·
@@ -398,13 +429,7 @@ function updateRow(view) {
 // and what a new card starts with (startMax). Rows that open their small
 // form (drawHireLimit).
 function numberRow(id, title, hint, n, open) {
-  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click(() => open())
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
-    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(`${n}`)));
+  return settingRow(id, title, hint, valueChip(`${n}`), () => open());
 }
 
 function hireLimitRow(view) {
@@ -419,13 +444,7 @@ const HIRE_WORD = { off: "Off", helpers: "Helpers" };
 const TALK_WORD = { off: "Off", family: "Family", space: "Space", all: "Anyone" };
 
 function choiceRow(id, title, hint, word, open) {
-  return stop(h_flex().id(id).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click(() => open())
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(title))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(hint)))
-    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700).bg(C.chip).text_color(C.ink).child(word)));
+  return settingRow(id, title, hint, valueChip(word), () => open());
 }
 
 function hireDefaultRow(view) {
@@ -442,13 +461,17 @@ function defaultStartRow(view) {
   const saved = cleanStartPaths(shared(START_DOC)).default;
   let here = null;
   try { here = home(); } catch { here = null; }
-  return stop(h_flex().id("default-start").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click(() => view.openSpaceSettings(null))
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Default start folder"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : "Not set: each space's folder")))
-    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
+  const tip = saved ? `New hires start in ${tildePath(saved, here)}, unless their space sets one` : "Not set: new hires start in their space's folder";
+  return settingRow("default-start", "Default start folder", tip, folderValue(saved), () => view.openSpaceSettings(null));
+}
+
+// A folder row's value: the folder's own name when one is set (the whole
+// path is the row's tooltip), else "Not set", dim; then the gear that opens
+// its form.
+function folderValue(saved) {
+  return h_flex().flex_none().gap(6).items_center()
+    .child(saved ? valueChip(truncate(dirBase(saved) || saved, 12)) : valueChip("Not set", false))
+    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim));
 }
 
 // The default Artifacts folder, this computer only, next to it: where new
@@ -460,14 +483,8 @@ function artifactsFolderRow(view) {
   try { here = home(); } catch { here = null; }
   let builtIn = "";
   try { builtIn = tildePath(`${String(appHome()).replace(/\/$/, "")}/data/office-artifacts`, here); } catch { builtIn = "the office's own folder"; }
-  return stop(h_flex().id("default-artifacts").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .tooltip("Where new artifacts are stored. Only new ones: those already stored stay where they are and keep working.")
-    .on_click(() => view.openSpaceSettings(null, "artifacts"))
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Artifacts folder"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).truncate().child(saved ? truncate(tildePath(saved, here), 30) : `Not set: ${builtIn.length > 24 ? `…${builtIn.slice(-23)}` : builtIn}`)))
-    .child(svg("mods/office/assets/icons/gear.svg").size(13).text_color(C.dim)));
+  const where = saved ? tildePath(saved, here) : `${builtIn} (not set)`;
+  return settingRow("default-artifacts", "Artifacts folder", `New artifacts are stored in ${where}. Those already stored stay where they are.`, folderValue(saved), () => view.openSpaceSettings(null, "artifacts"));
 }
 
 // Settings, Agents: Office MCP for new hires. When Kiro is installed and set
@@ -477,33 +494,22 @@ function artifactsFolderRow(view) {
 function mcpRow(view) {
   const on = mcpOn(shared(MCP_DOC));
   const kiro = kiroSettingsNote(shared(KIRO_DOC), view.catalog || shared("office.catalog"));
-  return stop(h_flex().id("switch-mcp").px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click((_e, cx) => view.setSwitch("mcp", cx))
-    .child(v_flex().flex_1().min_w(0).gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child("Office MCP for new hires"))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child("Claude and Pi hires start with the office tools"))
-      // The popup is too narrow for both on one line: Kiro's status goes under it.
-      .when(!!kiro, (el) => el.child(h_flex().gap(4).items_center().text_size(ts("xs")).text_color(C.dim)
-        .child(div().child(`${kiro} \u00b7`))
-        .child(div().id("kiro-tools-remove").cursor_pointer().text_color(C.dim).hover((s) => s.text_color(C.ink))
-          .tooltip("Take the office tools out of Kiro's global MCP config")
-          .on_click((_e, cx) => { cx.stop_propagation(); view.openKiroTools("remove"); })
-          .child("Remove")))))
-    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
-      .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
+  const row = settingRow("switch-mcp", "Office MCP for new hires", "Claude and Pi hires start with the office tools", valueChip(on ? "on" : "off", on), (_e, cx) => view.setSwitch("mcp", cx));
+  if (!kiro) return row;
+  // Kiro's status is state, not a hint: it stays, on a line of its own under
+  // the row (the popup is too narrow for both on one line).
+  return v_flex().w_full().flex_none().child(row)
+    .child(h_flex().id("kiro-tools-line").h(18).px(10).gap(4).items_center().text_size(ts("xs")).text_color(C.dim)
+      .child(div().child(`${kiro} \u00b7`))
+      .child(stop(div().id("kiro-tools-remove").cursor_pointer().text_color(C.dim).hover((s2) => s2.text_color(C.ink))
+        .tooltip("Take the office tools out of Kiro's global MCP config")
+        .on_click((_e, cx) => { cx.stop_propagation(); view.openKiroTools("remove"); })
+        .child("Remove"))));
 }
 
 // A labelled on/off row in Settings; the choice is kept in shared documents (settings.js).
 function switchRow(view, which, label, hint, on) {
-  return stop(h_flex().id(`switch-${which}`).px(10).py(5).gap(8).items_center().rounded(6).cursor_pointer()
-    .hover((s) => s.bg(C.pick))
-    .on_click((_e, cx) => view.setSwitch(which, cx))
-    .child(v_flex().flex_1().gap(1)
-      .child(div().text_size(ts("sm")).font_weight(600).text_color(C.ink).child(label))
-      .child(div().text_size(ts("xs")).text_color(C.dim).child(hint)))
-    .child(div().px(8).h(20).flex().items_center().rounded(10).text_size(ts("xs")).font_weight(700)
-      .bg(on ? C.good : C.chip).text_color(on ? C.header : C.dim).child(on ? "on" : "off")));
+  return settingRow(`switch-${which}`, label, hint, valueChip(on ? "on" : "off", on), (_e, cx) => view.setSwitch(which, cx));
 }
 
 function spaceChips() {

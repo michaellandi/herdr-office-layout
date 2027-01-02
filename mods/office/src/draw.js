@@ -56,7 +56,7 @@ function demoRing(id, el) {
 
 // Hire's agents on the demo floor: made-up rows, so no installed program or
 // path of this computer is drawn (icons from the real list when it has them).
-function demoCatalog(real) {
+export function demoCatalog(real) {
   const icon = (key) => (Array.isArray(real) ? real.find((a) => a && a.key === key)?.icon : null) || null;
   return [["kiro", "Kiro"], ["claude", "Claude Code"], ["codex", "Codex"]].map(([key, name]) => ({ key, name, installed: true, run: [key], icon: icon(key) }));
 }
@@ -3400,36 +3400,57 @@ export function drawHire(view) {
   // Office MCP for new hires is on but Kiro would not get the tools (kiromcp.js).
   const kiroWarn = kiroHireWarning({ mcpOn: mcpOn(shared(MCP_DOC)), catalog, remote: !!hireMachine && !remoteReady, status: shared(kiroDoc(hireMachine)), machine: hireMachine });
   const nodeWarn = hireMachine ? nodeNotice(hireMachine, remoteSt) : null;
-  const field = (title) => div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child(title);
-  // A field's label beside its box, so the form stays short enough for the
-  // agent list and the install box to fit without scrolling.
-  const row = (title, state, id) => h_flex().items_center().gap(8)
-    .child(div().w(84).flex_none().child(field(title)))
-    .child(div().flex_1().child(Input.new(state).id(id).h(30).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink)));
-  // The agent first (what you will call it, then how to find it), then where
-  // it goes, then what to start: one row of choices.
-  const head = v_flex().id("office-hire").size_full().p(16).gap(6).bg(C.card).text_color(C.ink)
-    .child(h_flex().items_center().justify_between()
-      .child(div().text_size(ts("lg")).font_weight(800).child("Hire"))
-      .child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.cursor_pointer().text_color(C.dim).child("close"))))
-    .child(hireTabs(view));
-  if (view.hireTab === "closed") return head.child(drawClosed(view, space));
-  return head
-    .child(intoRow(view, space, `hire-into`, view.hireIntoOpen, () => view.toggleHireInto(), (id) => view.pickHireInto(id),
-      pickable(spaces(), archivedIds(shared("office.archive"))),
-      div().text_size(ts("sm")).text_color(C.dim).child(`· ${dirBase(hireStart(space, shared(START_DOC)).folder) || "home"}`)
-        .tooltip(((st) => st.from === "space" ? "This space's start folder (its gear in the space menu)" : st.from === "default" ? "The default start folder (◐ menu)" : "The space's own folder")(hireStart(space, shared(START_DOC))))))
-    .when(!!view.agentNameInput, (el) => el.child(row("Agent name", view.agentNameInput, "hire-agent-name")))
-    .when(!!view.hireLabelsInput, (el) => el.child(row("Labels", view.hireLabelsInput, "hire-labels"))
-      .child(div().pl(92).child(((typed) => labelHint(typed.bad,
-        new Set(typed.labels.map((l) => l.toLowerCase())).size > LABEL_MAX ? `At most ${LABEL_MAX} labels: the first ${LABEL_MAX} are kept.` : null))(parseLabels(view.hireLabelsInput.value() || "")))))
-    .child(div().pt(4).child(field("Open with")))
+  const start = hireStart(space, shared(START_DOC));
+  const folder = dirBase(start.folder) || "home";
+  const from = start.from === "space" ? "this space's start folder" : start.from === "default" ? "the default start folder" : "the space's own folder";
+  const choicesNow = pickable(spaces(), archivedIds(shared("office.archive")));
+  // One header row: the New tab is "Hire into SPACE ▾" (where it goes, a
+  // dropdown), then Closed, then ×. No title: the tab says it.
+  const root = v_flex().id("office-hire").size_full().p(16).gap(10).bg(C.card).text_color(C.ink)
+    .child(hireHeader(view, space, folder, from))
+    .when(view.hireIntoOpen && view.hireTab !== "closed", (el) => el.child(spaceList(view, space, "hire-into", choicesNow, (id) => view.pickHireInto(id))));
+  if (view.hireTab === "closed") return root.child(drawClosed(view, space));
+  return root
     .when(!!nodeWarn, (el) => el.child(div().id("hire-node-warning").px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .text_size(ts("xs")).text_color(C.soft).child(nodeWarn)))
     .when(!!kiroWarn, (el) => el.child(stop(h_flex().id("hire-kiro-warning").gap(8).items_center().px(10).py(6).rounded(6).bg(C.chip).border(1).border_color(C.line)
       .child(div().flex_1().text_size(ts("xs")).text_color(C.soft).child(kiroWarn))
       .child(smallKey("hire-kiro-setup", "Set up", C.accent, () => view.openKiroTools("add", hireMachine))))))
-    .child(div().flex_1().overflow_y_scrollbar().child(catalogBody(catalog, view)));
+    .child(div().flex_1().min_h(0).overflow_y_scrollbar().child(catalogBody(catalog, view)));
+}
+
+// Hire's header, one row: the New tab, "Hire into SPACE ▾" (the space is a
+// dropdown; its tooltip says where the new tab starts), the Closed tab, ×.
+function hireHeader(view, space, folder, from) {
+  const closed = shared("office.closed");
+  const n = closed && Array.isArray(closed.list) ? closed.list.length : 0;
+  const isNew = view.hireTab !== "closed";
+  const tab = (id, on, kids, action) => stop(h_flex().id(`hire-tab-${id}`).gap(6).items_center().px(4).pb(6).cursor_pointer()
+    .border_b(2).border_color(on ? C.accent : "#00000000")
+    .on_click((_e, cx) => action(cx))
+    .children(kids));
+  const word = (text, on) => div().text_size(ts("sm")).font_weight(700).text_color(on ? C.ink : C.dim).child(text);
+  const into = stop(h_flex().id("hire-into-btn").gap(4).items_center().px(8).h(24).rounded(6).cursor_pointer()
+    .bg(C.chip).border(1).border_color(view.hireIntoOpen && isNew ? C.accent : C.line).hover((st) => st.border_color(C.accent))
+    .tooltip(`Pick the space. It starts in ${folder} (${from})`)
+    .on_click((_e, cx) => { if (!isNew) view.setHireTab("new", cx); else { view.toggleHireInto(); cx.notify(); } })
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(C.ink).child(truncate(spaceLabel(space), 28)))
+    .child(div().text_size(ts("xs")).text_color(C.dim).child("▾")));
+  return h_flex().w_full().gap(14).items_end().border_b(1).border_color(C.line)
+    .child(tab("new", isNew, [word("Hire into", isNew), into], (cx) => view.setHireTab("new", cx)))
+    .child(tab("closed", !isNew, [word(n ? `Closed · ${n}` : "Closed", !isNew)], (cx) => view.setHireTab("closed", cx)))
+    .child(div().flex_1())
+    .child(div().pb(6).child(skinKey(div().id("hire-close").tooltip("Close").on_click(() => view.closeHire()), { under: C.card }, (sk) => [skinText(sk, "×", "md", 700)], (el) => el.px(4).cursor_pointer().text_size(ts("md")).text_color(C.dim).child("×"))));
+}
+
+// The spaces to pick from under an Into button (hireinto.js), the current one lit.
+function spaceList(view, space, id, choices, pick) {
+  return v_flex().id(`${id}-list`).gap(1).p(4).rounded(8).bg(C.input).border(1).border_color(C.line)
+    .children(choices.map((sp) => stop(h_flex().id(`${id}-${safeId(sp.id)}`).gap(6).items_center().px(8).h(24).rounded(5).cursor_pointer()
+      .bg(sp.id === space?.id ? C.pick : "#00000000").hover((s) => s.bg(C.hover))
+      .on_click((_e, cx) => { pick(sp.id); cx.notify(); })
+      .child(div().text_size(ts("sm")).text_color(sp.id === space?.id ? C.ink : C.soft).child(truncate(spaceLabel(sp), 40)))
+      .when(!!sp.active, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("selected"))))));
 }
 
 // "Into: harbor ▾" and, open, the spaces to pick from (hireinto.js): where a
@@ -3445,27 +3466,7 @@ function intoRow(view, space, id, open, toggle, pick, choices, after = null, lea
     .child(button)
     .when(!!after, (el) => el.child(after));
   if (!open) return head;
-  const list = v_flex().id(`${id}-list`).gap(1).p(4).rounded(8).bg(C.input).border(1).border_color(C.line)
-    .children(choices.map((sp) => stop(h_flex().id(`${id}-${safeId(sp.id)}`).gap(6).items_center().px(8).h(24).rounded(5).cursor_pointer()
-      .bg(sp.id === space?.id ? C.pick : "#00000000").hover((s) => s.bg(C.hover))
-      .on_click((_e, cx) => { pick(sp.id); cx.notify(); })
-      .child(div().text_size(ts("sm")).text_color(sp.id === space?.id ? C.ink : C.soft).child(truncate(spaceLabel(sp), 40)))
-      .when(!!sp.active, (el) => el.child(div().text_size(ts("xs")).text_color(C.dim).child("selected"))))));
-  return v_flex().gap(4).child(head).child(list);
-}
-
-// Hire's two tabs: New (start an agent) and Closed (re-hire one, rehire.js).
-function hireTabs(view) {
-  const closed = shared("office.closed");
-  const n = closed && Array.isArray(closed.list) ? closed.list.length : 0;
-  const tab = (id, label, on) => stop(div().id(`hire-tab-${id}`).px(10).py(5).cursor_pointer()
-    .border_b(2).border_color(on ? C.accent : "#00000000")
-    .text_size(ts("sm")).font_weight(700).text_color(on ? C.ink : C.dim).hover((s) => s.text_color(C.ink))
-    .on_click((_e, cx) => view.setHireTab(id, cx))
-    .child(label));
-  return h_flex().gap(4).border_b(1).border_color(C.line)
-    .child(tab("new", "New", view.hireTab !== "closed"))
-    .child(tab("closed", n ? `Closed · ${n}` : "Closed", view.hireTab === "closed"));
+  return v_flex().gap(4).child(head).child(spaceList(view, space, id, choices, pick));
 }
 
 // The Closed tab: this space's closed agents, newest first (or every space's,
@@ -3597,16 +3598,17 @@ function catalogBody(catalog, view) {
   if (!catalog) return div().text_size(ts("sm")).text_color(C.dim).child("Looking up agents…");
   const installed = catalog.filter((a) => a && a.installed && Array.isArray(a.run));
   const missing = catalog.filter((a) => a && !a.installed && (a.name || a.key));
-  // No hover on the demo floor: the pointer is not part of a tour picture.
-  const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(32).px(10).items_center().gap(6).rounded(8).cursor_pointer()
+  // One row of big tiles: a click starts it at once. No hover on the demo
+  // floor: the pointer is not part of a tour picture.
+  const choice = (id, icon, name, tip, action) => stop(h_flex().id(id).h(44).px(14).items_center().gap(8).rounded(10).cursor_pointer()
     .bg(C.chip).border(1).border_color(C.line).when(!demoOn(), (el) => el.hover((s) => s.bg(C.hover).border_color(C.accent)))
     .tooltip(tip)
     .on_click(() => action())
     .child(icon)
-    .child(div().text_size(ts("sm")).font_weight(600).child(name)));
-  const terminal = choice("hire-terminal", div().text_size(ts("sm")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
+    .child(div().text_size(ts("sm")).font_weight(700).child(name)));
+  const terminal = choice("hire-terminal", div().w(20).text_size(ts("md")).font_weight(700).text_color(C.soft).child(">_"), "Terminal",
     "A plain shell: pick your own directory", () => view.pickTerminal());
-  const agents = installed.map((agent, i) => ((id) => demoRing(id, choice(id, iconOf(agent, 16) || div().size(16), agent.name || agent.key || "agent",
+  const agents = installed.map((agent, i) => ((id) => demoRing(id, choice(id, iconOf(agent, 20) || div().size(20), agent.name || agent.key || "agent",
     `Start ${agent.name || agent.key || "the agent"}`, () => view.pickAgent(agent))))(`hire-${safeId(agent.key || String(i))}`));
   const shown = view.hireMore ? missing : missing.slice(0, MISSING_SHOWN);
   const small = (id, text, on, action, tip) => stop(div().id(id).px(6).h(20).flex().items_center().rounded(6).cursor_pointer()
@@ -3616,13 +3618,20 @@ function catalogBody(catalog, view) {
     .on_click((_e, cx) => action(cx))
     .child(text));
   const help = missing.find((a) => agentId(a) === view.hireHelp) || null;
-  return v_flex().gap(8)
-    .child(h_flex().flex_wrap().gap(6).children([terminal, ...agents]))
+  // Under the tiles, one line: where the name and labels are set, and the
+  // agents that are not installed, folded ("4 more agents ▾"). Open, they
+  // are listed, and one of them shows how to get it.
+  const open = !!view.hireMissing;
+  return v_flex().gap(10)
+    .child(h_flex().flex_wrap().gap(8).children([terminal, ...agents]))
+    .child(h_flex().gap(8).items_center()
+      .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(C.dim).child("Name and labels: after it starts, on its card."))
+      .when(missing.length > 0, (el) => el.child(small("hire-missing-toggle", `${missing.length} more agent${missing.length === 1 ? "" : "s"} ${open ? "▴" : "▾"}`, open,
+        (cx) => view.toggleHireMissing(cx), open ? "Hide the agents that are not installed" : "Agents Hire knows that are not installed here"))))
     // The install box goes above the list it came from, so it is in view
     // even when the whole list is open.
-    .when(!!help, (el) => el.child(installBox(help, view)))
-    .when(missing.length > 0, (el) => el
-      .child(div().pt(2).text_size(ts("xs")).text_color(C.faint).child("Not installed"))
+    .when(open && !!help, (el) => el.child(installBox(help, view)))
+    .when(open && missing.length > 0, (el) => el
       .child(h_flex().flex_wrap().gap(4).items_center()
         .children(shown.map((a, i) => small(`hire-missing-${safeId(agentId(a)) || i}`, a.name || a.key, view.hireHelp === agentId(a),
           (cx) => view.showInstall(agentId(a), cx), `How to get ${a.name || a.key}`)))

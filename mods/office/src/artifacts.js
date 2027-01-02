@@ -230,6 +230,8 @@ export function readArtifact(value) {
     author: clean(value.author, 64),
     ...(value.authorName ? { authorName: clean(value.authorName, 64) } : {}),
     root: value.root ? clean(value.root, 64) : null,
+    // The space its desk was in when it was made (a Herdr space id), for the list's Space filter.
+    ...(typeof value.space === "string" && value.space ? { space: clean(value.space, 80) } : {}),
     // The folder this artifact's files were stored in when it was made (an absolute path on its machine). Later versions go beside the first; a change of the store folder never moves it.
     ...(typeof value.dir === "string" && value.dir.startsWith("/") ? { dir: clean(value.dir, 500) } : {}),
     created: Number(value.created) || 0,
@@ -263,7 +265,7 @@ export function indexEntry(art) {
   const v = latest(art);
   return {
     id: art.id, title: art.title, kind: art.kind, by: art.author, ...(art.authorName ? { name: art.authorName } : {}),
-    root: art.root, v: v ? v.n : 0, size: sizeOf(art), created: art.created, updated: art.updated,
+    root: art.root, ...(art.space ? { space: art.space } : {}), v: v ? v.n : 0, size: sizeOf(art), created: art.created, updated: art.updated,
     members: art.members, threads: art.threads,
     // The newest version's file name, so a list can tell a web page (artifactui.js isPage) without reading the artifact.
     ...(v && v.name ? { name_v: v.name } : {}),
@@ -282,7 +284,7 @@ export function readIndex(value) {
     seen.add(e.id);
     out.push({
       id: e.id, title: cleanTitle(e.title) || e.id, kind: e.kind, by: clean(e.by, 64), ...(e.name ? { name: clean(e.name, 64) } : {}),
-      root: e.root ? clean(e.root, 64) : null, v: Number(e.v) || 0, size: Math.max(0, Number(e.size) || 0),
+      root: e.root ? clean(e.root, 64) : null, ...(typeof e.space === "string" && e.space ? { space: clean(e.space, 80) } : {}), v: Number(e.v) || 0, size: Math.max(0, Number(e.size) || 0),
       created: Number(e.created) || 0, updated: Number(e.updated) || 0,
       members: cleanList(e.members, LIMITS.members), threads: cleanList(e.threads, LIMITS.threads),
       ...(Number.isFinite(e.exp) && e.exp > 0 ? { exp: e.exp } : {}),

@@ -2,6 +2,12 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
+## Unreleased
+
+### Changed
+
+- **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, that combine, show counts, hide empty choices and have a **clear**. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.
+
 ## 1.8.0
 
 A short tour, a Light look that reads, a desk's card that stays open while you work elsewhere, an install that finds `herdr-app` off PATH, and more lounge chats.

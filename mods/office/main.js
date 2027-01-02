@@ -16,7 +16,7 @@ import { dropdownAt, menuHeight, fitSize } from "./src/dropdown.js";
 import { dragRoomEdge, sharesOf, cleanShares, forgetRow, pruneShares } from "./src/roomsize.js";
 import { pressEdge, moveEdge, releaseEdge, swallowsEdgeClick } from "./src/edgedrag.js";
 import { defaultMachine, newSpaceArgs } from "./src/spaces-machine.js";
-import { ART_FOLDER_DOC } from "./src/artifactui.js";
+import { ART_FOLDER_DOC, cleanFilters, filtersKey, keptFilters } from "./src/artifactui.js";
 import { START_DOC, cleanStartPaths, storedStartPaths, withStartPath, parseStartPath, withStartFolder, pruneStartPaths, newSpaceId, missingNote, tildePath, spaceMachine } from "./src/startpath.js";
 import { workingMembers, workingShown, sizedChunk, capWindow, DRAW_BUDGET, DRAW_MAX, MESSAGE_WINDOW } from "./src/working.js";
 import { CHARS_SHOWN } from "./src/text.js";
@@ -457,7 +457,8 @@ export default class Office extends View {
       // The open window is remembered by its overlay id, so a window the person closes (Esc, the close button)
       // clears the mark and the rail key opens the tab again; a resize reopens the window under a new id.
       if (this.popped && this.overlayId) setShared("office.artifactsWindow", this.overlayId);
-      this.art = artState();
+      // The filters as this window left them (the panel and the pop-out keep their own).
+      this.art = { ...artState(), ...cleanFilters(shared(filtersKey(this.popped))) };
       // The window's size (resize handles, startSizing) and the person's last pick.
       const savedArt = shared("office.artifactsSize");
       this.winSize = clampArtifacts(savedArt?.w, savedArt?.h);
@@ -5159,6 +5160,9 @@ export default class Office extends View {
   // cx (the 250 ms timer would also catch it, a beat later).
   artSet(patch, cx = null) {
     this.art = { ...this.art, ...patch };
+    // Type, Desk and Space are kept per window, so a reopened one comes back as it was.
+    const kept = this.role === "artifacts" ? keptFilters(patch, this.art) : null;
+    if (kept) setShared(filtersKey(this.popped), kept);
     if (cx && typeof cx.notify === "function") cx.notify();
   }
 

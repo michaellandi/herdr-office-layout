@@ -670,16 +670,18 @@ export function noticeText(before, after, { mcp = false } = {}) {
   return `<hc from="office">${lines.join(" ")} Your permissions are the office.* labels in: hc get $HC_TERMINAL_ID</hc>`;
 }
 
-// What the card says is in force, never more than is true: these labels are
-// read by the agent (asked) and, for hiring, checked by the office (watched).
-export function inForce(perms, enforce) {
-  const hire = perms.hire === "off"
-    ? "Hiring: asked not to; new helpers are " + (enforce === "end" ? "ended." : "flagged.")
-    : `Hiring: up to ${perms.max}; extras are ` + (enforce === "end" ? "ended." : "flagged.");
-  const talk = perms.talk === "off"
-    ? "Talking: asked not to (messages cannot be watched)."
-    : "Talking: allowed (messages cannot be watched).";
-  return `${hire} ${talk}`;
+// The card's tooltips on each permission choice: what it does to the agent,
+// never more than is true. Hiring is asked of the agent and watched by the
+// office; talking is only asked (messages cannot be watched).
+export function permTip(kind, opt, perms, enforce) {
+  const extra = enforce === "end" ? "ended" : "flagged";
+  if (kind === "hire") {
+    return opt === "off"
+      ? `Off: asked not to start helpers; any it starts are ${extra}`
+      : `Helpers: may start up to ${perms.max} helpers over its whole tree; extras are ${extra}`;
+  }
+  const who = { off: "Off: reports to its parent only", family: "Family: the desk and every helper", space: "Space: everyone in this space", all: "Anyone: any agent" }[opt] || String(opt);
+  return `${who}. Asked, not enforced: messages cannot be watched`;
 }
 
 // The mark after an agent's name on the floor: " ?" when its labels give it

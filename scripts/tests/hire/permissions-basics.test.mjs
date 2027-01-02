@@ -254,12 +254,17 @@ test("ownForm writes an address as its own core does", () => {
   assert.equal(P.ownForm(undefined, undefined), "");
 });
 
-test("inForce says what is asked and what is watched, never more than is true", () => {
-  assert.equal(P.inForce({ hire: "off", talk: "off", max: 3 }, "end"), "Hiring: asked not to; new helpers are ended. Talking: asked not to (messages cannot be watched).");
-  assert.equal(P.inForce({ hire: "helpers", talk: "all", max: 4 }, "show"), "Hiring: up to 4; extras are flagged. Talking: allowed (messages cannot be watched).");
-  assert.match(P.inForce({ hire: "helpers", talk: "family", max: 1 }, "end"), /up to 1; extras are ended\./);
-  assert.match(P.inForce({ hire: "off", talk: "family", max: 1 }, undefined), /flagged\./, "anything but end is shown, not ended");
+test("permTip: each choice's tooltip says what it does, asked and watched, never more than is true", () => {
+  assert.equal(P.permTip("hire", "off", { max: 3 }, "end"), "Off: asked not to start helpers; any it starts are ended");
+  assert.equal(P.permTip("hire", "helpers", { max: 4 }, "show"), "Helpers: may start up to 4 helpers over its whole tree; extras are flagged");
+  assert.match(P.permTip("hire", "off", { max: 1 }, undefined), /flagged$/, "anything but end is shown, not ended");
+  assert.equal(P.permTip("talk", "off", {}, "show"), "Off: reports to its parent only. Asked, not enforced: messages cannot be watched");
+  assert.match(P.permTip("talk", "family", {}, "show"), /^Family: the desk and every helper\./);
+  assert.match(P.permTip("talk", "space", {}, "show"), /^Space: everyone in this space\./);
+  assert.match(P.permTip("talk", "all", {}, "show"), /^Anyone: any agent\./);
+  assert.equal(P.permTip("talk", "odd", {}, "show"), "odd. Asked, not enforced: messages cannot be watched");
 });
+
 
 test("TALK_WORDS has a phrase for every Talk value", () => {
   for (const w of P.TALK) assert.ok(P.TALK_WORDS[w], w);

@@ -190,6 +190,28 @@ describe("health on the card", () => {
     assert.ok(!S.healthLabel(false, 1, "a=b").includes("="), "no = sign, which would split the hc label");
   });
 
+  test("threadsWarning: nothing when it can use Threads (the tools, or a passed check), else one short line", () => {
+    const now = 1_700_000_000_000;
+    assert.equal(S.threadsWarning({ [S.MCP_LABEL]: "1" }, now), null, "the office MCP tools");
+    assert.equal(S.threadsWarning({ [S.MCP_LABEL]: "1", [S.THREADS_LABEL]: "fail:1:no hc" }, now), null, "the tools work without office-say");
+    assert.equal(S.threadsWarning({ [S.THREADS_LABEL]: `ok:${now}` }, now), null, "the check passed");
+    assert.deepEqual(S.threadsWarning({ [S.THREADS_LABEL]: "fail:1:no hc" }, now), { state: "failed", text: "office-say check failed: no hc" });
+    assert.deepEqual(S.threadsWarning({ [S.BRIEFED_LABEL]: "1" }, now), { state: "told", text: "Threads not checked yet" });
+    assert.deepEqual(S.threadsWarning(null, now), { state: "unknown", text: "Threads not checked yet" });
+  });
+
+  test("fixKey: types only into an idle or done desk with sending on; never one that needs you or is unsure", () => {
+    assert.deepEqual(S.fixKey({ status: "idle", allowSend: true }), { on: true, label: "Fix", tip: "Type the check into it: office-say check, by its full path" });
+    assert.equal(S.fixKey({ status: "done", allowSend: true }).on, true);
+    assert.deepEqual(S.fixKey({ status: "working", allowSend: true }), { on: false, label: "Busy", tip: "It is working: Fix types the check once it is idle" });
+    assert.deepEqual([S.fixKey({ status: "blocked", allowSend: true }).on, S.fixKey({ status: "blocked", allowSend: true }).label], [false, "Needs you"]);
+    for (const st of ["unsure", null, undefined, "shell"]) assert.equal(S.fixKey({ status: st, allowSend: true }).on, false, String(st));
+    assert.equal(S.fixKey({ status: "idle", allowSend: false }).on, false, "sending off");
+    assert.match(S.fixKey({ status: "idle", allowSend: false }).tip, /Answer for me/);
+    assert.equal(S.fixKey({ status: "idle", allowSend: true, tools: false }), null, "no office tools on its machine: no key");
+    assert.equal(S.fixText("/h/mods/office/office-say"), "Check that Threads work from your shell: /h/mods/office/office-say check. It marks your card. If it fails, tell me what it printed.");
+  });
+
   test("threadsHealth: ok with how long ago, failed with why, told, else not checked", () => {
     const now = 100 * 24 * 3600 * 1000;
     const ok = (ago) => S.threadsHealth({ [S.THREADS_LABEL]: `ok:${now - ago}` }, now).text;

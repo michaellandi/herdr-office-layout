@@ -20,7 +20,8 @@ import { screenRow, FRAME_MS, SCREEN_W, starRow, STAR_ROWS, STAR_MS } from "./sc
 import { chatLine, pickScript, oneConversation } from "./chatter.js";
 import { activityOf, activityProp, deskProps, deskProp } from "./props.js";
 import { castByIndex, castIndex, CAST } from "./identity.js";
-import { HIRE, TALK, TALK_WORDS, maxLimit, startMax, hireDefault, talkDefault, inForce, nameMark } from "./permissions.js";
+import { fixKey } from "./steering.js";
+import { HIRE, TALK, maxLimit, startMax, hireDefault, talkDefault, permTip, nameMark } from "./permissions.js";
 import { personName } from "./people.js";
 import { pickable, spaceLabel, rehireTarget, intoText, landedNow } from "./hireinto.js";
 import { CLOSED_DOC, entriesFor, rowState, resumableHelpers, liveSessions, agoText, teamCountText, emptyClosedText } from "./rehire.js";
@@ -596,21 +597,22 @@ export function drawTour(view) {
 }
 
 // How much of the rail fits. The panel keys (Artifacts, Files, Changes) and the
-// arrows are the last to give way: first the filter box shrinks, then it
-// becomes an icon; Team and Threads go icon-only; then the space / tab name
-// goes; only then does the Artifacts key lose its word, then the keys sit
-// closer, then Team, the filter icon, Threads and the arrows go in turn. Thresholds are the
-// rail's width in design points (drawRail measures it, view.railResized).
+// arrows are the last to give way: first the filter box shrinks, then Team
+// and Threads go icon-only and the filter box becomes an icon; only then
+// does the Artifacts key lose its word, then the keys sit closer, then Team,
+// the filter icon, Threads and the arrows go in turn. There is no space / tab
+// name: the header's space menu and Herdr's tab bar show both, so the filter
+// box has that room. Thresholds are the rail's width in design points
+// (drawRail measures it, view.railResized).
 export const RAIL_STEPS = [
   { level: 0, min: 780 }, // everything, the filter box between 80 and 280 wide
-  { level: 1, min: 670 }, // Team and Threads icon only
-  { level: 2, min: 580 }, // the filter box is an icon
-  { level: 3, min: 450 }, // no space / tab name
-  { level: 4, min: 345 }, // Artifacts: icon and badge only
-  { level: 5, min: 305 }, // the keys sit closer
-  { level: 6, min: 235 }, // no filter icon and no Team
-  { level: 7, min: 190 }, // no Threads key either (the dock has its own close button)
-  { level: 8, min: 0 }, // not even the arrows: only Artifacts, Files and Changes are left
+  { level: 1, min: 520 }, // Team and Threads icon only (the filter box has the room a space / tab name took)
+  { level: 2, min: 450 }, // the filter box is an icon
+  { level: 3, min: 345 }, // Artifacts: icon and badge only
+  { level: 4, min: 305 }, // the keys sit closer
+  { level: 5, min: 235 }, // no filter icon and no Team
+  { level: 6, min: 190 }, // no Threads key either (the dock has its own close button)
+  { level: 7, min: 0 }, // not even the arrows: only Artifacts, Files and Changes are left
 ];
 export function railLevel(width) {
   if (!Number.isFinite(width) || width <= 0) return 0;
@@ -630,28 +632,25 @@ function railIconKey(id, icon, tip, onClick, extra = null, on = false, tight = f
 }
 
 export function drawRail(view) {
-  const active = spaces().find((s) => s.active);
-  const tab = active?.tabs?.find((t) => t.active);
   const level = railLevel(view.railW);
   const filter = Input.new(view.filterInput).id("office-filter").h(24).px(8).rounded(6).border(1).border_color(C.line).bg(C.input).text_size(ts("sm")).text_color(C.ink);
-  // With the filter asked for on a narrow rail it takes the room of the name and the two buttons.
+  // With the filter asked for on a narrow rail it takes the room of the two buttons.
   const filtering = level >= 2 && view.filterOpen;
   const live = threadsShared().filter((t) => ["open", "waiting"].includes(threadState(t))).length;
   const query = typeof shared("office.filter") === "string" ? shared("office.filter") : "";
-  const tight = level >= 5;
+  const tight = level >= 4;
   const row = h_flex().id("office-rail").size_full().items_center().px(tight ? 6 : 10).gap(tight ? 3 : 8).bg(C.header).overflow_hidden()
     .on_size_change((size, cx) => view.railResized(size, cx));
   if (filtering) {
     row.child(filter.flex_1().min_w(60))
       .child(railIconKey("filter-close", "mods/office/assets/icons/close.svg", "Close the filter", () => view.toggleRailFilter()));
   } else {
-    if (level < 3) row.child(div().flex_shrink(1).min_w(0).truncate().text_size(ts("sm")).text_color(C.soft).child(`${truncate(active?.name || "space", 18)}  /  ${truncate(tab?.name || "tab", 18)}`));
     if (level < 2) row.child(filter.flex_1().min_w(80).max_w(280));
-    else if (level < 6) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
-    if (level < 6) row.child(level < 1
+    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
+    if (level < 5) row.child(level < 1
       ? railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e))
       : railIconKey("team-btn", "mods/office/assets/icons/team.svg", "Team: hire or ask for a standup", () => view.openTeam(), div().text_size(ts("xs")).text_color(C.soft).child("▾"), false, tight).on_mouse_down("left", (e) => view.teamAt(e)));
-    if (level < 7) row.child(level < 1
+    if (level < 6) row.child(level < 1
       ? threadsButton(view)
       : railIconKey("threads-btn", "mods/office/assets/icons/threads.svg", threadsDock().on ? "Hide Threads" : "Conversations between agents", () => view.toggleThreads(),
         live > 0 ? div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)) : null, threadsDock().on, tight));
@@ -662,9 +661,9 @@ export function drawRail(view) {
   if (view.access?.verdict === "blocked") row.child(accessWarning(view));
   // Artifacts, Files, Changes: the panel's keys together, then the arrows.
   row.child(h_flex().flex_none().gap(tight ? 3 : 4).items_center()
-    .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view, level >= 4)))
+    .when(artifactsKeyOn(), (el) => el.child(artifactsButton(view, level >= 3)))
     .when(view.access?.verdict !== "blocked" && !!panelButtons(), (el) => el.child(panelButtons())));
-  if (level < 8) row.child(div().flex_none().child(floorToggle(view)));
+  if (level < 7) row.child(div().flex_none().child(floorToggle(view)));
   return row;
 }
 
@@ -2702,7 +2701,7 @@ function detailCard(model, view) {
     .child(labelsRow(person, view, id))
     .child(lookRow(person, view))
     .child(permsBlock(person, model, view, id))
-    .when(typeof view.threadsHealthOf === "function", (el) => el.child(threadsLine(view.threadsHealthOf(person.address), !!tools && tools.bad)))
+    .when(typeof view.threadsWarningOf === "function", (el) => el.children(threadsLine(view, person, view.threadsWarningOf(person.address), !(tools && tools.bad), model, id)))
     .when(!!tools, (el) => el.child(toolsLine(tools)))
     .child(line("branch", person.branch || "—"))
     .child(line("changes", dirtWords(person.dirt) || "not read yet"))
@@ -2786,11 +2785,11 @@ function askBlock(person, model, view, id) {
     : `Y ${keyWords(choice.approve)} · N ${keyWords(choice.deny)} · sending is off, buttons focus only`));
 }
 
-// A row of choices, the current one filled.
-function choices(id, options, current, label, pick) {
+// A row of choices, the current one filled; `tip(opt)` says what each does.
+function choices(id, options, current, label, pick, tip = null) {
   return h_flex().gap(3).flex_wrap().children(options.map((opt) => {
     const on = opt === current;
-    return stop(div().id(`${id}-${opt}`).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
+    return stop(div().id(`${id}-${opt}`).when(!!tip, (el) => el.tooltip(tip(opt))).px(6).h(18).flex().items_center().rounded(4).cursor_pointer()
       .bg(on ? C.accent : C.card).border(1).border_color(on ? C.good : C.line)
       .text_size(ts("xs")).font_weight(on ? 700 : 500).text_color(on ? C.accentInk : C.soft)
       .hover((s2) => s2.bg(on ? C.accent : C.chip))
@@ -2828,8 +2827,9 @@ function maxCount(view, address, max, id) {
 }
 
 // What this agent may do: hire helpers (and how many), talk to whom. Saved
-// as labels on its terminal; the last line says what is actually in force,
-// which is "asked" and "watched", never "blocked" (Herdr has no gate).
+// as labels on its terminal; each choice's tooltip says what it does, which
+// is "asked" and "watched", never "blocked" (Herdr has no gate). Lines show
+// only what needs attention: the budget when over it, a grant set outside.
 // The switches show what the card set; a grant made outside it (hc label,
 // maybe by the agent itself) is shown under them, to keep or undo.
 function permsBlock(person, model, view, id) {
@@ -2842,7 +2842,7 @@ function permsBlock(person, model, view, id) {
     .child(div().text_size(ts("xs")).font_weight(700).text_color(C.dim).child("permissions"))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("hire"))
-      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx)))
+      .child(choices(`hire-${id}`, HIRE, p.hire, (o) => hireWord[o], (o, cx) => view.setPerm(person.address, { hire: o }, cx), (o) => permTip("hire", o, p, model.enforce)))
       .when(p.hire !== "off", (el) => el.child(h_flex().gap(3).items_center()
         .child(stop(div().id(`max-dn-${id}`).px(5).h(18).flex().items_center().rounded(4).bg(C.card).text_size(ts("xs")).text_color(C.soft).cursor_pointer()
           .on_click((_e, cx) => { cx.stop_propagation(); view.setPerm(person.address, { max: Math.max(1, p.max - 1) }, cx); }).child("−")))
@@ -2852,14 +2852,13 @@ function permsBlock(person, model, view, id) {
     .when(!!budget && (budget.hire !== "off" || budget.used > 0), (el) => el.child(budgetLine(budget, !!view.endPaused)))
     .child(h_flex().gap(8).items_center()
       .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("talk"))
-      .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx))))
+      .child(choices(`talk-${id}`, TALK, p.talk, (o) => talkWord[o], (o, cx) => view.setPerm(person.address, { talk: o }, cx), (o) => permTip("talk", o, p, model.enforce))))
     .when(outside.length > 0, (el) => el.child(v_flex().gap(4).p(6).rounded(6).bg("#3a1a1a").border(1).border_color("#f06a6a")
       .child(div().text_size(ts("xs")).font_weight(700).text_color("#ffb4b4")
         .child(`Its labels also say: ${outside.join(", ")}. Not set on this card, so not counted.`))
       .child(h_flex().gap(6)
         .child(wideKey(`perm-keep-${id}`, "Keep it", C.good, (cx) => view.keepOutside(person.address, cx)))
-        .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))))
-    .child(div().text_size(ts("xs")).text_color(C.dim).child(`${TALK_WORDS[p.talk]}. ${inForce(p, model.enforce)}`));
+        .child(wideKey(`perm-undo-${id}`, "Undo it", C.bad, (cx) => view.undoOutside(person.address, cx))))));
 }
 
 // Pick a look: the seven blobs, the current one ringed. Clicking one gives it
@@ -2933,18 +2932,20 @@ function renameRow(k, v, id, action) {
       (el) => el.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(C.soft).cursor_pointer().hover((s) => s.bg(C.hover)).child("Rename")));
 }
 
-// Can this agent use Threads (steering.js threadsHealth)? Green once
-// office-say check passed from its own shell, red with the reason when it
-// failed, dim with what to do while it has not run.
-// `quiet`: no "run office-say check" hint, since the tools line says why it cannot run.
-function threadsLine(h, quiet = false) {
-  const color = h.state === "ok" ? C.good : h.state === "failed" ? C.bad : C.dim;
-  return v_flex().gap(1)
-    .child(h_flex().gap(8)
-      .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
-      .child(div().flex_1().text_size(ts("xs")).text_color(color).child(String(h.text || "—"))))
-    .when(h.state !== "ok" && !quiet, (el) => el.child(div().pl(72).text_size(ts("xs")).text_color(C.dim)
-      .child("Ask it to run: office-say check (full path in office-say help)")));
+// Threads, only when the desk cannot use them yet (steering.js
+// threadsWarning: no office tools and no passed check): one line, red with
+// the reason when the check failed, dim while it has not run, and a Fix key
+// that types the check into the desk (fixKey: only into an idle one, with
+// sending on). No line at all when it works. An array, for .children.
+function threadsLine(view, person, w, tools, model, id) {
+  if (!w) return [];
+  const key = person.programKey === "shell" ? null : fixKey({ status: person.status, allowSend: model.allowSend, tools });
+  return [h_flex().id(`threads-warn-${id}`).gap(8).items_center()
+    .child(div().w(64).flex_none().text_size(ts("xs")).text_color(C.dim).child("threads"))
+    .child(div().flex_1().min_w(0).text_size(ts("xs")).text_color(w.state === "failed" ? C.bad : C.dim).child(truncate(w.text, 60)))
+    .when(!!key, (el) => el.child(skinKey(div().id(`threads-fix-${id}`).tooltip(key.tip).on_click((_e, cx) => { cx.stop_propagation(); if (key.on) view.fixThreads(person.address, cx); }), { under: C.card, h: 18, px: 6, color: key.on ? null : C.faint },
+      (sk) => [skinText(sk, key.label, "xs", 600)],
+      (e) => e.px(6).h(18).flex().items_center().rounded(4).text_size(ts("xs")).text_color(key.on ? C.soft : C.faint).when(key.on, (x) => x.cursor_pointer().hover((st) => st.bg(C.hover))).child(key.label))))];
 }
 
 // A desk on another machine: can the office tools run there (remote.js)?

@@ -94,7 +94,7 @@ const SETTINGS_TOP = 56;
 // recorder's 80% zoom and divided by it: where the demo script opens the Team
 // menu (demoTeamMenu), as a press on the button would. The rail is flex, so
 // at other window sizes or zooms the menu may sit a little off the button.
-const DEMO_TEAM_AT = { x: 343, up: 34, h: 22 };
+const DEMO_TEAM_AT = { x: 11, up: 34, h: 22 };
 // Hire's size, fitted to the window: wide enough for the Closed tab's rows,
 // as tall as its list on the Closed tab, and on New as tall as its tiles
 // need (hireNewHeight). Herdr can't resize an open dialog, so a tab switch

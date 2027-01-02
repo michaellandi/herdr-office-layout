@@ -163,7 +163,7 @@ const TOURS = {
     size: [480, 300],
     crops: [
       // The Team menu over its Team button on the rail.
-      [null, { stack: ["480:350:542:1290"], scale: 1.714, top: 0, bg: "0x120826" }],
+      [null, { stack: ["480:350:12:1290"], scale: 1.714, top: 0, bg: "0x120826" }],
       // The Hire window in one piece: Hire into harbor and Closed, the Name
       // and Labels fields, and the tiles (Terminal, Kiro marked, Claude Code,
       // Codex).

@@ -1400,6 +1400,12 @@ const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).
 const glitch = (text, color, size) => div().relative().flex_none()
   .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
   .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
+// The same, for a title that gives way at a narrow width: it shrinks, and its
+// text ends in "…" instead of being clipped mid-letter (the offset copy is
+// clipped with it).
+const glitchFit = (text, color, size) => div().relative().min_w(0).overflow_hidden()
+  .child(div().absolute().left(1).top(1).right(0).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).truncate().child(text))
+  .child(div().relative().min_w(0).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).truncate().child(text));
 const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
   .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
 
@@ -1641,7 +1647,7 @@ function replyBox(view) {
 function threadsFrameView({ id, title, titleTip = null, left = [], right = [], body, narrow = false }) {
   // A thread's title in the frame's bar gives way first at a narrow width
   // (clipped, the whole of it in the tooltip), so the keys stay in view.
-  const tipped = (el) => (titleTip ? div().id(`${id}-title`).min_w(0).overflow_hidden().tooltip(titleTip).child(el) : el);
+  const tipped = (el) => (titleTip ? div().id(`${id}-title`).flex().min_w(0).overflow_hidden().tooltip(titleTip).child(el) : el);
   const keys = (list) => h_flex().gap(4).items_center().when(!!titleTip, (el) => el.flex_none()).children(list);
   if (crt()) {
     const amber = bar(0);
@@ -1650,7 +1656,9 @@ function threadsFrameView({ id, title, titleTip = null, left = [], right = [], b
       .children(Array.from({ length: 360 }, (_, n) => div().id(`scan-${n}`).flex_none().w_full().h(1).bg(alpha(amber, "10"))));
     return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
       .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(amber, "55"))
-        .child(tipped(div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`)))
+        .child(tipped(titleTip
+          ? div().min_w(0).truncate().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(String(title).toUpperCase())
+          : div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`)))
         .children(left)
         .child(div().flex_1())
         .child(keys(right)))
@@ -1661,7 +1669,7 @@ function threadsFrameView({ id, title, titleTip = null, left = [], right = [], b
   if (neon()) {
     return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
       .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(bar(0), "66"))
-        .child(tipped(glitch(`// ${String(title).toUpperCase()}`, bar(1), "lg")))
+        .child(tipped((titleTip ? glitchFit : glitch)(`// ${String(title).toUpperCase()}`, bar(1), "lg")))
         .children(left)
         .child(div().flex_1())
         .child(keys(right)))
@@ -1680,7 +1688,7 @@ function threadsFrameView({ id, title, titleTip = null, left = [], right = [], b
   return v_flex().id(id).size_full().p(6).bg(C.bg).text_color(C.ink)
     .child(h_flex().h(30).items_center().gap(6)
       .child(div().w(side).h_full().rounded_tl(20).bg(bar(0)))
-      .child(tipped(div().flex_none().px(2).text_size(ts("lg")).font_weight(800).text_color(bar(0)).child(String(title).toUpperCase())))
+      .child(tipped(div().px(2).text_size(ts("lg")).font_weight(800).text_color(bar(0)).when(!!titleTip, (el) => el.min_w(0).truncate()).when(!titleTip, (el) => el.flex_none()).child(String(title).toUpperCase())))
       .children(left)
       .child(div().flex_1().min_w(8).h(14).rounded_r(7).bg(bar(1)))
       .child(keys(right)))
@@ -1762,7 +1770,7 @@ export function drawThreadsDocked(view) {
     .children(messagesArea(view, chosen))
     .child(replyBox(view))
     .when(!!over, (el) => el.child(over));
-  return threadsFrameView({ id: "office-threads-docked", title: truncate(String(chosen.topic || "Thread"), 16), titleTip: `${chosen.topic} · Rename is in ⋯`, left: [back, ...refreshEl(view)], right: [stateDot(chosen), more, close()], body, narrow: true });
+  return threadsFrameView({ id: "office-threads-docked", title: truncate(String(chosen.topic || "Thread"), 80), titleTip: `${chosen.topic} · Rename is in ⋯`, left: [back, ...refreshEl(view)], right: [stateDot(chosen), more, close()], body, narrow: true });
 }
 
 // The docked thread's title: the topic, whole when it fits, renamed in place

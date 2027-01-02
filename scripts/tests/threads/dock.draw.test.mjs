@@ -75,7 +75,10 @@ for (const theme of ["dark", "cyberpunk"]) {
         assert.match(tipOf(byId(root, "thread-title")), /^Document the rate limits page · double-click to rename$/);
       } else {
         // A framed look: the thread's title is the frame's title, one bar; "Threads" is gone.
-        assert.ok(texts(root).some((s) => /^\/\/ DOCUMENT THE RA…$/.test(s)), texts(root).slice(0, 6).join(" | "));
+        // The whole title, cut only by the room it has: it shrinks and ends in "…" (truncate), not at a fixed length.
+        assert.ok(texts(root).some((s) => s === "// DOCUMENT THE RATE LIMITS PAGE"), texts(root).slice(0, 6).join(" | "));
+        const bar = walk({ __node: byId(root, "office-threads-docked-title") }).filter((n) => n.children.includes("// DOCUMENT THE RATE LIMITS PAGE"));
+        assert.ok(bar.length && bar.every((n) => n.calls.some((c) => c.m === "truncate")) && bar.some((n) => n.calls.some((c) => c.m === "min_w" && c.a[0] === 0)), "it gives way with an ellipsis");
         assert.ok(!texts(root).some((s) => /THREADS/.test(s)));
         assert.equal(tipOf(byId(root, "office-threads-docked-title")), "Document the rate limits page · Rename is in ⋯");
         assert.equal(byId(root, "thread-title"), undefined, "no second title row");

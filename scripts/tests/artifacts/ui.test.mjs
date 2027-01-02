@@ -303,6 +303,8 @@ describe("the Type, Desk and Space filters", () => {
     assert.deepEqual(U.filterKey("desk", {}, ch), { label: "Desk: All", tip: "Show artifacts by desk" });
     assert.deepEqual(U.filterKey("space", {}, ch), { label: "Space: All", tip: "Show artifacts by space" });
     assert.deepEqual(U.filterKey("type", { type: "images" }, ch), { label: "Images", tip: "Type: Images" });
+    assert.deepEqual(U.FILTERS.map((f) => f.label), ["All", "Docs", "Code", "Images", "Diffs", "Links", "Other"]);
+    assert.deepEqual(U.filterOf("files"), { id: "files", label: "Other", kinds: ["file"] }, "the file kind reads Other; the id a kept filter uses is unchanged");
     assert.deepEqual(U.filterKey("desk", { author: "t2" }, ch), { label: "Kit", tip: "Desk: Ada › Kit" }, "a helper without its desk");
     assert.deepEqual(U.filterKey("space", { space: "sp-r" }, ch), { label: "reef", tip: "Space: reef" });
     const long = U.filterKey("desk", { desk: "a-very-long-desk-name" }, ch);

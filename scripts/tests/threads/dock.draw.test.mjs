@@ -138,19 +138,27 @@ for (const theme of ["dark", "cyberpunk"]) {
       assert.equal(tipOf(byId(root, "thread-state")), "Done");
     });
 
-    test("flat messages: a dot, the name, the kind and time as words; a rule between, none after the last", () => {
+    test("the messages are main's: the docked list draws the same rows as the Threads window", () => {
       const root = D.drawThreadsDocked(dockView(thread()));
       const rows = [0, 1, 2].map((i) => byId(root, `msg-${i}`));
       assert.ok(rows.every(Boolean));
       const t = texts(root);
-      assert.ok(t.includes("note · 46h ago") && t.includes("ask · 14h ago") && t.includes("answer · 13h ago"), t.join(" | "));
-      assert.ok(!t.some((s) => s === "NOTE" || s === "ASK" || s === "[NOTE]"), "no kind tags");
-      const ruled = rows.map((r) => r.calls.some((c) => c.m === "border_b"));
-      assert.deepEqual(ruled, [true, true, false]);
-      assert.ok(!walk(root).some((n) => n.calls.some((c) => c.m === "image")), "no avatars");
-      // The dot says the kind: grey note, amber ask, green answer.
-      const dot = (r) => walk({ __node: r }).find((n) => n.calls.some((c) => c.m === "size" && c.a[0] === 8))?.calls.find((c) => c.m === "bg")?.a[0];
-      assert.deepEqual(rows.map(dot), [TH.C.dim, TH.STATUS.blocked.fg, TH.STATUS.done.fg]);
+      const list = byId(root, "thread-messages");
+      assert.ok(["pt", 12, "px", 7, "gap", 10].every((x, k, all) => k % 2 || list.calls.some((c) => c.m === x && c.a[0] === all[k + 1])), "main's padding and gap");
+      if (theme === "dark") {
+        // Bubbles with avatars and kind tags, as main draws them.
+        assert.ok(t.includes("NOTE") && t.includes("ASK") && t.includes("ANSWER"), t.join(" | "));
+        assert.ok(rows.every((r) => walk({ __node: r }).some((n) => n.calls.some((c) => c.m === "rounded" && c.a[0] === 10) && n.calls.some((c) => c.m === "border"))), "each in its bubble");
+      } else {
+        // Cyberpunk's neon frame: a 1 px border in the speaker's colour, its glow and the cut corner.
+        assert.ok(t.includes("[NOTE]") && t.includes("[ASK]") && t.includes("[ANSWER]"), t.join(" | "));
+        for (const r of rows) {
+          const box = walk({ __node: r }).find((n) => n.calls.some((c) => c.m === "border" && c.a[0] === 1) && n.calls.some((c) => c.m === "border_color"));
+          assert.ok(box, `${idOf(r)} has its frame`);
+          assert.ok(walk({ __node: r }).some((n) => n.kind === "svg" && String(n.args[0]).endsWith("corner-line.svg")), `${idOf(r)} has its cut corner`);
+        }
+        assert.ok(t.some((x) => /^\/\/ LEAD$/.test(x)), "the name after //, as main");
+      }
     });
   });
 }

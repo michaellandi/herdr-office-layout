@@ -1059,13 +1059,13 @@ function artifactChips(view, m, mid) {
   });
 }
 
-function messageText(view, text, mid, ink = null) {
+function messageText(view, text, mid) {
   const lines = parseLines(text);
   const open = !!(view.expanded && view.expanded.has(`${mid}:${String(text || "").length}`));
   const fold = foldLines(lines, LINES_SHOWN, CHARS_SHOWN);
   const count = fold.lines;
   const shown = open ? lines : fold.shown;
-  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(ink || C.bubbleInk).child(l.body));
+  const body = (l, n) => (l.links ? linkedText(view, l.body, `${mid}-${n}`) : div().w_full().text_size(ts("sm")).line_height(1.45).text_color(C.bubbleInk).child(l.body));
   return v_flex().w_full().gap(1)
     .children(shown.map((l, n) => {
       if (l.kind === "gap") return div().h(8);
@@ -1110,41 +1110,6 @@ function messageBubble(view, m, i, thread) {
       .child(messageText(view, m.text, `m${i}`))
       .children(artifactChips(view, m, `m${i}`))
       .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, n) => (openableUrl(l) ? div().truncate().child(linkPart(view, String(l).trim(), `m${i}-l${n}`)) : div().text_size(ts("xs")).text_color(C.soft).truncate().child(l))))));
-}
-
-// A message in the docked column, flat: no box and no avatar. A dot in the
-// kind's colour, the name, the kind and the time on one line, the text under
-// it, and a rule between messages. The console and CRT frames keep their own
-// rows (already flat); Cyberpunk's neon takes the same shape in its monospace,
-// the name in the speaker's colour.
-function flatRow(view, m, i, thread, last) {
-  if (consoleFrame()) return div().w_full().pb(10).child(consoleRow(view, m, i, thread));
-  if (crt()) return div().w_full().pb(10).child(crtRow(view, m, i, thread));
-  const who = speaker(m.from, savedName(thread, m));
-  const failed = m.failed === true || (m.kind === "result" && m.state === "failed");
-  // The dot says the kind: amber for an ask or a question (someone waits on
-  // it), green for an answer or a done result, red for a failure, grey for a
-  // note or a status.
-  const color = failed ? C.bad
-    : m.kind === "result" ? (m.state === "blocked" ? statusOf("blocked").fg : statusOf("done").fg)
-      : m.kind === "ask" || m.kind === "question" ? statusOf("blocked").fg
-        : m.kind === "answer" ? statusOf("done").fg
-          : C.dim;
-  const kind = m.kind === "result" ? `result · ${m.state || "done"}` : String(m.kind || "note");
-  const n = neon();
-  const name = n
-    ? div().min_w(0).truncate().font_family(MONO).text_size(ts("sm")).font_weight(800).text_color(memberColor(thread, m.from)).child(truncate(String(who.plain || who.label), 24).toUpperCase())
-    : div().min_w(0).truncate().text_size(ts("sm")).font_weight(800).text_color(C.ink).child(truncate(who.label, 24));
-  return v_flex().id(`msg-${i}`).w_full().gap(2).py(8)
-    .when(!last, (el) => el.border_b(1).border_color(n ? alpha(bar(0), "33") : C.line))
-    .child(h_flex().w_full().gap(6).items_center()
-      .child(div().flex_none().size(8).rounded(n ? 0 : 4).bg(color))
-      .child(name)
-      .child(div().flex_none().text_size(ts("xs")).text_color(failed ? C.bad : C.dim).when(n, (el) => el.font_family(MONO)).child(`${kind} · ${ago(m.at)}`))
-      .when(m.failed === true, (el) => el.child(div().flex_none().text_size(ts("xs")).font_weight(800).text_color(C.bad).child("not sent"))))
-    .child(div().w_full().pl(14).child(messageText(view, m.text, `m${i}`, C.ink)))
-    .children(artifactChips(view, m, `m${i}`).map((c) => div().pl(14).child(c)))
-    .when(Array.isArray(m.links) && m.links.length > 0, (el) => el.children(m.links.map((l, k) => div().pl(14).truncate().child(openableUrl(l) ? linkPart(view, String(l).trim(), `m${i}-l${k}`) : div().text_size(ts("xs")).text_color(C.soft).child(l)))));
 }
 
 // Console-style message rows (a theme's threads.frame "console"). Each member keeps
@@ -1608,10 +1573,10 @@ function jumpButton(view, chosen) {
 // button (absolute, so it floats over the list just above the reply box). The
 // list stays a plain flex child of the thread's column: inside another box it
 // grew to its content and stopped scrolling.
-const messagesArea = (view, chosen, flat = false) => {
+const messagesArea = (view, chosen) => {
   const win = view.messageWindow(chosen);
   return [
-    messagesList(view, chosen, win, flat),
+    messagesList(view, chosen, win),
     div().id("thread-jump-anchor").relative().flex_none().w_full().h(0)
       .when(!!view.jumpShow && view.scrolledFor === chosen.id, (el) => el.child(jumpButton(view, chosen))),
   ];
@@ -1620,15 +1585,15 @@ const messagesArea = (view, chosen, flat = false) => {
 // `win` is view.messageWindow: messages [start, end) are drawn; `hidden`
 // older ones (read, or still in archive pages, which "Show older" reads) and
 // `newer` ones are not.
-const messagesList = (view, chosen, win, flat = false) => {
+const messagesList = (view, chosen, win) => {
   const { start, end, hidden, newer } = win;
-  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(flat ? 8 : 12).px(flat ? 12 : 7).gap(flat ? 0 : 10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
+  return stop(v_flex().id("thread-messages").flex_1().min_h(0).w_full().pt(12).px(7).gap(10).overflow_y_scrollbar().track_scroll(view.messagesScroll)
     .when(hidden > 0, (el) => el.child(stop(div().id("thread-older").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showOlder(chosen.id, cx))
       .child(div().text_size(ts("xs")).font_weight(700).text_color(C.soft).child(view.olderBusy ? "Loading older messages…" : `Show older (${hidden} hidden)`)))))
     .when(!!chosen.loading && !chosen.messages.length, (el) => el.child(div().id("thread-loading").flex_none().w_full().py(8).text_size(ts("sm")).text_color(C.dim).child("Loading messages…")))
-    .children(chosen.messages.slice(start, end).map((m, k) => div().flex_none().w_full().min_w(0).child(flat ? flatRow(view, m, start + k, chosen, start + k === end - 1) : messageBubble(view, m, start + k, chosen))))
+    .children(chosen.messages.slice(start, end).map((m, k) => div().flex_none().w_full().min_w(0).child(messageBubble(view, m, start + k, chosen))))
     .when(newer > 0, (el) => el.child(stop(div().id("thread-newer").flex_none().w_full().h(26).flex().items_center().justify_center().rounded(6).bg(C.chip).cursor_pointer()
       .hover((x) => x.bg(C.hover))
       .on_click((_e, cx) => view.showNewer(chosen.id, cx))
@@ -1784,7 +1749,7 @@ export function drawThreadsDocked(view) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
       .child(h_flex().gap(6).items_center().child(back).child(dockTitle(view, chosen)).children(refreshEl(view)).child(stateDot(chosen)).child(more).child(close()))
       .child(dockMeta(chosen));
-    return v_flex().id("office-threads-docked").relative().size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen, true)).child(replyBox(view))
+    return v_flex().id("office-threads-docked").relative().size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view))
       .when(!!over, (el) => el.child(over));
   }
   // A framed look: the thread's title goes in the frame's title slot, so the
@@ -1794,7 +1759,7 @@ export function drawThreadsDocked(view) {
     .child(v_flex().px(12).py(6).gap(3).border_b(1).border_color(C.line)
       .when(renaming, (el) => el.child(threadTitle(view, chosen)))
       .child(dockMeta(chosen)))
-    .children(messagesArea(view, chosen, true))
+    .children(messagesArea(view, chosen))
     .child(replyBox(view))
     .when(!!over, (el) => el.child(over));
   return threadsFrameView({ id: "office-threads-docked", title: truncate(String(chosen.topic || "Thread"), 16), titleTip: `${chosen.topic} · Rename is in ⋯`, left: [back, ...refreshEl(view)], right: [stateDot(chosen), more, close()], body, narrow: true });

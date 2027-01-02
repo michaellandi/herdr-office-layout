@@ -84,7 +84,7 @@ export const THREADS_STEERING = [
   "Post in your report thread unless told otherwise (your coordinator names it); as a coordinator, have your helpers report in one team thread.",
 ];
 
-// The artifact rule for texts without the MCP tools (the brief, help, the skill),
+// The artifact rule for texts without the MCP tools (the brief, the first message, the skill),
 // kept apart from the Threads lines so those stay at eight.
 export const ARTIFACTS_STEERING = [`${ARTIFACT_RULE} Share one with: {say} artifact put FILE --title TITLE.`];
 
@@ -142,7 +142,7 @@ export const fillSay = (line, say) => String(line).split("{say}").join(say);
 export function steeringText(say) {
   return THREADS_STEERING.map((l) => fillSay(l, say)).join("\n");
 }
-// The same with the artifact rule, for office-say help and its first message.
+// The same with the artifact rule, for office-say's first message to a terminal.
 export function steeringWithArtifacts(say) {
   return [...THREADS_STEERING, ...ARTIFACTS_STEERING].map((l) => fillSay(l, say)).join("\n");
 }

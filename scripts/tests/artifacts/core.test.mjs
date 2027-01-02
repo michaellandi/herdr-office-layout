@@ -143,6 +143,11 @@ describe("put: the path rule", () => {
   test("a missing file, a folder and a bad path say what is wrong", () => {
     const art = fresh();
     fails(() => C.put("t1", { title: "x", path: "nope.md" }), "unreadable", /no such file/);
+    // Missing folders too: still "no such file" inside the working folder.
+    fails(() => C.put("t1", { title: "x", path: "no/such/folder/nope.md" }), "unreadable", /no such file/);
+    // Under a top folder that does not exist, nothing above it is real but /:
+    // it is outside the working folder, not read.
+    fails(() => C.put("t1", { title: "x", path: "/hol-no-such-top/a/nope.md" }), "outside_cwd");
     art.work.file("a/b.txt", "x");
     fails(() => C.put("t1", { title: "x", path: "a" }), "unreadable", /not a regular file/);
   });

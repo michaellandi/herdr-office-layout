@@ -14,7 +14,7 @@
 // first FAKE_HC_EXEC_CAP bytes of stdout (8 MiB) and still exits 0; file read gives whole lines up to
 // FAKE_HC_READ_CAP bytes (8 MB) with "[hc] lines A-B of C" on stderr when it stops early or is given --offset,
 // exits 3 (not_found) for a missing file and 6 for a binary one.
-import { readFileSync, writeFileSync, appendFileSync, existsSync, realpathSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, existsSync, realpathSync, mkdirSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawnSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,19 @@ class Exit {
   constructor(code) {
     this.code = code;
   }
+}
+
+// The state files (docs.json, terminals.json, labels.json, writes.count) are
+// read by other hc calls running at the same time (a hire's task waiter polls
+// while the test hires the next helper). writeFileSync truncates and then
+// writes, so a reader could catch a file empty or half written and answer
+// with an error. Written whole under another name and renamed over, so a
+// reader sees the old file or the new one, never part of one.
+let tmpN = 0;
+function writeState(file, text) {
+  const tmp = `${file}.${process.pid}.${(tmpN += 1)}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
 }
 
 // One hc call. `input` is stdin (text, or a function that reads it, so the program reads
@@ -53,7 +66,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
     const termFile = `${dir}/terminals.json`;
     const changed = () => (existsSync(termFile) ? JSON.parse(readFileSync(termFile, "utf8")) : {});
     const terminals = Object.fromEntries(Object.entries({ ...JSON.parse(env.FAKE_HC_TERMINALS || "{}"), ...changed() }).filter(([, t]) => t));
-    const change = (address, t) => writeFileSync(termFile, JSON.stringify({ ...changed(), [address]: t }));
+    const change = (address, t) => writeState(termFile, JSON.stringify({ ...changed(), [address]: t }));
     const live = (t) => (t.state || "live") === "live";
     const [cmd, ...rest] = argv;
 
@@ -83,7 +96,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
         if (version !== have) out = { error: { message: "conflict", data: { kind: "conflict" } } };
         else {
           all[key] = { value, version: have + 1 };
-          writeFileSync(docsFile, JSON.stringify(all));
+          writeState(docsFile, JSON.stringify(all));
           out = { result: { version: have + 1 } };
         }
       } else out = { error: { message: `unknown method ${req.method}` } };
@@ -158,7 +171,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
         const i = kv.indexOf("=");
         all[t] = { ...(all[t] || {}), [kv.slice(0, i)]: kv.slice(i + 1) };
       }
-      writeFileSync(file, JSON.stringify(all));
+      writeState(file, JSON.stringify(all));
     } else if (cmd === "machine" && rest[0] === "ls") {
       if (env.FAKE_HC_MACHINES === "garbage") {
         stdoutLine("not json");
@@ -182,7 +195,7 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
       }
       const countFile = `${dir}/writes.count`;
       const n = (existsSync(countFile) ? Number(readFileSync(countFile, "utf8")) || 0 : 0) + 1;
-      writeFileSync(countFile, String(n));
+      writeState(countFile, String(n));
       if (env.FAKE_HC_WRITE_FAIL_AT && n >= Number(env.FAKE_HC_WRITE_FAIL_AT)) {
         stderrLine(JSON.stringify({ error: { kind: "machine_unreachable", message: `machine "${on}" is not connected` } }));
         quit(4);

@@ -4,6 +4,9 @@
 // sending nothing, if the helper is not idle within BRIEF_WAIT_MS (90 s), as
 // the brief does. If the helper has already exited, one note goes in its
 // thread (the hire returned before the process died) and nothing is typed.
+// Gone means hc said so: not found, or a state other than live. An answer it
+// cannot read (hc timed out, the core is restarting, garbled output) is asked
+// again within the same window, so a passing hiccup never loses the task.
 // Args: the helper's address; the task is in OFFICE_HIRE_TASK. The thread,
 // the caller and the helper's name are OFFICE_HIRE_THREAD, OFFICE_HIRE_FROM
 // and OFFICE_HIRE_NAME.
@@ -28,11 +31,18 @@ if (address && task) {
     const r = hcRun(["get", address, "--json"], { timeout: 5000 });
     let d = null;
     try {
-      d = JSON.parse(r.stdout);
+      d = r.status === 0 ? JSON.parse(r.stdout) : null;
     } catch {
       d = null;
     }
-    if (!d || d.state !== "live") {
+    const gone = d && typeof d === "object" ? d.state !== "live" : r.status !== 0 && /not_found/.test(String(r.stderr || ""));
+    if (!gone && !(d && typeof d === "object")) {
+      // No answer to go by: ask again, until the window is over.
+      if (briefTarget(pending, Date.now(), null) === null) break;
+      await sleep(1500);
+      continue;
+    }
+    if (gone) {
       const thread = process.env.OFFICE_HIRE_THREAD;
       const from = process.env.OFFICE_HIRE_FROM;
       if (thread && from) {

@@ -65,7 +65,12 @@ function kindMark(kind) {
 }
 
 // The author as the floor names them (the desk or helper), not the address.
-const whoOf = (e) => artifactWho(e.by, e.name || null, e.machine || null);
+// The author as the floor names them, else the name a thread kept, else "a closed desk": never the address.
+const whoOf = (e) => {
+  const w = artifactWho(e.by, e.name || null, e.machine || null);
+  if (w !== e.by || e.by === "you") return w;
+  return threadSavedName(e.machine ? `${e.machine}/${e.by}` : e.by) || "a closed desk";
+};
 
 function head(view, title, left = [], right = []) {
   const popped = !!view.popped;

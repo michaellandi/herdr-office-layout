@@ -134,6 +134,10 @@ describe("three dropdowns: Type, Desk and Space", () => {
       assert.ok(s.includes("harbor") && s.includes("harbor · attic"), "two spaces called harbor: the remote one says its machine");
       assert.ok(s.includes("a closed space"), "attic's sp-two is not on the floor");
       assert.ok(!s.some((x) => /sp-far|sp-two|studio\/|attic\//.test(x)), "no internal id");
+      // The rows' own meta line names the author the same way.
+      const rows = texts(V.drawArtifacts(makeView())).filter((x) => / · v\d/.test(x));
+      assert.ok(rows.some((x) => /· Rue$/.test(x)) && rows.some((x) => /· a closed desk/.test(x)), "the list names a gone desk too");
+      assert.ok(!rows.some((x) => /· t53|· t7w|· t4\b/.test(x)), "and never by its address");
       click(view, "art-filter-space");
     } finally {
       delete globalThis.__shared["office.threads"];

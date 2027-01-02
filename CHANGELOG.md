@@ -2,7 +2,9 @@
 
 The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/install.sh --reload` (see the README).
 
-## Unreleased
+## 1.8.0
+
+A short tour, a Light look that reads, a desk's card that stays open while you work elsewhere, an install that finds `herdr-app` off PATH, and more lounge chats.
 
 ### New
 
@@ -12,6 +14,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 
 - **No + Hire here on a desk's card.** On an agent's card it read like "hire a helper for this agent", but it hired a new desk into the card's space. A room's **+ HIRE** and the **Into** picker in **Team ▾ › + Hire** do that.
 - **Ten more lounge conversations** (flaky tests, LGTM, regex, prod, a vintage TODO, DNS, sudo, estimates, naming, approvals).
+- **The lounge conversations live in one JSON file you can add to** (#118): `mods/office/lounge/conversations.json`. See [Adding a lounge conversation](docs/details.md#adding-a-lounge-conversation).
 
 ### Fixed
 
@@ -20,6 +23,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 - **Match Herdr and Herdr's Appearance.** Match Herdr now starts from Light or Dark as Herdr's Appearance setting says, and reads the host's colours only when Appearance is System. A look of your own marked `"light": true` that does not set the new keys gets light pills and bars from its own colours instead of Dark's.
 - **Light appearance.** The office layout follows Herdr's Appearance (System, Light, Dark) instead of pinning Ink and dark hex colours. On a light host the floor uses the office Light look until you pick another, Match Herdr maps Paper onto the Light palette so the lounge and chips stay readable, and Settings, terminals and panes switch with the host. Paper remains Herdr's only built-in light theme; choosing a dark theme while Appearance is Light still needs Appearance set to Dark, which is Herdr's own Look panel.
 - **`herdr-app` "command not found" after installing Herdr.** Herdr's installer links the command into `~/.local/bin` but does not add that folder to PATH, so the install steps' `herdr-app do layout.switch` failed on a stock Mac. The README and site now pick the office in Herdr's **Settings › Look** first, with the command as the alternative and how to add `~/.local/bin` to PATH. `scripts/install.sh` finds the command on PATH, in `~/.local/bin`, or in the Herdr app in `~/Applications` or `/Applications`, uses it for `--reload` and its hints, and says plainly when there is none.
+- **A hire no longer loses its task to one unreadable answer from hc** (#126). The helper's task is typed in once it is idle; a check that caught hc mid-restart or timing out (or got garbled output) used to count as the helper being gone, so the task was never typed and its thread got a note that the helper had exited. Now the helper counts as gone only when hc says so (not found, or no longer live), and an answer it cannot read is asked again within the same wait.
 
 ## 1.7.0
 

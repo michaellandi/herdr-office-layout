@@ -1,0 +1,117 @@
+// Settings (draw.js drawSettings), drawn against the host stand-in: every row
+// is one line, its title and its value, SETTING_ROW high, with what it means
+// as the row's tooltip and no grey hint line under the title; a title is
+// never cut; and the popup main.js opens is tall enough for every row.
+// In Dark and in Cyberpunk. Every name is invented.
+import { test, describe, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHostStub, walk } from "../artifacts/hoststub.mjs";
+
+globalThis.__ov = { opened: [] };
+registerHostStub({ herdr: {
+  spaces: "() => []", terminals: "() => []", agents: "() => []", panes: "() => []", machines: "() => []", knownAgents: "() => []", settings: "() => ({})",
+  props: "() => ({ role: 'settings' })", home: "() => '/home/you'", appHome: "() => '/home/you/.config/herdr-app'",
+  openOverlay: "(o) => { globalThis.__ov.opened.push(o); return 'ov-1'; }",
+} });
+const D = await import("../../../mods/office/src/draw.js");
+const TH = await import("../../../mods/office/src/theme.js");
+const { default: Office } = await import("../../../mods/office/main.js");
+
+const idOf = (n) => n.calls.find((c) => c.m === "id")?.a[0];
+const byId = (root, id) => walk(root).find((n) => idOf(n) === id);
+// Texts under an element (as drawn) or a recorded node (as byId finds it).
+const texts = (x) => walk(x && x.__node ? x : { __node: x }).flatMap((n) => n.children.filter((c) => typeof c === "string"));
+const tipOf = (n) => n.calls.find((c) => c.m === "tooltip")?.a[0];
+const has = (n, m, ...a) => n.calls.some((c) => c.m === m && a.every((x, k) => c.a[k] === x));
+
+function useTheme(id) {
+  if (id === "dark") { TH.registerThemes([]); TH.applyTheme("dark"); return; }
+  const raw = JSON.parse(readFileSync(new URL(`../../../mods/office/themes/${id}/theme.json`, import.meta.url), "utf8"));
+  TH.registerThemes([TH.cleanTheme(raw, id, `mods/office/themes/${id}`)]);
+  TH.applyTheme(id);
+}
+const view = () => Object.assign(Object.create(Office.prototype), { role: "settings", catalog: [], updateNotice: () => ({ available: false }) });
+
+// [row id, title, the words its tooltip starts with]
+const ROWS = [
+  ["switch-send", "Answer for me", "Card buttons type into agents"],
+  ["hire-limit", "Helper limit", "The most any card may allow"],
+  ["hire-start", "New cards allow", "Helpers a new card starts with"],
+  ["hire-default", "Default Hire", "Hire switch a new card starts with"],
+  ["talk-default", "Default Talk", "Talk switch a new card starts with"],
+  ["switch-enforce", "End extra helpers", "Instead of only flagging them"],
+  ["switch-mcp", "Office MCP for new hires", "Claude and Pi hires start with the office tools"],
+  ["default-start", "Default start folder", "Not set: new hires start in their space's folder"],
+  ["default-artifacts", "Artifacts folder", "New artifacts are stored in ~/.config/herdr-app/data/office-artifacts (not set)."],
+  ["switch-updates", "Check for updates", "Asks GitHub once a day"],
+  ["settings-tour", "Show the tour", "Hire, helpers and the Agent Graph"],
+];
+
+for (const theme of ["dark", "cyberpunk"]) {
+  describe(`Settings rows, ${theme}`, () => {
+    beforeEach(() => useTheme(theme));
+
+    test("every row is one line: the title and its value, one height, the meaning as its tooltip", () => {
+      const root = D.drawSettings(view());
+      for (const [id, title, tip] of ROWS) {
+        const row = byId(root, id);
+        assert.ok(row, id);
+        assert.ok(has(row, "h", D.SETTING_ROW), `${id} is one line high`);
+        assert.ok(String(tipOf(row)).startsWith(tip), `${id}: ${tipOf(row)}`);
+        const words = texts(row);
+        assert.equal(words[0], title, id);
+        assert.ok(!words.some((w) => w.startsWith(tip.slice(0, 12))), `${id} draws no hint line`);
+        // The title is never cut: no truncate on it, and it does not wrap.
+        const label = walk({ __node: row }).find((n) => n.children.includes(title));
+        assert.ok(!has(label, "truncate") && has(label, "whitespace_nowrap"), `${id}'s title is whole`);
+      }
+    });
+
+    test("no grey hint text anywhere in Settings", () => {
+      const all = texts(D.drawSettings(view()));
+      for (const [, , tip] of ROWS) assert.ok(!all.includes(tip), tip);
+      assert.ok(!all.some((w) => /^Not set/.test(w)));
+    });
+
+    test("a set folder shows its own name on the row, the whole path in the tooltip", () => {
+      globalThis.__shared["office.startPaths"] = { default: "/home/you/work/harbor" };
+      try {
+        const row = byId(D.drawSettings(view()), "default-start");
+        assert.ok(texts(row).includes("harbor"));
+        assert.equal(tipOf(row), "New hires start in ~/work/harbor, unless their space sets one");
+      } finally {
+        delete globalThis.__shared["office.startPaths"];
+      }
+    });
+  });
+}
+
+test("Kiro's status stays, on its own line under the MCP row, with Remove", () => {
+  useTheme("dark");
+  globalThis.__shared["office.kiroTools"] = { state: "ok" };
+  try {
+    const v = view();
+    v.catalog = [{ key: "kiro", installed: true }];
+    const root = D.drawSettings(v);
+    const line = byId(root, "kiro-tools-line");
+    assert.ok(line && texts(line).some((w) => /^Kiro set up/.test(w)) && byId(root, "kiro-tools-remove"));
+  } finally {
+    delete globalThis.__shared["office.kiroTools"];
+  }
+});
+
+test("the popup opens tall enough for every row, so nothing is cut off", async () => {
+  useTheme("dark");
+  globalThis.__ov.opened = [];
+  const v = view();
+  v.openSettings();
+  const o = globalThis.__ov.opened.at(-1);
+  assert.equal(o.props.role, "settings");
+  // Six group heads, eleven rows (with their gap), five rules, the padding.
+  // Drawn at K, as the popup's own points.
+  const { K } = await import("../../../mods/office/src/scale.js");
+  const need = Math.round((6 * 24 + 11 * (D.SETTING_ROW + 2) + 5 * 9 + 12) * K);
+  assert.ok(o.height >= need, `${o.height} >= ${need}`);
+  assert.ok(o.height < need + 80 * K, "and not much taller: no dead space");
+});

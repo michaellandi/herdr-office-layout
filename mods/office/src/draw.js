@@ -645,8 +645,9 @@ export function drawRail(view) {
     row.child(filter.flex_1().min_w(60))
       .child(railIconKey("filter-close", "mods/office/assets/icons/close.svg", "Close the filter", () => view.toggleRailFilter()));
   } else {
-    if (level < 2) row.child(filter.flex_1().min_w(80).max_w(280));
-    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
+    // Team and Threads first, then the filter taking the rest of the row (or,
+    // narrower, its icon). The order here is the order on screen and the
+    // order Tab moves through.
     if (level < 5) row.child(level < 1
       ? railButton("team-btn", "Team ▾", {}, () => view.openTeam()).on_mouse_down("left", (e) => view.teamAt(e))
       : railIconKey("team-btn", "mods/office/assets/icons/team.svg", "Team: hire or ask for a standup", () => view.openTeam(), div().text_size(ts("xs")).text_color(C.soft).child("▾"), false, tight).on_mouse_down("left", (e) => view.teamAt(e)));
@@ -654,8 +655,11 @@ export function drawRail(view) {
       ? threadsButton(view)
       : railIconKey("threads-btn", "mods/office/assets/icons/threads.svg", threadsDock().on ? "Hide Threads" : "Conversations between agents", () => view.toggleThreads(),
         live > 0 ? div().px(5).h(16).flex().items_center().rounded(8).bg(statusOf("working").fg).text_size(ts("xs")).font_weight(800).text_color(C.bg).child(String(live)) : null, threadsDock().on, tight));
+    if (level < 2) row.child(filter.flex_1().min_w(80));
+    else if (level < 5) row.child(railIconKey("filter-btn", "mods/office/assets/icons/search.svg", query ? `Filter: ${query}` : "Filter names, tabs, status", () => view.toggleRailFilter(), query ? div().w(6).h(6).rounded(3).bg(C.accent) : null, !!query, tight));
   }
-  row.child(div().flex_1().min_w(0));
+  // The filter box takes the rest itself; otherwise a spacer pushes the panel keys right.
+  if (filtering || level >= 2) row.child(div().flex_1().min_w(0));
   // While macOS blocks the folder the panels would show, they could only show
   // it as empty: their buttons give way to the warning (and its dialog).
   if (view.access?.verdict === "blocked") row.child(accessWarning(view));
@@ -1396,6 +1400,12 @@ const cutCorner = (color, under, size = 10) => div().absolute().top(0).right(0).
 const glitch = (text, color, size) => div().relative().flex_none()
   .child(div().absolute().left(1).top(1).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).whitespace_nowrap().child(text))
   .child(div().relative().font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).whitespace_nowrap().child(text));
+// The same, for a title that gives way at a narrow width: it shrinks, and its
+// text ends in "…" instead of being clipped mid-letter (the offset copy is
+// clipped with it).
+const glitchFit = (text, color, size) => div().relative().min_w(0).overflow_hidden()
+  .child(div().absolute().left(1).top(1).right(0).opacity(0.55).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(bar(0)).truncate().child(text))
+  .child(div().relative().min_w(0).font_family(MONO).text_size(ts(size)).font_weight(800).text_color(color).truncate().child(text));
 const neonBox = (el, color, under) => el.relative().h(22).px(8).flex().items_center().justify_center().border(1).border_color(color).bg(alpha(color, "14"))
   .hover((x) => x.bg(alpha(color, "33"))).child(cutCorner(color, under, 7));
 
@@ -1598,6 +1608,9 @@ const messagesList = (view, chosen, win) => {
     .child(div().id("thread-end").flex_none().h(4)));
 };
 
+// Under the reply box while sending is off (the send setting, Answer for me).
+export const SAVED_NOT_SENT = "Saved. Agents are not typed to while sending is off.";
+
 function replyBox(view) {
   const sendOn = shared("office.allowSend") === true;
   // The demo floor has no real agents to type into, so a note that it does not is noise.
@@ -1624,14 +1637,18 @@ function replyBox(view) {
               .tooltip("Send (Enter)")
               .on_click((_e, cx) => view.sayInThread(cx)).child(svg("mods/office/assets/icons/send.svg").size(16).text_color(C.accentInk))))))
     .when(!!view.threadNote || !quiet, (el) => el.child(div().text_size(ts("xs")).text_color(/^Failed/.test(view.threadNote || "") ? C.bad : C.dim)
-      .child(view.threadNote || "Saved but not delivered: the send prop is off, so agents are not typed to.")));
+      .child(view.threadNote || SAVED_NOT_SENT)));
 }
 
 // The frame around a Threads view. Plain: a title bar over the body. Console: an
 // elbow (a cap on the top bar running down into the side bar), a title in the
 // top bar's colour, a long rounded bar, pill buttons, and the body in a rounded
 // panel beside segmented side bars. `narrow` is the docked column.
-function threadsFrameView({ id, title, left = [], right = [], body, narrow = false }) {
+function threadsFrameView({ id, title, titleTip = null, left = [], right = [], body, narrow = false }) {
+  // A thread's title in the frame's bar gives way first at a narrow width
+  // (clipped, the whole of it in the tooltip), so the keys stay in view.
+  const tipped = (el) => (titleTip ? div().id(`${id}-title`).flex().min_w(0).overflow_hidden().tooltip(titleTip).child(el) : el);
+  const keys = (list) => h_flex().gap(4).items_center().when(!!titleTip, (el) => el.flex_none()).children(list);
   if (crt()) {
     const amber = bar(0);
     // Faint scanlines on the dark glass, behind everything in the body.
@@ -1639,10 +1656,12 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
       .children(Array.from({ length: 360 }, (_, n) => div().id(`scan-${n}`).flex_none().w_full().h(1).bg(alpha(amber, "10"))));
     return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
       .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(amber, "55"))
-        .child(div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`))
+        .child(tipped(titleTip
+          ? div().min_w(0).truncate().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(String(title).toUpperCase())
+          : div().flex_none().font_family(MONO).text_size(ts("lg")).font_weight(700).text_color(amber).child(`${String(title).toUpperCase()} _`)))
         .children(left)
         .child(div().flex_1())
-        .child(h_flex().gap(4).items_center().children(right)))
+        .child(keys(right)))
       .child(div().relative().flex_1().min_h(0).rounded(10).border(1).border_color(alpha(amber, "55")).bg("#0c0903").overflow_hidden()
         .child(lines)
         .child(v_flex().relative().size_full().child(body)));
@@ -1650,10 +1669,10 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
   if (neon()) {
     return v_flex().id(id).size_full().p(6).gap(6).bg(C.bg).text_color(C.ink)
       .child(h_flex().h(30).flex_none().items_center().gap(8).px(4).border_b(1).border_color(alpha(bar(0), "66"))
-        .child(glitch(`// ${String(title).toUpperCase()}`, bar(1), "lg"))
+        .child(tipped((titleTip ? glitchFit : glitch)(`// ${String(title).toUpperCase()}`, bar(1), "lg")))
         .children(left)
         .child(div().flex_1())
-        .child(h_flex().gap(4).items_center().children(right)))
+        .child(keys(right)))
       .child(div().relative().flex_1().min_h(0).border(1).border_color(bar(0)).bg(C.card)
         .child(v_flex().size_full().child(body))
         .child(cutCorner(bar(0), C.bg, 14)));
@@ -1669,10 +1688,10 @@ function threadsFrameView({ id, title, left = [], right = [], body, narrow = fal
   return v_flex().id(id).size_full().p(6).bg(C.bg).text_color(C.ink)
     .child(h_flex().h(30).items_center().gap(6)
       .child(div().w(side).h_full().rounded_tl(20).bg(bar(0)))
-      .child(div().flex_none().px(2).text_size(ts("lg")).font_weight(800).text_color(bar(0)).child(String(title).toUpperCase()))
+      .child(tipped(div().px(2).text_size(ts("lg")).font_weight(800).text_color(bar(0)).when(!!titleTip, (el) => el.min_w(0).truncate()).when(!titleTip, (el) => el.flex_none()).child(String(title).toUpperCase())))
       .children(left)
       .child(div().flex_1().min_w(8).h(14).rounded_r(7).bg(bar(1)))
-      .child(h_flex().gap(4).items_center().children(right)))
+      .child(keys(right)))
     .child(h_flex().flex_1().min_h(0).gap(6)
       .child(v_flex().w(side).flex_none().h_full().gap(4)
         .child(div().flex_1().min_h(10).bg(bar(0)))
@@ -1727,24 +1746,84 @@ export function drawThreadsDocked(view) {
     return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: refreshEl(view), right: [plusButton(view), popout(), close()], body, narrow: true });
   }
   view.followNewest(chosen);
-  const look = threadLook(chosen);
-  const armed = view.deleteArmed === chosen.id;
   const back = headButton("threads-back", "←", "Back to the list", (cx) => view.backToThreads(cx));
-  const topic = threadTitle(view, chosen);
-  const status = div().text_size(ts("xs")).font_weight(800).text_color(look.color()).child(look.label);
-  if (!consoleFrame()) {
+  // One row: back, the title, its state as a dot, ⋯ (rename, pop out, mark
+  // done, delete) and close; the people and age under it. ⋯ opens a dropdown
+  // over the messages; a press anywhere else closes it.
+  const open = view.dockMenu === chosen.id;
+  const more = headButton("thread-more", "⋯", "More: rename, pop out, mark done, delete", (cx) => view.toggleDockMenu(chosen.id, cx));
+  const over = open ? dockMenuLayer(view, chosen) : null;
+  if (!consoleFrame() && !neon() && !crt()) {
     const head = v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(back).child(topic).child(status).children(refreshEl(view)).child(deleteButton(view, armed, chosen)).child(popout()).child(close()))
-      .child(threadMeta(chosen));
-    return v_flex().id("office-threads-docked").size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view));
+      .child(h_flex().gap(6).items_center().child(back).child(dockTitle(view, chosen)).children(refreshEl(view)).child(stateDot(chosen)).child(more).child(close()))
+      .child(dockMeta(chosen));
+    return v_flex().id("office-threads-docked").relative().size_full().bg(C.card).text_color(C.ink).child(head).children(messagesArea(view, chosen)).child(replyBox(view))
+      .when(!!over, (el) => el.child(over));
   }
-  const body = v_flex().size_full()
-    .child(v_flex().px(12).py(8).gap(3).border_b(1).border_color(C.line)
-      .child(h_flex().gap(8).items_center().child(topic).child(status))
-      .child(threadMeta(chosen)))
+  // A framed look: the thread's title goes in the frame's title slot, so the
+  // header is the frame's one bar; renaming puts the field under it.
+  const renaming = view.renaming === chosen.id && !!view.titleInput;
+  const body = v_flex().relative().size_full()
+    .child(v_flex().px(12).py(6).gap(3).border_b(1).border_color(C.line)
+      .when(renaming, (el) => el.child(threadTitle(view, chosen)))
+      .child(dockMeta(chosen)))
     .children(messagesArea(view, chosen))
-    .child(replyBox(view));
-  return threadsFrameView({ id: "office-threads-docked", title: "Threads", left: [back, ...refreshEl(view)], right: [deleteButton(view, armed, chosen), popout(), close()], body, narrow: true });
+    .child(replyBox(view))
+    .when(!!over, (el) => el.child(over));
+  return threadsFrameView({ id: "office-threads-docked", title: truncate(String(chosen.topic || "Thread"), 80), titleTip: `${chosen.topic} · Rename is in ⋯`, left: [back, ...refreshEl(view)], right: [stateDot(chosen), more, close()], body, narrow: true });
+}
+
+// The docked thread's title: the topic, whole when it fits, renamed in place
+// (double-click it, or Rename in ⋯). No pencil of its own: ⋯ has Rename.
+function dockTitle(view, chosen) {
+  if (view.renaming === chosen.id && view.titleInput) return threadTitle(view, chosen);
+  const text = consoleFrame() || crt() ? String(chosen.topic).toUpperCase() : chosen.topic;
+  return h_flex().flex_1().min_w(0).gap(4).items_center()
+    .child(stop(div().id("thread-title").min_w(0).truncate().cursor_text().text_size(ts("md")).font_weight(800).when(!!crt(), (el) => el.font_family(MONO).text_color(bar(0)))
+      .tooltip(`${chosen.topic} · double-click to rename`)
+      .on_click((e, cx) => { if (e.click_count >= 2) view.startRename(chosen, cx); })
+      .child(text)))
+    .when(!!chosen.machine, (el) => el.child(machineBadge(chosen.machine)));
+}
+
+// Where a thread stands, as a dot in its colour; the word is the tooltip.
+function stateDot(chosen) {
+  const look = threadLook(chosen);
+  const word = look.label.charAt(0) + look.label.slice(1).toLowerCase();
+  return div().id("thread-state").flex_none().size(8).rounded(4).bg(look.color()).tooltip(word);
+}
+
+// Who is in it and how long it has run: "lead, Bo · 47h". The thread's id is
+// in the tooltip, for a command that needs it.
+function dockMeta(chosen) {
+  const line = threadParticipants(chosen);
+  const age = String(ago(chosen.created)).replace(/ ago$/, "");
+  return div().id("thread-meta").w_full().min_w(0).truncate().text_size(ts("xs")).text_color(C.dim)
+    .tooltip(`${line.full} · started ${ago(chosen.created)} · ${chosen.id}`)
+    .child(`${line.text} · ${age}`);
+}
+
+// ⋯'s dropdown, over the messages at the top right under the header, with a
+// see-through layer under it that closes it on a press anywhere else. Its
+// rows are the Team menu's, one line each: Rename, Pop out, Mark done (while
+// the thread is not closed) and Delete thread, pressed twice (the armed row
+// names the thread), last and in red. A row closes the menu.
+function dockMenuLayer(view, chosen) {
+  const armed = view.deleteArmed === chosen.id;
+  const closed = ["done", "failed", "blocked"].includes(threadState(chosen));
+  const row = (id, label, color, action) => stop(div().id(id).h(26).px(10).flex().items_center().rounded(6).cursor_pointer()
+    .hover((s2) => s2.bg(C.pick))
+    .on_click((_e, cx) => action(cx))
+    .child(div().text_size(ts("sm")).font_weight(700).text_color(color).whitespace_nowrap().child(label)));
+  const shut = (cx) => view.toggleDockMenu(null, cx);
+  const menu = v_flex().id("thread-menu").relative().w(armed ? 250 : 150).p(4).gap(0).rounded(10).bg(C.card).border(1).border_color(C.line).shadow_md()
+    .child(row("thread-menu-rename", "Rename", C.ink, (cx) => { shut(cx); view.startRename(chosen, cx); }))
+    .child(row("thread-menu-popout", "Pop out", C.ink, (cx) => { shut(cx); view.popOutThreads(); }))
+    .when(!closed, (el) => el.child(row("thread-menu-done", "Mark done", C.ink, (cx) => { shut(cx); view.markThreadDone(cx); })))
+    .child(row("thread-delete", armed ? `Delete "${truncate(String(chosen.topic || "this thread"), 18)}"? Press again` : "Delete thread", C.bad, (cx) => { if (armed) shut(cx); view.deleteThread(cx); }));
+  return div().id("thread-menu-layer").absolute().top(0).left(0).size_full()
+    .on_click((_e, cx) => shut(cx))
+    .child(div().absolute().top(consoleFrame() || neon() || crt() ? 4 : 36).right(10).child(stop(frameBox(menu, 0, C.card))));
 }
 
 // ----------------------------------------------------------------------------

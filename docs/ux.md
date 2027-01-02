@@ -67,3 +67,4 @@ Answer each in the PR description.
 6. Does every label use a word the person uses, and can any be read two ways?
 7. Is each limit one you can justify to the person, and is each setting asked for?
 8. Did you look at it in two themes, one of them a framed one (Starship, Cyberpunk or Retro terminal), at a narrow and a normal width?
+9. If the change touches a themed surface (messages, cards, lanes, keys), did you compare it with the current build in every framed theme, and did anything that had a frame or a border lose it?

@@ -7,6 +7,7 @@ The version is in `mods/office/mod.json`. Update with `git pull`, then `scripts/
 ### Changed
 
 - **Artifacts filters.** The kind pills are replaced by three dropdowns, Type, Desk and Space, on one row, that combine, show counts, hide empty choices and have a × key to clear them. Code is its own type, no longer under Docs. Desk nests helpers under their desk. The docked panel and the pop-out keep their own filters. New artifacts record their desk's space.
+- **Hire has no Tab field.** It set a tab's name once, on hire, and nothing could change it afterwards; labels do that job. The new tab takes Herdr's own name (its number in the space), as it did when the field was left empty. Re-hire still names the new tab like the old one. The Hire window is one row shorter.
 
 ## 1.8.0
 

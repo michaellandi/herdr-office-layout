@@ -66,15 +66,36 @@ test("hire-wait: a helper that already exited gets a note in its thread, named b
   assert.match(notes[0].text, /t100/, "no OFFICE_HIRE_NAME: the note names the address");
 });
 
-test("hire-wait: an answer from hc that is not JSON counts as the helper gone: nothing typed, one note", async (t) => {
+test("hire-wait: answers from hc it cannot read are asked again, and the task still goes in", async (t) => {
+  // hc whose first two gets print something else (a core mid-restart, a read
+  // caught halfway), then answer: the helper is idle and gets its task.
   const w = world({ status: "idle" });
   t.after(w.cleanup);
-  // hc whose `get` prints something else (a core mid-restart, a wrong hc on PATH).
+  const odd = `${w.dir}/hc-odd`;
+  script(odd, `if [ "$1" = get ]; then n=$(cat "${w.dir}/odd.n" 2>/dev/null || echo 0); echo $((n+1)) > "${w.dir}/odd.n"; if [ "$n" -lt 2 ]; then echo "hc: starting"; exit 0; fi; fi\nexec "${process.execPath}" "${FAKE_HC}" "$@"`);
+  assert.equal(await w.run({ HC_BIN: odd, OFFICE_HIRE_TASK: "Review src/cache.ts.\n", OFFICE_HIRE_THREAD: "th-hirewait2", OFFICE_HIRE_FROM: "t1" }).done, 0);
+  assert.deepEqual(w.sent().map((x) => x.to), ["t100"], "typed once hc answered");
+  assert.equal(readFileSync(`${w.dir}/odd.n`, "utf8").trim(), "3", "asked three times");
+  assert.equal(w.docs()["office.thread.th-hirewait2"], undefined, "no note: it never said the helper was gone");
+});
+
+test("hire-wait: a terminal hc does not know is gone: one note, nothing typed", async (t) => {
+  const w = world({ status: "idle" });
+  t.after(w.cleanup);
+  const thread = { id: "th-hirewait3", topic: "ada's team", from: "t1", members: ["t1", "t100"], created: 1000, messages: [] };
+  writeFileSync(`${w.dir}/docs.json`, JSON.stringify({ "office.thread.th-hirewait3": { value: thread, version: 1 } }));
+  const p = spawn(process.execPath, ["--no-warnings", TYPER, "t404"], { env: { ...process.env, HC_BIN: `${w.dir}/hc`, FAKE_HC_DIR: w.dir, FAKE_HC_TERMINALS: JSON.stringify({ t1: { name: "ada", created: 1 } }), OFFICE_HIRE_TASK: "x\n", OFFICE_HIRE_THREAD: "th-hirewait3", OFFICE_HIRE_FROM: "t1", OFFICE_HIRE_NAME: "rev-b", OFFICE_HC_TRANSPORT: "" }, stdio: "ignore" });
+  assert.equal(await new Promise((r) => p.on("exit", r)), 0);
+  assert.deepEqual(w.sent(), []);
+  assert.equal(w.docs()["office.thread.th-hirewait3"].value.messages.filter((m) => m.kind === "note").length, 1);
+});
+
+test("hire-wait: no readable answer for the whole window: nothing typed, no note", async (t) => {
+  const w = world({ status: "idle" });
+  t.after(w.cleanup);
   const odd = `${w.dir}/hc-odd`;
   script(odd, `if [ "$1" = get ]; then echo "hc: starting"; exit 0; fi\nexec "${process.execPath}" "${FAKE_HC}" "$@"`);
-  const thread = { id: "th-hirewait2", topic: "ada's team", from: "t1", members: ["t1", "t100"], created: 1000, messages: [] };
-  writeFileSync(`${w.dir}/docs.json`, JSON.stringify({ "office.thread.th-hirewait2": { value: thread, version: 1 } }));
-  assert.equal(await w.run({ HC_BIN: odd, OFFICE_HIRE_TASK: "x\n", OFFICE_HIRE_THREAD: "th-hirewait2", OFFICE_HIRE_FROM: "t1", OFFICE_HIRE_NAME: "rev-a" }).done, 0);
-  assert.deepEqual(w.sent(), [], "nothing is typed");
-  assert.equal(w.docs()["office.thread.th-hirewait2"].value.messages.filter((m) => m.kind === "note").length, 1);
+  assert.equal(await w.run({ HC_BIN: odd, OFFICE_HIRE_TASK: "x\n", OFFICE_HIRE_THREAD: "th-hirewait4", OFFICE_HIRE_FROM: "t1", OFFICE_HIRE_WAIT_MS: "2000" }).done, 0);
+  assert.deepEqual(w.sent(), []);
+  assert.equal(w.docs()["office.thread.th-hirewait4"], undefined);
 });

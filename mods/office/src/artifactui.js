@@ -16,7 +16,9 @@ export const FILTERS = [
   { id: "images", label: "Images", kinds: ["image"] },
   { id: "diffs", label: "Diffs", kinds: ["diff"] },
   { id: "links", label: "Links", kinds: ["link"] },
-  { id: "files", label: "Files", kinds: ["file"] },
+  // Everything else (PDFs, archives, builds): the stored kind is "file", and
+  // the id stays "files" so a kept filter still picks it.
+  { id: "files", label: "Other", kinds: ["file"] },
 ];
 // The shared document that holds where artifacts are stored: { default, spaces: { id: path } }, like the start folders (startpath.js).
 export const ART_FOLDER_DOC = "office.artifactPaths";
@@ -198,7 +200,7 @@ export const FALLBACK_ICON = "mods/office/assets/icons/kind-file.svg";
 export const iconOf = (kind) => KIND_ICON[kind] || FALLBACK_ICON;
 
 // The kind as a word for a chip or a title.
-export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", diff: "diff", image: "image", link: "link", file: "file", page: "page" };
+export const KIND_WORD = { markdown: "markdown", text: "text", code: "code", diff: "diff", image: "image", link: "link", file: "other", page: "page" };
 
 // A web page (an HTML file) is shown as its own kind, "page": stored as
 // whatever its writer called it (code, text or file), so an index entry

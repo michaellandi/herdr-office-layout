@@ -42,6 +42,7 @@ describe("what is a page", () => {
     assert.deepEqual(U.listRows(rows, { kind: "all" }).map((e) => e.id), ["ar-p1", "ar-f1"], "and under All");
     assert.match(U.iconOf("page"), /kind-page\.svg$/);
     assert.equal(U.KIND_WORD.page, "page");
+    assert.equal(U.KIND_WORD.file, "other", "a file reads as other; its kind stays file");
     assert.equal(U.FILTERS.find((f) => f.id === "docs").kinds.includes("page"), true);
   });
 });

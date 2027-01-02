@@ -1,4 +1,4 @@
-// The desk card's space row shows the space and nothing to press: hiring into a
+// The desk card has nothing that hires into its space: hiring into a
 // space is the room's + HIRE and the Into picker in Team > + Hire. draw.js imports
 // Herdr's modules, so this reads its source.
 import { test } from "node:test";
@@ -7,12 +7,10 @@ import { readFileSync } from "node:fs";
 
 const DRAW = readFileSync(new URL("../../../mods/office/src/draw.js", import.meta.url), "utf8");
 
-test("the desk card's space row has no + Hire here key", () => {
+test("the desk card has no + Hire here key, and no space row to carry one", () => {
   assert.doesNotMatch(DRAW, /Hire here/);
   assert.doesNotMatch(DRAW, /card-hire-/);
-  const row = DRAW.slice(DRAW.indexOf('.child("space"))'), DRAW.indexOf(".child(line(\"status\""));
-  assert.ok(row.length > 0 && row.length < 400, "the space row is found");
-  assert.doesNotMatch(row, /openHire|smallKey/);
+  assert.doesNotMatch(DRAW, /\.child\("space"\)\)/, "the space row went with the card's header redesign");
 });
 
 test("a room still has its + HIRE, which opens Hire into that room's space", () => {

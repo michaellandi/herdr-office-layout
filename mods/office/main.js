@@ -3617,6 +3617,12 @@ export default class Office extends View {
   // after this agent, renaming the agent names the tab too: the prompt renames the pane, and the floor's next tick gives
   // the tab the same name (Herdr's prompt runs one command). A tab with a name
   // of its own, say one shared by a group, keeps it.
+  // The card's pencil: Rename and the looks, for this card only.
+  toggleCardEdit(address, cx = null) {
+    this.cardEdit = this.cardEdit === address ? null : address;
+    if (cx) cx.notify();
+  }
+
   renameAgent(address, cx) {
     const person = this.personOf(address);
     if (person?.pane && !demoOn()) {
@@ -4002,8 +4008,10 @@ export default class Office extends View {
   // any depth, of how many it may have, and how many are over.
   budgetOf(address) {
     const b = this.treeNow().budgetOf(address);
-    // On the demo floor the script's switches (demo-steps.js perms) count too.
-    const over = demoPermsOf(address);
+    // On the demo floor the script's switches (demo-steps.js perms) count
+    // too, else the card's own: the made-up desks have no record or labels,
+    // so the tree alone would read their Hire as off under a card set to Helpers.
+    const over = demoPermsOf(address) || (demoOn() ? this.permsOf(address) : null);
     if (!over || !b) return b;
     const hire = over.hire || b.hire;
     const max = Number.isInteger(over.max) ? over.max : b.max;

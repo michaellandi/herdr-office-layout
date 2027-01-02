@@ -61,6 +61,16 @@ describe("attaching with words of its own", () => {
   });
 });
 
+describe("the flag for sharing outside the sender's Talk", () => {
+  test("none inside it; outside, the sender's Talk, and a Talk the office does not know reads as off", () => {
+    const lead = { address: "t1", root: "t1", talk: "family" };
+    assert.equal(C.flagFor(lead, { address: "t2", root: "t1" }, "ada"), null, "the same desk's tree");
+    assert.equal(C.flagFor(lead, { address: "t5", root: "t5" }, "dev"), "dev: outside office.talk=family");
+    assert.equal(C.flagFor({ ...lead, talk: "loud" }, { address: "t5", root: null }, "dev"), "dev: outside office.talk=off", "no root, and an unknown Talk");
+    assert.equal(C.flagFor({ address: "you", root: null }, { address: "t5", root: "t5" }, "dev"), null, "the person may share with anyone");
+  });
+});
+
 describe("a version added while another is being put", () => {
   test("it is told from the artifact's last version and the number the new one expects", () => {
     assert.equal(C.versionRaced({ versions: [{ n: 1 }, { n: 2 }] }, { n: 3 }), false);

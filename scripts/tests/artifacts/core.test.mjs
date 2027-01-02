@@ -7,8 +7,10 @@ import { writeFileSync, existsSync, readFileSync, statSync, readdirSync } from "
 import { join } from "node:path";
 import { artifactCore, useArt, inProcess, threadWith, PNG, PATCH } from "./fixtures.mjs";
 
-await inProcess();
+const WRAPPER = await inProcess();
 const C = await import("../../../mods/office/mcp/artifact-core.mjs");
+const { setTransport } = await import("../../../mods/office/mcp/office-core.mjs");
+const { inProcessTransport } = await import("../threads/fixtures.mjs");
 const A = C.A;
 
 const cores = [];
@@ -277,6 +279,34 @@ describe("put: more versions", () => {
     assert.equal(C.put("t1", { id: a.id, text: "v3", base: 2 }).version, 3);
   });
 
+  test("a version that another one beat to the document is stale, and its file is removed", () => {
+    // Someone else puts v2 between this put's first read and its write
+    // (the second read of the artifact's document, inside its write).
+    const art = fresh();
+    const a = C.put("t1", { title: "Limits", text: "v1" });
+    const base = inProcessTransport(WRAPPER);
+    let gets = 0;
+    const racing = (args, opts = {}) => {
+      if (args[0] === "connect" && String(opts.input || "").includes('"doc.get"') && String(opts.input).includes(A.artifactDoc(a.id))) {
+        gets += 1;
+        if (gets === 2) {
+          setTransport(base);
+          C.put("t1", { id: a.id, text: "theirs" });
+          setTransport(racing);
+        }
+      }
+      return base(args, opts);
+    };
+    setTransport(racing);
+    try {
+      assert.throws(() => C.put("t1", { id: a.id, text: "mine" }), (e) => e.code === "stale_base" && e.extra.current === 2 && /someone else changed this artifact/.test(e.message));
+    } finally {
+      setTransport(base);
+    }
+    assert.deepEqual(art.doc(a.id).versions.map((v) => v.n), [1, 2]);
+    assert.ok(!art.files(a.id).some((f) => f.startsWith("v3")), "the file put for v3 is gone");
+  });
+
   test("a new version must be the same kind", () => {
     const art = fresh();
     const a = C.put("t1", { title: "Limits", text: "v1", kind: "markdown" });
@@ -492,6 +522,7 @@ describe("share", () => {
     assert.deepEqual(art.index()[0].members, ["t5"]);
     assert.deepEqual(art.doc(a.id).flags, ["dev: outside office.talk=family"]);
   });
+
 
   test("inside the Talk there is no flag, and a share at put time works too", () => {
     const art = fresh();

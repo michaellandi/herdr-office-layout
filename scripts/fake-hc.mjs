@@ -42,6 +42,10 @@ export function fakeHc(argv, { input = "", env = process.env } = {}) {
   let status = 0;
   try {
     const dir = env.FAKE_HC_DIR;
+    // A hire's task waiter (hire-wait.mjs: OFFICE_HIRE_TASK set) says who it is, so
+    // a test can wait for every waiter to exit before it removes the folder
+    // (waiters.log: one pid per line; in process, the waiter's own pid).
+    if (dir && env.OFFICE_HIRE_TASK) appendFileSync(`${dir}/waiters.log`, `${process.pid}\n`);
     const docsFile = `${dir}/docs.json`;
     const docs = () => (existsSync(docsFile) ? JSON.parse(readFileSync(docsFile, "utf8")) : {});
     // Terminals from the environment, plus what run, kill and rm changed (terminals.json):

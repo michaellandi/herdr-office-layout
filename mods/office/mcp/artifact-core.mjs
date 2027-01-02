@@ -379,7 +379,10 @@ function addressesOf(names) {
   return out;
 }
 
-const flagFor = (sender, target, name) => (mentionAllowed(sender.talk, sender, { ...target, root: target.root ? qualifyParent(target.address, target.root) : null })
+// The flag for sharing with `target` outside the sender's Talk, or null. A Talk
+// the office does not know reads as off, as in mentionAllowed (exported for
+// its own test: no caller can reach that wording).
+export const flagFor = (sender, target, name) => (mentionAllowed(sender.talk, sender, { ...target, root: target.root ? qualifyParent(target.address, target.root) : null })
   ? null
   : `${name}: outside office.talk=${TALK_OK.includes(sender.talk) ? sender.talk : "off"}`);
 

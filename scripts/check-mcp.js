@@ -41,6 +41,26 @@ const sent = () => (existsSync(`${dir}/sent.log`) ? readFileSync(`${dir}/sent.lo
 const settle = async (n) => { for (let i = 0; i < 100 && sent().length < n; i += 1) await new Promise((r) => setTimeout(r, 20)); };
 
 // A client for one server process.
+// A test's fake core folder, removed once nothing writes to it any more. Each
+// hire (one `hc run` in runs.log) starts a task waiter (hire-wait.mjs) that
+// goes on calling hc, and so writing into the folder, after the hire returns;
+// fake-hc logs each waiter's pid in waiters.log. So wait until there is a
+// waiter for every hire and all of them have exited, then remove it. The one
+// bound is for a waiter that never starts: 60 s, as the helpers tests use.
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const linesOf = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
+async function removeCore(own) {
+  const t0 = Date.now();
+  for (;;) {
+    const hires = linesOf(`${own}/runs.log`).length;
+    const pids = [...new Set(linesOf(`${own}/waiters.log`).map(Number))];
+    if (pids.length >= hires && !pids.some(alive)) break;
+    if (Date.now() - t0 > 60000) assert.fail(`${own}: ${hires} hire(s), ${pids.length} task waiter(s) seen, ${pids.filter(alive).length} still running after 60 s`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  rmSync(own, { recursive: true, force: true });
+}
+
 function client(me, extra) {
   const p = spawn(NODE, ['--no-warnings', SERVER], { env: envFor(me, extra), stdio: ['pipe', 'pipe', 'inherit'] });
   const waiting = new Map();
@@ -132,7 +152,7 @@ test('quiet outside an office terminal: no tools, one line, and no hc call', asy
   const q = spawnSync('sh', [here('../mods/office/office-say'), 'mcp'], { input: lines, encoding: 'utf8', env: bare });
   assert.equal(q.stderr, '', 'quiet: nothing logged');
   assert.deepEqual(q.stdout.trim().split('\n').map((l) => JSON.parse(l).result.tools || null), [null, []]);
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('ping, unknown methods, notifications and bad JSON', async () => {
@@ -359,7 +379,7 @@ test('office_me: the same switches and budget as the card (effectiveAll, treeBud
   assert.ok(!('unknown' in me) && !('unknown' in dm), 'labelled terminals have no such note');
   assert.equal(readFileSync(`${own}/docs.json`, 'utf8'), before, 'no document written');
   assert.ok(!existsSync(`${own}/labels.json`) && !existsSync(`${own}/sent.log`), 'no label written, nothing sent');
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('on another machine: its own office.settings (machineSettings) and bare addresses', async () => {
@@ -387,7 +407,7 @@ test('on another machine: its own office.settings (machineSettings) and bare add
   assert.equal(me.hire.limit, 2, 'studio/t1\'s card, not this computer\'s t1');
   assert.equal(me.talk.switch, 'family');
   assert.deepEqual([me.tree_budget.used, me.tree_budget.left], [1, 1]);
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('a thread with an agent on another machine is kept there, read and written from here', async () => {
@@ -443,7 +463,7 @@ test('a thread with an agent on another machine is kept there, read and written 
   assert.equal(show.status, 0, show.stderr);
   assert.match(show.stdout, /Port it/);
   assert.match(show.stdout, /studio\/t1/);
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and the subtree guard', async () => {
@@ -573,7 +593,7 @@ test('helper_hire, helper_list, helper_done: the floor\'s rules, its launch, and
   assert.match(d2.note, /ended with it and were removed/);
   assert.deepEqual(readFileSync(`${own}/kills.log`, 'utf8').trim().split('\n'), [data(k1).address, 't2'], 'only what was asked');
   for (const c of opened) c.close();
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('Settings come only from office.settings, which the floor mirrors; without it the office is not open', async () => {
@@ -609,7 +629,7 @@ test('Settings come only from office.settings, which the floor mirrors; without 
   assert.ok(run.argv[3].startsWith('--mcp-config=') && run.argv[3].includes('/h/app/mods/office/office-say'), 'the server flags kept inside the claude-resume wrap');
   assert.equal(run.argv[2], `${bin}/claude`);
   c.close();
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('office-core asks the core only for valid document names', async () => {
@@ -637,7 +657,7 @@ test('first contact: no office-say block for a recipient with office.mcp, the bl
   assert.ok(to.t3.includes(block), 'office-say users still get it');
   assert.ok(to.t2.includes('Reply with: '), 'the reply footer stays for both');
   c.close();
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('one report thread per coordinator: team thread, inheritance, a split, and the defaults', async () => {
@@ -699,7 +719,7 @@ test('one report thread per coordinator: team thread, inheritance, a split, and 
   // An explicit id still wins.
   assert.equal(data(await ada.call('thread_show', { id: side })).id, side);
   for (const c of opened) c.close();
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('sub-teams: team: true, one budget for the tree, and the depth cap', async () => {
@@ -756,7 +776,7 @@ test('sub-teams: team: true, one budget for the tree, and the depth cap', async 
   assert.ok(!data(await as('d6').call('helper_hire', { name: 'just-fits', task: 'x' })).error, 'six levels is allowed');
   assert.equal(data(await ada.call('helper_hire', { name: 'x', task: 'x', team: 'yes' })).error.code, 'bad_input');
   for (const c of opened) c.close();
-  rmSync(own, { recursive: true, force: true });
+  await removeCore(own);
 });
 
 test('thread_rename and thread_owner', async () => {
